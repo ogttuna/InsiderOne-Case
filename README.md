@@ -84,8 +84,8 @@ ai-sessions/         Claude oturum export'ları
 
 ## Test ve kalite
 
-- `make test`, ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) çalışır ve gerçek Claude API'ye
-  çıkmaz.
+- `make test`, ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) ve geliştirme veritabanına
+  bağlanamayan bir test rolüyle çalışır. Gerçek Claude API'ye çıkmaz.
 - Mock LLM ile çalışan testler Aşama 6'da, uçtan uca Playwright akışı Aşama 8'de eklenecek.
 
 ## Durum

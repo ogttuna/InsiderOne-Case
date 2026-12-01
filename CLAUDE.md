@@ -73,9 +73,11 @@ Hard limits (details in REQUIREMENTS):
   `config('services.anthropic.model')`.
 - Treat LLM output as untrusted input: it must be structured JSON, validated server-side, and never put into SQL
   as text.
-- Atomic enqueue (a record and its job written on the same open PostgreSQL connection, in the same transaction) is
-  what Stage 2 tests. The sending pipeline builds on that result, not on assumptions.
-- Tests never touch the network; `phpunit.xml` forces an empty `ANTHROPIC_API_KEY`.
+- Atomic enqueue is verified (`QueueAtomicityTest`): a record and its job written on the default connection inside
+  one transaction commit or roll back together. Keep `DB_QUEUE_CONNECTION` unset and `after_commit` false.
+- Tests never touch the network or the development database: `phpunit.xml` forces an empty `ANTHROPIC_API_KEY` and
+  the test database/role, and `tests/TestCase.php` refuses any database not ending in `_test`. Tests that commit
+  real transactions use `DatabaseTruncation` and clean up after themselves.
 
 **Frontend**
 

@@ -260,7 +260,7 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-09   | Bağımlılıklar somut ihtiyaçla eklenir; başlangıçta component state ve composable'lar                                          | §4        |
 | T-10   | Kampanya işlemleri için açık JSON endpoint'leri; Laravel'in standart doğrulama araçları                                       | §10       |
 | T-11   | Çalışma ortamı: Docker Compose ve Makefile; `artisan serve`, 4 worker                                                         | §6        |
-| T-12   | Testler: PHPUnit, ayrı PostgreSQL test veritabanı, gerçek Claude API'ye çıkış yok                                             | §7        |
+| T-12   | Testler: PHPUnit, ayrı PostgreSQL test veritabanı ve rolü, gerçek Claude API'ye çıkış yok                                             | §7        |
 | T-13   | Kod kalitesi: Pint, Larastan (level 8), vue-tsc, ESLint, Prettier                                                             | §9        |
 | T-14   | Web ve worker aynı kodu kullanan ayrı süreçler; mock provider ayrı bir HTTP servisi; ince controller'lar, gereksiz katman yok | §1        |
 | T-15   | Kuyruk işleri tekrar çalışabilir; engellenen, aynı mesajın ikinci kez gönderilmesidir                                         | §3        |

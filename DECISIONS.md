@@ -48,10 +48,13 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Atomiklik deneyinde kayıt ve iş, aynı açık PostgreSQL bağlantısı üzerinden aynı transaction'da yazılır.
 - **Gerekçe:** Database queue seçiminin gerekçesi konuşulmadı. Engellenecek olan şey şartnamenin "aynı kişiye
   aynı mesaj iki kez gitmez" maddesidir (R-11).
-- **Claude'un notu:** Job kayıtları uygulama verisiyle aynı veritabanında olduğu için kayıt ile işin tek bir
-  transaction'da oluşması beklenir; Aşama 2 bunu sınar. Tekrar gönderimi önleme yöntemi açık (Ö-11).
-- **Durum:** Seçildi, doğrulanacak. Atomiklik ve tekrar çalışma Aşama 2'de, tekrar gönderim koruması Aşama 8 ve
-  10'da.
+- **Claude'un notu:** Atomiklik, kuyruğun uygulamayla aynı bağlantıyı kullanmasına (`DB_QUEUE_CONNECTION` boş) ve
+  job'un commit'e ertelenmemesine (`after_commit: false`) dayanır; bunlardan biri değişirse `QueueAtomicityTest`
+  başarısız olur. Tekrar gönderimi önleme yöntemi açık (Ö-11).
+- **Durum:**
+  - Atomiklik: uygulandı, doğrulandı (Aşama 2, `QueueAtomicityTest`; negatif kontrolle).
+  - Tekrar çalışma: seçildi, doğrulanacak (Aşama 2).
+  - Tekrar gönderim koruması: seçildi, doğrulanacak (Aşama 8 ve 10).
 
 ## 4. Frontend ve bağımlılıklar (T-08, T-09)
 
@@ -100,8 +103,15 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Uçtan uca bir Playwright akışı yazılır (kullanıcı).
 - **Gerekçe:** Testlerin gerçek key olmadan çalışması şartnamenin maddesidir (R-20). Playwright'ın amacı, düzenlenen
   mesajın provider'a ulaştığını kanıtlamaktır. Testlerin PostgreSQL'e karşı çalışması konuşulmadı.
+- **Ek karar (Claude, Aşama 2):** Testler geliştirme veritabanına üç katmanla kapatıldı:
+  - Yalnızca test veritabanına bağlanabilen bir test rolü (`docker/postgres/initdb`).
+  - `phpunit.xml`'de zorlanan test veritabanı ve rolü.
+  - `_test` ile bitmeyen bir veritabanında testi başlatmayan `TestCase` kontrolü.
+  Gerçek transaction'ları commit eden testler `DatabaseTruncation` kullanır ve arkalarında satır bırakmaz.
+- **Gerekçe (ek karar):** Kullanıcının "testlerin geliştirme veritabanına dokunamayacağını güvenceye al" isteği.
 - **Claude'un notu:** PostgreSQL, testlerin üretimdeki veritabanıyla aynı SQL davranışını görmesi için seçildi.
-- **Durum:** Test veritabanı ve key zorlaması uygulandı, doğrulandı (AL-5). Playwright: seçildi, Aşama 8'de
+- **Durum:** Test veritabanı, test rolü ve key zorlaması uygulandı, doğrulandı (AL-5, `TestDatabaseTest`, PLAN
+  Aşama 2 kanıtı). Playwright: seçildi, Aşama 8'de
   eklenecek. Mock LLM'in bağlanacağı katman açık (Ö-24).
 
 ## 8. Claude entegrasyonu (T-05)

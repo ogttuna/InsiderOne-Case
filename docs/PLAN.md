@@ -29,7 +29,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | ----- | ---------------------------------------------------------------------- | -------------------------------------- | ----- |
 | 0     | Proje iskeleti                                                         | A · Temel                              | ✅    |
 | 1     | Gereksinim, plan ve kabul belgeleri                                    | A · Temel                              | ✅    |
-| 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | ⬜    |
+| 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | 🔄    |
 | 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ⬜    |
 | 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
@@ -109,7 +109,7 @@ README, DECISIONS, CLAUDE.md ve `ai-sessions/README.md`. Kod değişikliği yokt
 İki küçük deney. Amaç kalıcı özellik kodu yazmak değil, iki varsayımı sınamaktır. Deney kodu ya kalıcı bir teste
 dönüşür ya da silinir; sonuçlar DECISIONS.md'ye yazılır.
 
-### Aşama 2 · Deney: atomik database queue ⬜
+### Aşama 2 · Deney: atomik database queue 🔄
 
 **Amaç:** Bir uygulama kaydı ile ona ait kuyruk işinin birlikte oluştuğunu ya da hiçbirinin oluşmadığını
 göstermek. Ayrıca bir işin tekrar çalışabildiğini gözlemek; bu tekrar çalışma, gönderim kodunun buna dayanıklı
@@ -128,11 +128,21 @@ yazılmasını gerektirir (T-15).
 
 **Tamamlanma kanıtı:**
 
-- [ ] Feature test: kayıt ve job aynı bağlantı ve aynı transaction'da yazılıyor. Rollback'te ikisi de yok,
-      commit'te ikisi de var. Test `make test` içinde geçiyor.
+- [x] Ön koşul: testler geliştirme veritabanına dokunamıyor (2026-12-01). Üç katman var: test rolü geliştirme
+      veritabanına bağlanamıyor (`TestDatabaseTest`), `phpunit.xml` test veritabanını ve rolünü zorluyor,
+      `TestCase` adı `_test` ile bitmeyen bir veritabanında testi başlatmıyor. Bu son katman, geliştirme config'i
+      cache'liyken `artisan test` çalıştırılarak denendi: 5 testin hepsi
+      `Refusing to run tests against database [campaign_composer]` hatasıyla durdu.
+- [x] Feature test `QueueAtomicityTest` (2026-12-01):
+      - Kuyruk, uygulamayla aynı bağlantı nesnesini kullanıyor. Gözlemci, PID'i farklı ayrı bir PostgreSQL oturumu.
+      - Transaction açıkken gözlemci ne kaydı ne de job'u görüyor; commit'te ikisini birlikte görüyor; rollback'te
+        hiçbiri kalmıyor.
+      - `make test`: 11 test, 33 assertion geçti; temiz bir veritabanı volume'unda da geçti.
+      - Negatif kontrol: kuyruk ayrı bir bağlantıya yönlendirilince (`DB_QUEUE_CONNECTION=observer`) üç test de
+        başarısız oldu.
 - [ ] Tekrar çalışma deneyi: işin ortasında öldürülen worker'ın işi yeniden çalıştı. Komut, gözlenen süre ve
       davranış kayda geçirildi.
-- [ ] Sonuçlar DECISIONS.md §3'e yazıldı.
+- [ ] Sonuçlar DECISIONS.md §3'e yazıldı (atomiklik sonucu yazıldı, tekrar çalışma sonucu bekliyor).
 
 **Kabul senaryoları:** GN-1, GN-2, GN-9
 
