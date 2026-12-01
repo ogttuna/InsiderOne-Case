@@ -29,7 +29,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | ----- | ---------------------------------------------------------------------- | -------------------------------------- | ----- |
 | 0     | Proje iskeleti                                                         | A · Temel                              | ✅    |
 | 1     | Gereksinim, plan ve kabul belgeleri                                    | A · Temel                              | ✅    |
-| 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | 🔄    |
+| 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | ✅    |
 | 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ⬜    |
 | 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
@@ -107,9 +107,10 @@ README, DECISIONS, CLAUDE.md ve `ai-sessions/README.md`. Kod değişikliği yokt
 ## B · Erken deneyler
 
 İki küçük deney. Amaç kalıcı özellik kodu yazmak değil, iki varsayımı sınamaktır. Deney kodu ya kalıcı bir teste
-dönüşür ya da silinir; sonuçlar DECISIONS.md'ye yazılır.
+ya da tekrar çalıştırılabilir bir deney script'ine (`tests/Experiments/`) dönüşür ya da silinir; sonuçlar
+DECISIONS.md'ye yazılır.
 
-### Aşama 2 · Deney: atomik database queue 🔄
+### Aşama 2 · Deney: atomik database queue ✅
 
 **Amaç:** Bir uygulama kaydı ile ona ait kuyruk işinin birlikte oluştuğunu ya da hiçbirinin oluşmadığını
 göstermek. Ayrıca bir işin tekrar çalışabildiğini gözlemek; bu tekrar çalışma, gönderim kodunun buna dayanıklı
@@ -140,9 +141,26 @@ yazılmasını gerektirir (T-15).
       - `make test`: 11 test, 33 assertion geçti; temiz bir veritabanı volume'unda da geçti.
       - Negatif kontrol: kuyruk ayrı bir bağlantıya yönlendirilince (`DB_QUEUE_CONNECTION=observer`) üç test de
         başarısız oldu.
-- [ ] Tekrar çalışma deneyi: işin ortasında öldürülen worker'ın işi yeniden çalıştı. Komut, gözlenen süre ve
-      davranış kayda geçirildi.
-- [ ] Sonuçlar DECISIONS.md §3'e yazıldı (atomiklik sonucu yazıldı, tekrar çalışma sonucu bekliyor).
+- [x] Tekrar çalışma deneyi `tests/Experiments/worker-crash.sh [tries]` (2026-12-01). Deney test veritabanında,
+      ayrı bir kuyrukta çalışıyor: iş başlayınca kaydını tutuyor ve 4 sn bekliyor. Bu sırada worker konteyneri
+      `docker kill --signal=KILL` ile öldürülüyor (çıkış kodu 137, yeniden başlatma yok) ve ikinci bir worker
+      başlatılıyor (`retry_after` = 6 sn).
+      - `tries=3`: İş `attempts=1` ve rezerve durumda kaldı. Worker 2 aynı işi 6,1 sn sonra 2. deneme olarak aldı
+        ve bitirdi. Kuyrukta ve `failed_jobs`'ta satır kalmadı. Kontroller geçti.
+      - `tries=1` (`queue:work` varsayılanı ve şu anki `queue` servisi): Worker 2 işi 6 sn sonra aldı, ama
+        çalıştırmadan `MaxAttemptsExceededException` ile `failed_jobs`'a attı. Kontroller geçti.
+- [x] Deney script'i PHPUnit dışında çalıştığı için kendi korumasını uyguluyor (2026-12-01). Veritabanı ayarları
+      açıkça veriliyor ve cache'lenmiş config yok sayılıyor. Laravel ile `psql` (TCP üzerinden, parolayla) gerçekte
+      bağlandıkları veritabanını ve rolü raporluyor. Biri `_test` değilse ya da rol superuser ise script ilk
+      yazmadan önce duruyor. Deneme için test veritabanına önceki bir çalıştırmadan kalmış artıklar ve aynı adlı
+      eski bir konteyner bırakıldı:
+      - Hedef geliştirme veritabanı, geliştirme superuser'ı ya da yanlış parola: üç durumda da script
+        `REFUSED ... Nothing was changed` ile durdu. İki veritabanının tablo ve satır sayıları ile konteynerler
+        önceki halleriyle birebir aynı kaldı.
+      - Geliştirme config'i cache'liyken: Script test veritabanını hedefledi, artıkları temizledi ve kontroller
+        geçti. Geliştirme veritabanı değişmedi.
+      - Ardından `tries=1` ve `tries=3` temiz durumda yeniden çalıştırıldı; ikisi de yukarıdaki sonuçları verdi.
+- [x] Sonuçlar DECISIONS.md §3'e yazıldı.
 
 **Kabul senaryoları:** GN-1, GN-2, GN-9
 

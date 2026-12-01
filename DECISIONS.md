@@ -48,12 +48,22 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Atomiklik deneyinde kayıt ve iş, aynı açık PostgreSQL bağlantısı üzerinden aynı transaction'da yazılır.
 - **Gerekçe:** Database queue seçiminin gerekçesi konuşulmadı. Engellenecek olan şey şartnamenin "aynı kişiye
   aynı mesaj iki kez gitmez" maddesidir (R-11).
-- **Claude'un notu:** Atomiklik, kuyruğun uygulamayla aynı bağlantıyı kullanmasına (`DB_QUEUE_CONNECTION` boş) ve
-  job'un commit'e ertelenmemesine (`after_commit: false`) dayanır; bunlardan biri değişirse `QueueAtomicityTest`
-  başarısız olur. Tekrar gönderimi önleme yöntemi açık (Ö-11).
+- **Aşama 2 bulguları** (`tests/Experiments/worker-crash.sh`):
+  - SIGKILL ile ölen bir worker'ın işi rezerve durumda kalır ve `retry_after` dolunca başka bir worker'a verilir.
+    Deneyde bu 6,1 sn sürdü (`retry_after` = 6 sn).
+  - İşin gerçekten yeniden çalışması, izin verilen deneme sayısına bağlıdır. `tries=3` ile iş 2. denemede
+    tamamlandı. `tries=1` ile (`queue:work` varsayılanı ve şu anki `queue` servisi) iş çalıştırılmadan
+    `MaxAttemptsExceededException` ile `failed_jobs`'a düştü.
+- **Claude'un notu:**
+  - Atomiklik, kuyruğun uygulamayla aynı bağlantıyı kullanmasına (`DB_QUEUE_CONNECTION` boş) ve job'un commit'e
+    ertelenmemesine (`after_commit: false`) dayanır; bunlardan biri değişirse `QueueAtomicityTest` başarısız olur.
+  - Çökmeden sonra da tamamlanması gereken işler için deneme sayısı açıkça ayarlanmalı. `retry_after` işin en uzun
+    süresinden büyük olmalı; değilse hâlâ çalışan bir iş ikinci bir worker'a verilebilir. Bunlar Ö-10 ve Ö-12'de
+    konuşulacak.
+  - Tekrar gönderimi önleme yöntemi açık (Ö-11).
 - **Durum:**
   - Atomiklik: uygulandı, doğrulandı (Aşama 2, `QueueAtomicityTest`; negatif kontrolle).
-  - Tekrar çalışma: seçildi, doğrulanacak (Aşama 2).
+  - Çöken worker'ın işinin başka bir worker'a geçmesi: doğrulandı (Aşama 2 deneyi).
   - Tekrar gönderim koruması: seçildi, doğrulanacak (Aşama 8 ve 10).
 
 ## 4. Frontend ve bağımlılıklar (T-08, T-09)
@@ -108,11 +118,16 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - `phpunit.xml`'de zorlanan test veritabanı ve rolü.
   - `_test` ile bitmeyen bir veritabanında testi başlatmayan `TestCase` kontrolü.
   Gerçek transaction'ları commit eden testler `DatabaseTruncation` kullanır ve arkalarında satır bırakmaz.
-- **Gerekçe (ek karar):** Kullanıcının "testlerin geliştirme veritabanına dokunamayacağını güvenceye al" isteği.
+  PHPUnit dışında çalışan deney script'leri (`tests/Experiments/`) aynı korumayı kendileri uygular. Veritabanı
+  ayarları açıkça verilir ve cache'lenmiş config yok sayılır. Laravel ile `psql`'in gerçekte bağlandığı veritabanı ve
+  rol kontrol edilir. Bunlardan biri test veritabanı ya da superuser olmayan bir rol değilse script hiçbir şey
+  yazmadan durur.
+- **Gerekçe (ek karar):** Kullanıcının "testlerin geliştirme veritabanına dokunamayacağını güvenceye al" isteği ve
+  deney script'inin de bu korumadan geçmesi isteği.
 - **Claude'un notu:** PostgreSQL, testlerin üretimdeki veritabanıyla aynı SQL davranışını görmesi için seçildi.
-- **Durum:** Test veritabanı, test rolü ve key zorlaması uygulandı, doğrulandı (AL-5, `TestDatabaseTest`, PLAN
-  Aşama 2 kanıtı). Playwright: seçildi, Aşama 8'de
-  eklenecek. Mock LLM'in bağlanacağı katman açık (Ö-24).
+- **Durum:** Test veritabanı, test rolü, key zorlaması ve deney script'inin koruması uygulandı, doğrulandı (AL-5,
+  `TestDatabaseTest`, PLAN Aşama 2 kanıtı). Playwright: seçildi, Aşama 8'de eklenecek. Mock LLM'in bağlanacağı
+  katman açık (Ö-24).
 
 ## 8. Claude entegrasyonu (T-05)
 

@@ -77,7 +77,10 @@ Hard limits (details in REQUIREMENTS):
   one transaction commit or roll back together. Keep `DB_QUEUE_CONNECTION` unset and `after_commit` false.
 - Tests never touch the network or the development database: `phpunit.xml` forces an empty `ANTHROPIC_API_KEY` and
   the test database/role, and `tests/TestCase.php` refuses any database not ending in `_test`. Tests that commit
-  real transactions use `DatabaseTruncation` and clean up after themselves.
+  real transactions use `DatabaseTruncation` and clean up after themselves. Scripts that run outside PHPUnit
+  (`tests/Experiments/`) must apply the same guard themselves before their first write: pass every DB setting
+  explicitly, ignore cached config (`APP_CONFIG_CACHE`), and verify the actual database and role (see
+  `worker-crash.sh`).
 
 **Frontend**
 
@@ -100,4 +103,6 @@ in (Ö-24). The full list is in REQUIREMENTS under "Açık öneriler".
 ## Gotchas
 
 - The queue worker does not reload code, so run `make restart` after changing jobs.
+- `queue:work` defaults to `--tries=1`: a job whose worker died is failed, not retried (Stage 2 experiment). Set
+  tries explicitly for jobs that must survive a crash, and keep `retry_after` above the job's longest runtime.
 - `artisan serve` runs with `--no-reload`, which PHP_CLI_SERVER_WORKERS requires. Restart after editing `.env`.

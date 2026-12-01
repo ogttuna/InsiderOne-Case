@@ -4,7 +4,7 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0 (proje iskeleti) ve Aşama 1 (gereksinim, plan ve kabul belgeleri) tamamlandı. Kampanya akışı
+> **Durum:** Aşama 0–2 tamamlandı: proje iskeleti, gereksinim belgeleri ve atomik kuyruk deneyi. Kampanya akışı
 > henüz yok. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
