@@ -4,8 +4,8 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–2 tamamlandı: proje iskeleti, gereksinim belgeleri ve atomik kuyruk deneyi. Kampanya akışı
-> henüz yok. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> **Durum:** Aşama 0–3 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming deneyleri.
+> Kampanya akışı henüz yok. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 
@@ -87,6 +87,18 @@ ai-sessions/         Claude oturum export'ları
 - `make test`, ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) ve geliştirme veritabanına
   bağlanamayan bir test rolüyle çalışır. Gerçek Claude API'ye çıkmaz.
 - Mock LLM ile çalışan testler Aşama 6'da, uçtan uca Playwright akışı Aşama 8'de eklenecek.
+
+## Deneyler
+
+Mimarinin iki varsayımı, üzerine özellik yazılmadan önce denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2 ve
+3'te.
+
+| Deney                                   | Nasıl çalıştırılır                                                                                                                              |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Atomik kuyruk                           | `make test` (`QueueAtomicityTest`)                                                                                                              |
+| Worker çökmesi (SIGKILL)                | `tests/Experiments/worker-crash.sh [tries]`                                                                                                     |
+| Streaming (sahte Claude servisi ile)    | `docker compose --profile experiments up -d fake-anthropic`, ardından <http://localhost:8000/experiments/stream>                                |
+| Streaming, tarayıcıda ölçüm             | `node tests/Experiments/stream-browser-check.mjs <normal\|drop\|cancel\|server-restart>` (makinede Node 24 ve Google Chrome gerekir)        |
 
 ## Durum
 

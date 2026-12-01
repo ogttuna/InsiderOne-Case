@@ -254,7 +254,7 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-03   | Veritabanı: PostgreSQL 18                                                                                                     | §2        |
 | T-04   | Kuyruk: Laravel database queue                                                                                                | §3        |
 | T-05   | LLM erişimi: resmî Anthropic PHP SDK; model `ANTHROPIC_MODEL` ile seçilir                                                     | §8        |
-| T-06   | AI içeriği gerçekten stream edilir                                                                                            | §5        |
+| T-06   | AI içeriği gerçekten stream edilir; protokol NDJSON                                                                           | §5        |
 | T-07   | Canlı takip: 1–2 sn polling, terminal durumda durur                                                                           | §5        |
 | T-08   | HTTP istemcisi: native `fetch`                                                                                                | §4        |
 | T-09   | Bağımlılıklar somut ihtiyaçla eklenir; başlangıçta component state ve composable'lar                                          | §4        |
@@ -265,6 +265,7 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-14   | Web ve worker aynı kodu kullanan ayrı süreçler; mock provider ayrı bir HTTP servisi; ince controller'lar, gereksiz katman yok | §1        |
 | T-15   | Kuyruk işleri tekrar çalışabilir; engellenen, aynı mesajın ikinci kez gönderilmesidir                                         | §3        |
 | T-16   | Uçtan uca tarayıcı testi: Playwright                                                                                          | §7        |
+| T-17   | Deneylerde yerel sahte Claude servisi; yanıt resmî SDK'dan geçer                                                              | §5        |
 
 ## 11. Açık öneriler
 
@@ -276,7 +277,7 @@ kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki
 | ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
 | Ö-01   | Segment kuralı formatı                 | Beyaz listeli alan ve operatörlerden oluşan JSON kural ağacı (AND/OR grupları). Şemayla doğrulanır ve query builder'a eşlenir. Alternatif: sabit, parametreli segment şablonları.                  | 5             |
 | Ö-02   | Claude çağrısının yapısı               | JSON şemasıyla structured output. Kural ve içerik tek çağrıda ya da kitle ve içerik için iki ayrı çağrıda üretilebilir.                                                                          | 6, 9          |
-| Ö-03   | Stream protokolü ve iptal              | SSE (`text/event-stream`) ya da `fetch` üzerinden NDJSON. Kısmi JSON'un arayüzde nasıl gösterileceği. İstemci bağlantıyı kesince üretimin durdurulması.                                         | 3             |
+| Ö-03   | Stream protokolü ve iptal              | **Karara bağlandı (Aşama 3):** NDJSON; iptalde sunucu üretimi bırakıyor (DECISIONS §5).                                                                                                         | 3             |
 | Ö-04   | Hatalı ya da yarım AI çıktısı          | Doğrulama hatasını Claude'a geri veren tek bir düzeltme turu, kullanıcıya "yeniden üret" seçeneği ya da ikisi birden. Hata mesajlarının biçimi ve SDK'nın yeniden deneme ayarları.              | 6, 9          |
 | Ö-05   | Karakter limitlerinin ölçümü           | Karakterlerin `mb_strlen` ile sayılması ve değişkenli metinlerde en uzun değerle en kötü durumun kontrol edilmesi. GSM-7 / UCS-2 segment bilgisinin yalnızca uyarı olarak gösterilmesi.          | 6             |
 | Ö-06   | Kişiselleştirme değişkenleri           | İzin verilen değişkenler listesi (ör. `first_name`, `city`), eksik veri için yedek değer ve gerçek bir alıcının verisiyle önizleme.                                                             | 6, 7          |
@@ -292,7 +293,7 @@ kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki
 | Ö-16   | Metrics içeriği ve formatı             | Kanal ve durum bazında sayılar, kuyruk derinliği ve retry sayıları. Format: JSON ya da Prometheus metni.                                                                                       | 12            |
 | Ö-17   | Health check kapsamı                   | Canlılık için `/up`, ayrıca veritabanı ve kuyruğu kontrol eden bir hazır olma endpoint'i.                                                                                                       | 12            |
 | Ö-18   | Kimlik doğrulama                       | Tek bir pazarlamacı varsayımıyla auth olmaması ya da basit bir oturum.                                                                                                                         | 7             |
-| Ö-19   | Web sunucusu                           | `artisan serve` stream'i sorunsuz taşıyamazsa FrankenPHP ya da nginx + php-fpm.                                                                                                                | 3             |
+| Ö-19   | Web sunucusu                           | **Karara bağlandı (Aşama 3):** şimdilik `artisan serve` (DECISIONS §6).                                                                                                                        | 3             |
 | Ö-20   | Vue Router                             | Kampanya ve dashboard ekranlarına doğrudan adres gerektiğinde eklenir.                                                                                                                         | 7 – 13        |
 | Ö-21   | Model ayarları                         | `effort` ve `max_tokens` değerleri ölçüme göre seçilir (model T-05'te belirlendi).                                                                                                             | 9             |
 | Ö-22   | Prompt injection önlemleri             | Brief'in prompt'ta kullanıcı verisi olarak açıkça ayrılması. Asıl güvence çıktı doğrulamasıdır (R-03, R-19).                                                                                   | 9             |

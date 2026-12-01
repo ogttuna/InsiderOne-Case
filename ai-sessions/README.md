@@ -7,11 +7,17 @@ Amaç, problemin nasıl ele alındığının ve AI çıktısının nasıl doğru
 ## Nasıl eklenir
 
 - **Claude Code:** Oturumu `/export` komutuyla dışa aktarın ve bu dizine sıra numaralı bir adla kaydedin
-  (ör. `01-proje-iskeleti.md`, `02-gereksinim-belgeleri.md`).
+  (ör. `02-veri-modeli-ve-seed.txt`). Kapsadığı aşamaları aşağıdaki tabloya ekleyin.
 - **claude.ai:** Paylaşım linklerini `links.md` dosyasına, kısa bir açıklamayla ekleyin.
 
 Claude export'u kendisi alamaz. Bu yüzden her aşamanın sonunda ve bir oturum kapanırken kullanıcıya `/export`
 komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) çalışma kuralı 4).
+
+## Kayıtlar
+
+| Dosya                                    | Kapsadığı aşamalar ([PLAN.md](../docs/PLAN.md))                                                     |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `01-kurulum-ve-altyapi-deneyleri.txt`    | Aşama 0–3: proje iskeleti, gereksinim/plan/kabul belgeleri, atomik kuyruk ve worker çökmesi deneyi, streaming deneyi |
 
 ## Eklemeden önce temizleyin
 

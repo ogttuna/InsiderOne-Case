@@ -30,7 +30,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 0     | Proje iskeleti                                                         | A · Temel                              | ✅    |
 | 1     | Gereksinim, plan ve kabul belgeleri                                    | A · Temel                              | ✅    |
 | 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | ✅    |
-| 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ⬜    |
+| 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ✅    |
 | 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
@@ -164,32 +164,46 @@ yazılmasını gerektirir (T-15).
 
 **Kabul senaryoları:** GN-1, GN-2, GN-9
 
-### Aşama 3 · Deney: gerçek streaming ⬜
+### Aşama 3 · Deney: gerçek streaming ✅
 
-**Amaç:** Sunucuda parça parça üretilen bir içeriğin tarayıcıya gerçekten parça parça ulaştığını göstermek. Arada
-hiçbir katman (PHP, web sunucusu, sıkıştırma) içeriği tamponlamamalıdır. Deney gerçek Claude'u değil, gecikmeli
-parçalar üreten sahte bir kaynağı kullanır. Gerçek Claude stream'i Aşama 9'dadır.
+**Amaç:** Claude'un ürettiği yanıtın ekrana gerçekten parça parça ulaştığını göstermek. Arada hiçbir katman (SDK,
+PHP, web sunucusu) içeriği tamponlamamalıdır. Gerçek API'ye para harcanmaz. Yanıtı, gerçek API'nin olay biçimini
+üreten yerel bir sahte Claude servisi verir ve yanıt resmî SDK'dan geçer (DECISIONS §5). Gerçek Claude Aşama 9'dadır.
 
 **Kapsam:**
 
 - Dahil:
-  - Sahte kaynak → Laravel streamed response → `artisan serve` (4 worker) → `fetch` + `ReadableStream` → basit
-    bir Vue ekranı.
+  - Sahte Claude servisi → resmî SDK → Laravel streamed response (NDJSON) → `artisan serve` → `fetch` +
+    `ReadableStream` → deney sayfası (`/experiments/stream`).
   - Stream açıkken diğer isteklerin yanıt verip vermediği.
-  - İstemci bağlantıyı kesince sunucunun üretimi bırakıp bırakmadığı.
-- Hariç: Claude, kampanya modeli ve kalıcı kayıt.
+  - Bağlantı koptuğunda ekranın "tamamlandı" değil, hata göstermesi.
+  - İstemci iptal edince sunucunun üretimi bırakıp bırakmadığı.
+- Hariç: kampanya modeli ve kalıcı kayıt. Deney endpoint'i ve sayfası, yerine gerçek akış gelince (Aşama 6)
+  kaldırılır.
 
-**Karara bağlanacaklar:** Ö-03, Ö-19
+**Karara bağlanacaklar:** Ö-03, Ö-19 (ikisi de karara bağlandı; DECISIONS §5 ve §6)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (tümü 2026-12-01'de, uygulamanın adresi `http://localhost:8000` üzerinden çalıştırıldı):
 
-- [ ] `curl -N` ile parçalar zaman damgalarıyla ayrı ayrı geliyor; ilk parça son parçadan belirgin biçimde önce
-      ulaşıyor. Çıktı kayda geçirildi.
-- [ ] Tarayıcıda metin, yanıt tamamlanmadan parça parça görünüyor.
-- [ ] Stream açıkken `/up` hızlı yanıt veriyor.
-- [ ] İstemci iptal ettikten sonra sunucu tarafındaki üretimin bittiği loglarla gösterildi.
-- [ ] Feature test: stream endpoint'i beklenen olay sırasını üretiyor.
-- [ ] Protokol ve web sunucusu kararları DECISIONS.md'ye yazıldı.
+- [x] `curl -N` ile NDJSON satırları: ilk satır 212 ms'de, sonrakiler ~120 ms arayla geldi, `done` 2862 ms'de.
+      Yanıt başlıkları `Connection: close` ve uzunluk ya da chunked bilgisi yok. Yani HTTP düzeyinde normal bitiş ile
+      kopma ayırt edilemiyor; tamamlandığını yalnızca `done` satırı gösteriyor.
+- [x] Gerçek tarayıcıda (headless Chrome 157, `node tests/Experiments/stream-browser-check.mjs normal`) ilk metin
+      137 ms'de ekranda göründü. Metin her ~120 ms'de büyüdü ve 2781 ms'de "Tamamlandı" yazdı.
+- [x] Stream sürerken aynı tarayıcıdan atılan `/up` 6 ms'de, `/` 19 ms'de yanıt verdi. Sunucunun eşzamanlı sınırı:
+      4 stream açıkken `/up` ~5 ms'de yanıt verdi; 5 stream açıkken bir stream bitene kadar (~2,4 sn) bekledi.
+      Ana süreç de istek karşıladığı için kapasite 4 değil 5 istek.
+- [x] Sahte servis bağlantıyı 23 parçanın 11.'sinde koparınca (`drop`) SDK hata fırlattı ("Response body ended
+      before the chunked body was complete"). Ekranda `Hata — … yanıt tamamlanmadı` göründü, "Tamamlandı" hiç
+      görünmedi.
+- [x] Uygulama sunucusu stream ortasında yeniden başlatılınca (`server-restart`) tarayıcı bağlantının temiz
+      kapandığını gördü. Ekran yine de `done` gelmediği için `Hata — Bağlantı yanıt tamamlanmadan kapandı` gösterdi.
+- [x] İptal (`cancel`): Ekran "İptal edildi" gösterdi. Sahte servisin logu, uygulamanın Claude tarafındaki
+      bağlantıyı 23 parçanın 9.'unda, iptalden yaklaşık 0,5 sn sonra kapattığını gösterdi.
+- [x] Feature test `StreamExperimentTest`: SDK'nın HTTP katmanında sahte SSE yanıtıyla, ağsız. Normal yanıt
+      `delta…done` üretiyor; `message_stop` gelmeden biten yanıt ve bağlantı hatası `error` ile bitiyor; senaryo
+      doğrulanıyor. `make check` yeşil (15 test).
+- [x] Protokol ve web sunucusu kararları DECISIONS.md §5 ve §6'ya yazıldı.
 
 **Kabul senaryoları:** AK-2, AI-9, AI-10
 
@@ -264,6 +278,7 @@ doğrulamak. Uygulama bu aşamadan itibaren geliştirme sırasında mock LLM ile
   - İçerik doğrulama: 160 / 80 karakter limitleri ve kişiselleştirme değişkenleri.
   - Şemaya uymayan, limit aşan ve yarıda kesilen çıktıların ele alınması.
   - Minimal arayüz: brief formu, akan içerik, kural ve kişi sayısı.
+  - Aşama 3'ün deney endpoint'inin ve sayfasının kaldırılması.
 - Hariç: gerçek Claude ve onun hata türleri (Aşama 9), kampanyanın kalıcı kaydı (Aşama 7).
 
 **Karara bağlanacaklar:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-24, Ö-27

@@ -81,14 +81,32 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Claude'un notu:** `fetch`, stream okumak için gereken `ReadableStream`'i doğrudan sunar.
 - **Durum:** Geçerli. `fetch` ile stream okuma: seçildi, doğrulanacak (Aşama 3).
 
-## 5. Stream ve canlı takip (T-06, T-07)
+## 5. Stream ve canlı takip (T-06, T-07, T-17)
 
-- **Karar (kullanıcı):** AI içeriği gerçekten stream edilir. Gönderim dashboard'u 1–2 sn aralıkla polling yapar ve
-  gönderim terminal duruma gelince durur.
+- **Karar (kullanıcı):**
+  - AI içeriği gerçekten stream edilir. Gönderim dashboard'u 1–2 sn aralıkla polling yapar ve gönderim terminal
+    duruma gelince durur.
+  - Stream protokolü NDJSON'dır (Aşama 3, Ö-03).
+  - Bağlantı koparsa ekran "tamamlandı" demez, hata gösterir.
+  - Deneyler gerçek API'ye para harcamadan yapılır: yerel bir sahte Claude servisi gerçek API gibi yanıt verir ve
+    yanıt resmî SDK'dan geçip uygulamaya ve ekrana ulaşır.
 - **Gerekçe:** Stream için şartnamenin "ekrana stream edilerek akar" maddesi (R-05). Polling için: "başlangıçta
-  yeterli".
-- **Durum:** Seçildi, doğrulanacak. HTTP hattı Aşama 3'te, gerçek Claude stream'i Aşama 9'da, polling Aşama 8'de.
-  Stream protokolü açık (Ö-03).
+  yeterli". Sahte servis için: para harcamamak ve SDK yolunu da denemek. NDJSON seçiminin gerekçesi konuşulmadı.
+- **Ek kararlar (Claude, Aşama 3):**
+  - Her NDJSON satırı bir olaydır: `delta` (metin parçası), `done` (yanıt tamamlandı) ya da `error`. Bir yanıt ancak
+    SDK `message_stop` olayını iletmişse `done` ile biter; başka her bitiş `error` olur. İstemci de `done` gelmeden
+    biten bir bağlantıyı başarısız sayar.
+  - Sahte Claude servisi (`tests/Experiments/fake-anthropic/server.mjs`) gerçek API'nin SSE olaylarını üretir;
+    `experiments` profilindedir ve normal `docker compose up` ile başlamaz.
+  - Deney endpoint'i yalnızca `local` ve `testing` ortamlarında açıktır ve her zaman sahte servise bağlanır; `.env`'de
+    gerçek bir key olsa da onu kullanmaz.
+- **Claude'un notu:** `artisan serve` yanıtı `Connection: close` ile ve uzunluk bilgisi olmadan gönderiyor. Bu yüzden
+  HTTP düzeyinde normal bitiş ile kopma ayırt edilemiyor; `done` olayı bu yüzden gerekli. Sahte servisle SDK'nın
+  HTTP katmanında çalışmak, Ö-24 (mock LLM'in bağlanacağı katman) için bir veri; karar Aşama 6'da verilecek.
+- **Durum:**
+  - Stream hattı (sahte servis, SDK, NDJSON, tarayıcı): uygulandı, doğrulandı (PLAN Aşama 3 kanıtı).
+  - Gerçek Claude stream'i: seçildi, doğrulanacak (Aşama 9).
+  - Polling: seçildi, doğrulanacak (Aşama 8).
 
 ## 6. Geliştirme ortamı: Docker Compose (T-11)
 
@@ -100,10 +118,14 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Web sunucusu `php artisan serve`, 4 worker ile (`--no-reload`).
 - **Gerekçe:** Şartname `docker compose up` ile tek komutla kurulum ister (R-26). Makinede PHP kurulu değildi.
   Diğer ayrıntılar konuşulmadı.
-- **Claude'un notu:** 4 worker, uzun süren bir stream'in diğer istekleri bloklamaması için seçildi. `artisan serve`
-  bir geliştirme sunucusudur; stream'i taşıyamazsa Ö-19 konuşulur.
+- **Karar (kullanıcı, Aşama 3, Ö-19):** Web sunucusu şimdilik değiştirilmez.
+- **Gerekçe (Ö-19):** "Sunucuyu şimdilik değiştirmeye gerek yok."
+- **Claude'un notu:** 4 worker, uzun süren bir stream'in diğer istekleri bloklamaması için seçildi. Aşama 3'te ana
+  süreç de istek karşıladığı için eşzamanlı kapasite 5 istek olarak ölçüldü: 5 stream açıkken 6. istek bir stream
+  bitene kadar bekliyor. `artisan serve` bir geliştirme sunucusudur; bu sınır sorun olursa FrankenPHP ya da nginx +
+  php-fpm konuşulabilir.
 - **Durum:** Kurulum uygulandı, doğrulandı (AL-6, temiz klonda `-d --wait` ile). Stream altında `artisan serve`:
-  seçildi, doğrulanacak (Aşama 3).
+  doğrulandı (PLAN Aşama 3 kanıtı).
 
 ## 7. Testler (T-12, T-16)
 

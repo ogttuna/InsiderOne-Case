@@ -82,15 +82,22 @@ Hard limits (details in REQUIREMENTS):
   explicitly, ignore cached config (`APP_CONFIG_CACHE`), and verify the actual database and role (see
   `worker-crash.sh`).
 
+- Streams to the browser are NDJSON, one event per line: `delta`, `done` or `error`. An answer is complete only
+  when `done` arrives, and `done` is sent only after the SDK delivered `message_stop`. Flush each line with
+  `ob_flush()` (when a buffer is active) and `flush()`.
+- Experiments never call the real Claude API: they use the local fake Claude service
+  (`tests/Experiments/fake-anthropic`, `experiments` compose profile) through the official SDK.
+
 **Frontend**
 
 - Write Vue 3 `<script setup lang="ts">` components and keep state in components and composables.
-- Use native `fetch`; streams are read with `ReadableStream`.
+- Use native `fetch`; streams are read with `ReadableStream` (see `composables/useNdjsonStream.ts`). A body that
+  ends without `done` is a failure, never a success.
 - The delivery dashboard polls every 1–2 s and stops once delivery reaches a terminal state.
 
-**Pending, do not implement before deciding:** segment rule format (Ö-01), stream protocol (Ö-03), duplicate-send
-guard (Ö-11), retry and rate-limit design (Ö-12, Ö-13), mock provider details (Ö-15) and where the mock LLM plugs
-in (Ö-24). The full list is in REQUIREMENTS under "Açık öneriler".
+**Pending, do not implement before deciding:** segment rule format (Ö-01), duplicate-send guard (Ö-11), retry and
+rate-limit design (Ö-12, Ö-13), mock provider details (Ö-15) and where the mock LLM plugs in (Ö-24). The full list
+is in REQUIREMENTS under "Açık öneriler".
 
 ## Commands (all run in Docker)
 
@@ -106,3 +113,6 @@ in (Ö-24). The full list is in REQUIREMENTS under "Açık öneriler".
 - `queue:work` defaults to `--tries=1`: a job whose worker died is failed, not retried (Stage 2 experiment). Set
   tries explicitly for jobs that must survive a crash, and keep `retry_after` above the job's longest runtime.
 - `artisan serve` runs with `--no-reload`, which PHP_CLI_SERVER_WORKERS requires. Restart after editing `.env`.
+- `artisan serve` handles at most 5 requests at once (master + 4 workers, measured in Stage 3). Each open stream
+  holds one of them.
+- After frontend changes, rebuild with `docker compose run --rm --no-deps assets` (or use `make vite`).
