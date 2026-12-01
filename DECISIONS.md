@@ -1,83 +1,157 @@
 # Kararlar
 
-Önemli teknik kararlar, gerekçeleri ve bilinen bedelleri. Yeni kararlar ilgili değişiklikle birlikte buraya eklenir.
+Verilmiş kararlar. `T-xx` kimlikleri [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) §10'daki dizine karşılık gelir.
+Henüz verilmemiş kararlar burada değil, REQUIREMENTS §11'de (`Ö-xx`) durur. Aşamasında konuşulup karara bağlanınca
+buraya taşınır.
 
-## 1. Laravel 13 + PHP 8.4 monoliti, SPA aynı origin'den sunulur
+Her karar aynı biçimde yazılır:
 
-Vue SPA ve JSON API aynı repoda ve aynı Laravel uygulamasında. Laravel, `routes/web.php` içindeki catch-all rota
-ile SPA kabuğunu (`app.blade.php`) sunar. `/api/*` ve `/up` bu rotanın dışında tutulur. API `routes/api.php`
-altındadır.
+- **Karar:** Ne kararlaştırıldığı ve kimin karar verdiği (kullanıcı ya da kurulum sırasında Claude).
+- **Gerekçe:** Yalnızca kullanıcının söylediği sebepler ya da şartnamenin ilgili maddesi. Sebep konuşulmadıysa
+  "Konuşulmadı" yazılır.
+- **Claude'un notu:** Claude'un teknik çıkarımı ya da önerisi. Ortak bir gerekçe değildir.
+- **Durum:** Ya "Uygulandı, doğrulandı" (kanıtıyla) ya da "Seçildi, doğrulanacak" (aşamasıyla).
 
-- **Neden:** Ayrı frontend deployment'ına, CORS ayarına ya da token taşımaya gerek kalmaz. Tek imaj ve tek port
-  yeterli olur.
-- **Sonuç:** CORS bilinçli olarak kapalı (`config/cors.php` → `paths: []`). Bu, başka sitelerin kullanıcının
-  tarayıcısı üzerinden onay ya da gönderim gibi state değiştiren endpoint'leri çağırmasını da engeller.
+Tüm kararlar 2026-12-01 tarihlidir.
 
-## 2. Veritabanı: PostgreSQL 18
+## 1. Uygulama mimarisi (T-01, T-02, T-14)
 
-Uygulama verisi, kuyruk, cache ve session aynı PostgreSQL'de tutulur.
+- **Karar (kullanıcı):**
+  - Tek bir Laravel 13 / PHP 8.4 uygulaması.
+  - Vue 3 + TypeScript SPA ile JSON API aynı repoda ve aynı origin'den sunulur.
+  - Web (`app`) ve queue worker (`queue`) aynı kodu kullanan ayrı süreçlerdir.
+  - Mock provider uygulamanın dışında, ayrı bir HTTP servisidir.
+  - Sorumluluklar ayrılır, controller'lar ince tutulur ve gereksiz katman eklenmez.
+- **Gerekçe:** Aynı origin için: "ayrı frontend deployment gerekmiyor". Vue şartnamenin frontend şartıdır (R-24).
+  Diğer maddeler konuşulmadı.
+- **Ek karar (Claude, kurulum sırasında):** CORS kapalı (`config/cors.php` → `paths: []`).
+- **Claude'un notu:** Aynı origin'den sunulan bir SPA'nın CORS'a ihtiyacı yoktur. CORS açık bırakılırsa başka
+  siteler, kullanıcının tarayıcısı üzerinden state değiştiren endpoint'leri çağırabilir.
+- **Durum:**
+  - Uygulama, SPA kabuğu ve CORS ayarı: uygulandı, doğrulandı (AL-1 – AL-3, AL-6).
+  - Web ve worker konteynerleri ayağa kalkıyor. Worker'ın gerçekten iş işlemesi Aşama 2'de görülecek.
+  - Mock provider: seçildi, doğrulanacak (Aşama 8).
 
-- **Neden:** Tek veri altyapısı yeter. JSONB, kısmi/benzersiz index'ler ve satır kilitleme ileride segment kuralı,
-  tekrar gönderim koruması ve kuyruk için işe yarar.
+## 2. Veritabanı: PostgreSQL (T-03)
 
-## 3. Kuyruk: Laravel database queue (Redis yok)
+- **Karar:** PostgreSQL (kullanıcı). Sürüm 18 olarak seçildi ve kuyruk, cache ile session da Laravel'in database
+  sürücüleriyle aynı veritabanında tutulur (Claude, kurulum sırasında).
+- **Gerekçe:** Konuşulmadı.
+- **Durum:** Uygulandı, doğrulandı (AL-5).
 
-- **Neden:** Ek servis gerektirmez. Laravel PostgreSQL'de `FOR UPDATE SKIP LOCKED` ile iş çektiği için birden
-  fazla worker güvenle çalışabilir. Job kayıtları uygulama verisiyle aynı veritabanında durduğu için tutarlılık
-  takibi kolaylaşır.
-- **Bedel:** Çok yüksek throughput'ta Redis daha verimli olur. Kanal başına 100 msg/sn hedefinin bu kurulumla
-  karşılandığı gönderim adımında ölçülecek.
+## 3. Kuyruk: database queue, işler tekrar çalışabilir (T-04, T-15)
 
-## 4. Bağımlılıklar somut ihtiyaç doğunca eklenir
+- **Karar (kullanıcı):**
+  - Laravel database queue kullanılır.
+  - Bir kuyruk işi birden fazla kez çalışabilir. Engellenecek olan, aynı mesajın provider'a ikinci kez
+    gönderilmesidir.
+  - Atomiklik deneyinde kayıt ve iş, aynı açık PostgreSQL bağlantısı üzerinden aynı transaction'da yazılır.
+- **Gerekçe:** Database queue seçiminin gerekçesi konuşulmadı. Engellenecek olan şey şartnamenin "aynı kişiye
+  aynı mesaj iki kez gitmez" maddesidir (R-11).
+- **Claude'un notu:** Job kayıtları uygulama verisiyle aynı veritabanında olduğu için kayıt ile işin tek bir
+  transaction'da oluşması beklenir; Aşama 2 bunu sınar. Tekrar gönderimi önleme yöntemi açık (Ö-11).
+- **Durum:** Seçildi, doğrulanacak. Atomiklik ve tekrar çalışma Aşama 2'de, tekrar gönderim koruması Aşama 8 ve
+  10'da.
 
-- Pinia ve API sürümleme (`/api/v1`) şimdilik yok. Vue Router, ekranlara adres gerektiğinde eklenecek.
-- Frontend durumu component state ve composable'larla yönetiliyor.
-- HTTP istemcisi olarak axios yerine native `fetch` kullanılıyor. AI içeriğini stream okumak için
-  `ReadableStream` gerekiyor ve `fetch` bunu doğrudan destekliyor.
-- Skeleton'daki kullanılmayan `concurrently` ve `@laravel/multiplex` kaldırıldı. Test aracı olarak skeleton'ın
-  varsayılanı PHPUnit kullanılıyor, Pest eklenmedi.
+## 4. Frontend ve bağımlılıklar (T-08, T-09)
 
-## 5. AI içeriği gerçekten stream edilir, gönderim takibi polling ile yapılır
+- **Karar (kullanıcı):**
+  - Vue Router, ekranlara adres gerektiğinde eklenir.
+  - Pinia ve API sürümleme gibi ekler somut ihtiyaçla seçilir.
+  - Başlangıçta component state ve composable'larla ilerlenir.
+  - Kurulumda yalnızca gerekli paketler kurulur.
+- **Gerekçe:** "Somut ihtiyaçla seçelim", "sade ilerleyelim", "sadece gerekli kurulumları yap".
+- **Ek kararlar (Claude, kurulum sırasında, bu talimata göre):**
+  - HTTP için axios yerine native `fetch` kullanılır.
+  - Skeleton'daki kullanılmayan `concurrently` ve `@laravel/multiplex` kaldırıldı.
+  - PHP testleri için skeleton'ın PHPUnit'i tutuldu, Pest eklenmedi.
+- **Claude'un notu:** `fetch`, stream okumak için gereken `ReadableStream`'i doğrudan sunar.
+- **Durum:** Geçerli. `fetch` ile stream okuma: seçildi, doğrulanacak (Aşama 3).
 
-- **Stream:** Claude yanıtı SDK'nın streaming API'siyle alınır ve HTTP üzerinden tarayıcıya parça parça aktarılır.
-- **Takip:** Dashboard durumu 1–2 sn arayla sorgular ve gönderim terminal duruma gelince durur. WebSocket
-  (Reverb) ek servis ve karmaşıklık getirir; bu ihtiyaç için polling yeterli.
+## 5. Stream ve canlı takip (T-06, T-07)
 
-## 6. Docker öncelikli geliştirme ortamı
+- **Karar (kullanıcı):** AI içeriği gerçekten stream edilir. Gönderim dashboard'u 1–2 sn aralıkla polling yapar ve
+  gönderim terminal duruma gelince durur.
+- **Gerekçe:** Stream için şartnamenin "ekrana stream edilerek akar" maddesi (R-05). Polling için: "başlangıçta
+  yeterli".
+- **Durum:** Seçildi, doğrulanacak. HTTP hattı Aşama 3'te, gerçek Claude stream'i Aşama 9'da, polling Aşama 8'de.
+  Stream protokolü açık (Ö-03).
 
-- `docker compose up` tek komutla her şeyi kurar ve başlatır. Bunu idempotent bir entrypoint yapar: bağımlılıklar,
-  `.env`/`APP_KEY` ve migration'lar.
-- Kaynak kod bind-mount edilir. Konteynerler host kullanıcısının UID/GID'iyle çalışır, böylece `vendor/` ve
-  `node_modules/` host'ta düzenlenebilir kalır.
-- Asset'ler varsayılan olarak tek seferlik build ile üretilir. HMR isteyen `make vite` kullanır.
-- Web sunucusu `php artisan serve` ve `PHP_CLI_SERVER_WORKERS=4` (`--no-reload` ile). Birden fazla worker olduğu
-  için uzun süren bir AI stream'i diğer istekleri bloklamaz.
-- **Bedel:** `artisan serve` bir geliştirme sunucusu. Production'da FrankenPHP ya da nginx + php-fpm kullanılmalı.
-  Stream'in bu sunucuda sorunsuz çalıştığı streaming adımında doğrulanacak.
+## 6. Geliştirme ortamı: Docker Compose (T-11)
 
-## 7. Testler PostgreSQL'e karşı çalışır ve gerçek Claude API'ye çıkmaz
+- **Karar (Claude, kurulum sırasında):**
+  - Her şey Docker'da çalışır. Kaynak kod bind-mount edilir ve konteynerler host kullanıcısının UID/GID'iyle
+    çalışır.
+  - Entrypoint bağımlılıkları, `.env` dosyasını, `APP_KEY`'i ve migration'ları hazırlar.
+  - Asset'ler tek seferlik build ile üretilir; HMR için `make vite` kullanılır.
+  - Web sunucusu `php artisan serve`, 4 worker ile (`--no-reload`).
+- **Gerekçe:** Şartname `docker compose up` ile tek komutla kurulum ister (R-26). Makinede PHP kurulu değildi.
+  Diğer ayrıntılar konuşulmadı.
+- **Claude'un notu:** 4 worker, uzun süren bir stream'in diğer istekleri bloklamaması için seçildi. `artisan serve`
+  bir geliştirme sunucusudur; stream'i taşıyamazsa Ö-19 konuşulur.
+- **Durum:** Kurulum uygulandı, doğrulandı (AL-6, temiz klonda `-d --wait` ile). Stream altında `artisan serve`:
+  seçildi, doğrulanacak (Aşama 3).
 
-- **Neden:** Testlerin SQL davranışı üretimle aynı olmalı (JSONB, kilitleme, index'ler). SQLite bu farkları
-  gizler.
-- Testler ayrı `campaign_composer_test` veritabanını kullanır (`docker/postgres/initdb`). `phpunit.xml` hem bu
-  veritabanını hem de boş bir `ANTHROPIC_API_KEY` değerini `force` ile zorlar. LLM erişimi bir arayüz arkasında
-  olacak ve testlerde fake bir implementasyon bağlanacak.
+## 7. Testler (T-12, T-16)
 
-## 8. Claude entegrasyonu: resmî PHP SDK
+- **Karar:**
+  - PHPUnit testleri ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) çalışır ve `phpunit.xml`
+    boş bir `ANTHROPIC_API_KEY` değerini zorlar (Claude, kurulum sırasında).
+  - Uçtan uca bir Playwright akışı yazılır (kullanıcı).
+- **Gerekçe:** Testlerin gerçek key olmadan çalışması şartnamenin maddesidir (R-20). Playwright'ın amacı, düzenlenen
+  mesajın provider'a ulaştığını kanıtlamaktır. Testlerin PostgreSQL'e karşı çalışması konuşulmadı.
+- **Claude'un notu:** PostgreSQL, testlerin üretimdeki veritabanıyla aynı SQL davranışını görmesi için seçildi.
+- **Durum:** Test veritabanı ve key zorlaması uygulandı, doğrulandı (AL-5). Playwright: seçildi, Aşama 8'de
+  eklenecek. Mock LLM'in bağlanacağı katman açık (Ö-24).
 
-- Resmî `anthropic-ai/sdk` paketi kullanılıyor. Key ve model `config/services.php` üzerinden okunur
-  (`ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`). Kod içinde `env()` kullanılmaz.
-- Varsayılan model `claude-opus-5-5`. Ortam değişkeniyle değiştirilebilir.
+## 8. Claude entegrasyonu (T-05)
 
-## 9. Kod kalitesi araçları
+- **Karar:** Resmî Anthropic PHP SDK (kullanıcı). Key ve model `config/services.php` üzerinden okunur; varsayılan
+  model `claude-opus-5-5` (Claude, kurulum sırasında).
+- **Gerekçe:** Key'in `.env` içindeki `ANTHROPIC_API_KEY` değişkeninden okunması şartnamenin maddesidir (R-21). SDK
+  ve model seçimi konuşulmadı.
+- **Claude'un notu:** `claude-opus-5-5` kurulum sırasındaki güncel Opus modeliydi. Model ayarları Ö-21'de
+  konuşulacak.
+- **Durum:** Kuruldu; henüz çağrı yapan kod yok. Seçildi, doğrulanacak (Aşama 9).
 
-Pint (Laravel preset), Larastan level 8, `vue-tsc` (strict ve `noUncheckedIndexedAccess`), ESLint (Vue ve
-TypeScript önerilen kuralları) ve Prettier. Hepsi `make check` ile birlikte çalışır.
+## 9. Kod kalitesi araçları (T-13)
 
-## Açık kararlar (ilgili adımda verilecek)
+- **Karar (Claude, kurulum sırasında):** Pint (Laravel preset), Larastan level 8, `vue-tsc`, ESLint ve Prettier.
+  Hepsi `make check` ile çalışır.
+- **Gerekçe:** Kullanıcının "best practice'lere uygun tanımla" isteği. Araçlar ve seviyeleri ayrıca konuşulmadı.
+- **Durum:** Uygulandı, çalıştırıldı (Aşama 0).
 
-- Segment kuralı formatı (izin verilen alan ve operatörlerin beyaz listesi)
-- Retry ve backoff stratejisi, rate limiting yöntemi
-- Tekrar gönderim koruması (idempotency anahtarı ve benzersiz kısıtlar)
-- Mock provider'ın tasarımı (ayrı servis mi, uygulama içi endpoint mi)
-- Kimlik doğrulama gerekip gerekmediği
+## 10. API biçimi (T-10)
+
+- **Karar (kullanıcı):** Kampanya oluşturma, düzenleme, onaylama ve raporlama için açık JSON endpoint'leri
+  kullanılır. Doğrulama Laravel'in standart araçlarıyla yapılır.
+- **Gerekçe:** Konuşulmadı.
+- **Durum:** Seçildi; Aşama 5'ten itibaren uygulanacak. Endpoint listesi henüz yok (U-01).
+
+## 11. Geliştirme sırası ve çalışma yöntemi
+
+- **Karar (kullanıcı):**
+  - Sıra: iki küçük deney (atomik kuyruk, streaming), mock LLM ile uçtan uca kampanya, gerçek Claude ve
+    sağlamlaştırma, arayüz, teslim provası.
+  - Yetişme sorunu olmazsa dört bonus da yapılır.
+  - Yapılmamış bir iş ya da çalıştırılmamış bir test yapılmış gibi gösterilmez.
+  - Teknik ayrıntılar ilgili aşamada çözülür.
+- **Gerekçe:** Sıranın gerekçesi konuşulmadı. Bonuslar için: "yetişmeme durumu olmazsa".
+- **Claude'un notu:** Bonusları teslim provasından önceye koymak Claude'un düzenlemesidir; prova her durumda en sona
+  kalır.
+- **Durum:** Geçerli. Ayrıntılar [docs/PLAN.md](docs/PLAN.md) dosyasında.
+
+## Gerekçesi netleştirilecekler
+
+Aşağıdaki kararların gerekçesi konuşulmadı. Kullanıcıyla birlikte netleştirilecek:
+
+- §1: PHP / Laravel ve TypeScript seçimi, web ile worker'ın ayrı süreçler olması, mock provider'ın ayrı HTTP servisi
+  olması
+- §2: PostgreSQL
+- §3: Database queue
+- §8: Resmî SDK
+- §10: Açık JSON endpoint'leri
+- §11: Deneylerin ve mock LLM'in öne alınması
+
+Claude'un kurulum sırasında verdiği kararlar (§1 CORS, §4 ek kararlar, §6, §7 test veritabanı, §9) kullanıcıyla
+ayrıca konuşulmadı. Kullanıcı itiraz ederse değiştirilir.

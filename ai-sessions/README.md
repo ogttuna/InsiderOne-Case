@@ -1,14 +1,32 @@
 # AI oturum kayıtları
 
-Projede kullanılan Claude oturumlarının export'ları bu dizinde tutulur. Bu dizin teslim şartlarından biridir.
+Şartname, case boyunca Claude ile yapılan **tüm** çalışma oturumlarının export'larının bu dizine eklenmesini
+ister ([REQUIREMENTS.md](../docs/REQUIREMENTS.md), R-30). Kayıtlar ne kadar AI kullanıldığına göre puanlanmaz.
+Amaç, problemin nasıl ele alındığının ve AI çıktısının nasıl doğrulandığının görülmesidir.
 
-- **Claude Code:** Oturumu `/export` ile dışa aktarın ve buraya `NN-konu.md` adıyla kaydedin
-  (ör. `01-proje-iskeleti.md`).
-- **claude.ai:** Paylaşım linklerini `links.md` dosyasına ekleyin.
+## Nasıl eklenir
 
-Eklemeden önce şunları temizleyin: API key'ler, `.env` içerikleri, e-posta/telefon gibi kişisel bilgiler ve
-yerel dosya yolları. Hızlı bir kontrol için:
+- **Claude Code:** Oturumu `/export` komutuyla dışa aktarın ve bu dizine sıra numaralı bir adla kaydedin
+  (ör. `01-proje-iskeleti.md`, `02-gereksinim-belgeleri.md`).
+- **claude.ai:** Paylaşım linklerini `links.md` dosyasına, kısa bir açıklamayla ekleyin.
+
+Claude export'u kendisi alamaz. Bu yüzden her aşamanın sonunda ve bir oturum kapanırken kullanıcıya `/export`
+komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) çalışma kuralı 4).
+
+## Eklemeden önce temizleyin
+
+- API key'ler ve token'lar
+- `.env` dosyalarının içeriği
+- Kişisel bilgiler: e-posta adresleri, telefon numaraları, gerçek isimler
+- Kullanıcı adı içeren yerel dosya yolları (ör. `/home/<kullanıcı>/…`)
+
+Hızlı kontrol:
 
 ```bash
 grep -rnE 'sk-ant-[A-Za-z0-9_-]+|ANTHROPIC_API_KEY=.+' ai-sessions/
+grep -rnoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' ai-sessions/ | sort -u
+grep -rnoE '/home/[^/ ]+' ai-sessions/ | sort -u
 ```
+
+İkinci ve üçüncü komutlar yalnızca gözden geçirilecek adayları listeler. Örnek alan adları ya da araçların kendi
+adresleri gibi zararsız eşleşmeler olabilir.

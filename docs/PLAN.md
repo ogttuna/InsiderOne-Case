@@ -1,0 +1,511 @@
+# Geliştirme planı
+
+Proje küçük ve sıralı aşamalarla geliştirilir. Her aşama için amaç, kapsam, karara bağlanacak öneriler, tamamlanma
+kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`, `B-`)
+[REQUIREMENTS.md](REQUIREMENTS.md), senaryolar (`AK-`, `GN-` vb.) [ACCEPTANCE.md](ACCEPTANCE.md) dosyasındadır.
+
+## Çalışma kuralları
+
+1. **Kanıt olmadan tamamlandı yok.** Bir aşama ancak "Tamamlanma kanıtı" altındaki her madde gerçekten
+   çalıştırılıp sonucu yazıldıktan sonra ✅ olur. Çalıştırılmamış bir test, deney ya da ölçüm çalıştırılmış gibi
+   yazılmaz. Kısmen yapılan iş, neyin yapılmadığıyla birlikte açıkça not edilir.
+2. **Kanıt kaydı.** Her kanıt, aşamanın altına tarih, komut ya da test adı ve kısa sonuçla işlenir.
+3. **Önce karar, sonra kod.** Aşamanın başında, listelenen açık öneriler (`Ö-xx`) kullanıcıyla karara bağlanır ve
+   [DECISIONS.md](../DECISIONS.md) dosyasına yazılır. Bu belge teknik ayrıntıları bilerek açık bırakır; onlar
+   ilgili aşamada çözülür.
+4. **Aşama sonu kontrolü.** Her aşamanın sonunda şunlar yapılır:
+   - Kod değiştiyse `make check` yeşil olmalı. Yalnızca belgeler değiştiyse testler yeniden çalıştırılmaz.
+   - İlgili ACCEPTANCE senaryolarının durumu güncellenir.
+   - README'deki durum satırı güncellenir.
+   - Claude, kullanıcıya oturumu `/export` ile dışa aktarıp `ai-sessions/` dizinine koymasını hatırlatır
+     ([ai-sessions/README.md](../ai-sessions/README.md)).
+5. **Kapsam disiplini.** Aşamanın kapsamı dışındaki işe başlanmaz. Plan değişirse önce bu belge güncellenir.
+
+**Durum işaretleri:** ✅ tamamlandı (kanıtlı) · 🔄 devam ediyor ya da incelemede · ⬜ başlanmadı
+
+## Genel bakış
+
+| Aşama | Konu                                                                   | Bölüm                                  | Durum |
+| ----- | ---------------------------------------------------------------------- | -------------------------------------- | ----- |
+| 0     | Proje iskeleti                                                         | A · Temel                              | ✅    |
+| 1     | Gereksinim, plan ve kabul belgeleri                                    | A · Temel                              | ✅    |
+| 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | ⬜    |
+| 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ⬜    |
+| 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 8     | Gönderim, mock provider, canlı durum ve Playwright akışı               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 9     | Gerçek Claude entegrasyonu                                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
+| 10    | Sağlamlaştırma: provider hataları ve retry                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
+| 11    | Sağlamlaştırma: hız sınırı                                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
+| 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
+| 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ⬜    |
+| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | ⬜    |
+| 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ⬜    |
+| 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
+| 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
+| 18    | Teslim provası                                                         | G · Teslim                             | ⬜    |
+
+Sıranın kimden geldiği ve gerekçesi [DECISIONS.md](../DECISIONS.md) §11'dedir.
+
+---
+
+## A · Temel
+
+### Aşama 0 · Proje iskeleti ✅
+
+**Amaç:** Seçilen stack'i, tek komutla çalışan ve kalite kapıları kurulu bir iskelet olarak hazırlamak.
+
+**Kapsam:** Laravel 13 / PHP 8.4, PostgreSQL 18, database queue, aynı origin'den sunulan Vue 3 + TypeScript SPA,
+Anthropic PHP SDK kurulumu ve yapılandırması, Docker Compose, Makefile, kalite araçları, README, DECISIONS ve
+CLAUDE.md. Kampanya özelliği bu aşamada yoktur.
+
+**Tamamlanma kanıtı** (tümü 2026-12-01'de çalıştırıldı):
+
+- [x] `make check` yeşil: Pint, ESLint, Prettier, Larastan (level 8) ve vue-tsc hatasız; PHPUnit 7 test,
+      15 assertion geçti.
+- [x] Temiz klonda `docker compose up -d --wait app queue`: `app`, `queue` ve `db` sağlıklı. `/` 200 döndü,
+      `/api/x` JSON 404 döndü. `.env`, `vendor/` ve `public/build` otomatik oluştu.
+- [x] Temiz klonda `make test`: 7 test geçti.
+- [x] `vite` servisi (`docker compose --profile dev up vite`): `public/hot` oluştu ve sayfa varlıkları
+      `localhost:5173`'ten geldi. Servis durdurulunca `public/hot` silindi ve uygulama static build'e döndü.
+- [x] `PHP_CLI_SERVER_WORKERS=4` ile konteynerde 4 worker süreci gözlendi.
+- [x] Commit `2e9940c`, `origin/main`'e push edildi.
+
+**Doğrulanmayanlar:**
+
+- Temiz klonda düz, ön planda `docker compose up` denenmedi; onun yerine eşdeğeri olan `-d --wait` kullanıldı.
+- UID'i 1000 olmayan Linux, macOS ve Windows ortamları denenmedi.
+- Bir stream'in `artisan serve` üzerinden akması denenmedi (Aşama 3).
+
+**Kabul senaryoları:** AL-1, AL-2, AL-3, AL-4, AL-5, AL-6 (✅)
+
+### Aşama 1 · Gereksinim, plan ve kabul belgeleri ✅
+
+**Amaç:** Şartnameyi izlenebilir maddelere ayırmak; verilmiş kararları ve açık önerileri ayrı tutmak; aşamaları
+ve kabul senaryolarını yazmak.
+
+**Kapsam:** `docs/REQUIREMENTS.md`, `docs/PLAN.md`, `docs/ACCEPTANCE.md` ve bunlarla tutarlı hale getirilmiş
+README, DECISIONS, CLAUDE.md ve `ai-sessions/README.md`. Kod değişikliği yoktur.
+
+**Tamamlanma kanıtı:**
+
+- [x] Belgeler yazıldı ve kullanıcı geri bildirimleriyle iki kez güncellendi. Değişenler: plan sırası, mimari,
+      kuyruk tekrar çalışma ilkesi, hız sınırının üst sınır olması, referans veri seti, Playwright akışı,
+      bonuslar, DECISIONS'ta gerekçe ile Claude'un notunun ayrılması ve tekrarların azaltılması.
+- [x] Belgeler arası bağlantılar ve kimlik tutarlılığı script ile kontrol edildi (2026-12-01): kırık bağlantı yok;
+      her `R`, `B`, `T`, `U` ve `Ö` kimliği tanımlı; 81 senaryonun aşamaları bu plandaki listelerle aynı; her öneri
+      bir aşamaya bağlı.
+- [x] Kullanıcı belgeleri inceledi ve onayladı (2026-12-01).
+- [x] Belgeler commit edilip `origin/main`'e push edildi (2026-12-01).
+
+**Kabul senaryoları:** yok (bu bir belge aşaması)
+
+---
+
+## B · Erken deneyler
+
+İki küçük deney. Amaç kalıcı özellik kodu yazmak değil, iki varsayımı sınamaktır. Deney kodu ya kalıcı bir teste
+dönüşür ya da silinir; sonuçlar DECISIONS.md'ye yazılır.
+
+### Aşama 2 · Deney: atomik database queue ⬜
+
+**Amaç:** Bir uygulama kaydı ile ona ait kuyruk işinin birlikte oluştuğunu ya da hiçbirinin oluşmadığını
+göstermek. Ayrıca bir işin tekrar çalışabildiğini gözlemek; bu tekrar çalışma, gönderim kodunun buna dayanıklı
+yazılmasını gerektirir (T-15).
+
+**Kapsam:**
+
+- Dahil:
+  - Uygulama kaydı ve job kaydı **aynı açık PostgreSQL bağlantısı üzerinden, aynı transaction içinde** yazılır.
+    Kuyruğun uygulamadan ayrı bir veritabanı bağlantısı kullanmadığı gösterilir.
+  - Transaction geri alınınca ikisinin de oluşmadığı, tamamlanınca ikisinin de oluştuğu gösterilir.
+  - İşin ortasında öldürülen bir worker'ın işinin daha sonra yeniden çalıştığı gözlenir.
+- Hariç: gerçek gönderim, provider, kalıcı veri modeli ve kapasite ölçümü.
+
+**Karara bağlanacaklar:** Yok. Deney T-04 ve T-15'i sınar; T-04 yetersiz çıkarsa alternatif konuşulur.
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature test: kayıt ve job aynı bağlantı ve aynı transaction'da yazılıyor. Rollback'te ikisi de yok,
+      commit'te ikisi de var. Test `make test` içinde geçiyor.
+- [ ] Tekrar çalışma deneyi: işin ortasında öldürülen worker'ın işi yeniden çalıştı. Komut, gözlenen süre ve
+      davranış kayda geçirildi.
+- [ ] Sonuçlar DECISIONS.md §3'e yazıldı.
+
+**Kabul senaryoları:** GN-1, GN-2, GN-9
+
+### Aşama 3 · Deney: gerçek streaming ⬜
+
+**Amaç:** Sunucuda parça parça üretilen bir içeriğin tarayıcıya gerçekten parça parça ulaştığını göstermek. Arada
+hiçbir katman (PHP, web sunucusu, sıkıştırma) içeriği tamponlamamalıdır. Deney gerçek Claude'u değil, gecikmeli
+parçalar üreten sahte bir kaynağı kullanır. Gerçek Claude stream'i Aşama 9'dadır.
+
+**Kapsam:**
+
+- Dahil:
+  - Sahte kaynak → Laravel streamed response → `artisan serve` (4 worker) → `fetch` + `ReadableStream` → basit
+    bir Vue ekranı.
+  - Stream açıkken diğer isteklerin yanıt verip vermediği.
+  - İstemci bağlantıyı kesince sunucunun üretimi bırakıp bırakmadığı.
+- Hariç: Claude, kampanya modeli ve kalıcı kayıt.
+
+**Karara bağlanacaklar:** Ö-03, Ö-19
+
+**Tamamlanma kanıtı:**
+
+- [ ] `curl -N` ile parçalar zaman damgalarıyla ayrı ayrı geliyor; ilk parça son parçadan belirgin biçimde önce
+      ulaşıyor. Çıktı kayda geçirildi.
+- [ ] Tarayıcıda metin, yanıt tamamlanmadan parça parça görünüyor.
+- [ ] Stream açıkken `/up` hızlı yanıt veriyor.
+- [ ] İstemci iptal ettikten sonra sunucu tarafındaki üretimin bittiği loglarla gösterildi.
+- [ ] Feature test: stream endpoint'i beklenen olay sırasını üretiyor.
+- [ ] Protokol ve web sunucusu kararları DECISIONS.md'ye yazıldı.
+
+**Kabul senaryoları:** AK-2, AI-9, AI-10
+
+---
+
+## C · Mock LLM ile uçtan uca kampanya
+
+Bu bölümün sonunda örnek brief, tarayıcıdan başlayıp ayrı mock provider servisine kadar mutlu yolda çalışır.
+İçeriği mock LLM üretir. Gerçek Claude (Aşama 9), provider hataları, retry ve hız sınırı (Aşama 10–11) bu bölüme
+dahil değildir. Bu yüzden bölüm bitince R-10 ve R-12 henüz karşılanmış olmaz.
+
+### Aşama 4 · Veri modeli, seed ve referans veri seti ⬜
+
+**Amaç:** Kitle sorguları ve gönderim için gereken alıcı verisini kurmak. Birkaç bin sahte kullanıcı ve
+ACCEPTANCE'taki 6 kişilik referans veri seti hazırlanır.
+
+**Kapsam:**
+
+- Dahil:
+  - Alıcı verisi: ad, e-posta, telefon, şehir, kanal izinleri ve alışveriş geçmişi (örnek brief'teki "sepete
+    ekleme" ve "alışveriş" olaylarını ifade edebilecek biçimde).
+  - `docker compose up` sırasında tekrar çalıştırılabilir seed.
+  - Testlerde kullanılacak referans veri seti (K1–K6).
+- Hariç: kampanya ve gönderim tabloları (Aşama 7–8).
+
+**Karara bağlanacaklar:** Ö-25
+
+**Tamamlanma kanıtı:**
+
+- [ ] `docker compose up` sonrasında kullanıcı sayısı birkaç bin (sayı kayda geçirildi). İkinci `up`
+      çalıştırmasında sayı değişmiyor.
+- [ ] Örnek brief'in kriterlerine uyan kullanıcılar seed'de var; sorgu ve sonuç sayısı kayda geçirildi.
+- [ ] Referans veri seti ACCEPTANCE'taki tabloyla birebir aynı; bu bir testle gösterildi.
+- [ ] Sahte adresler gerçek kişilere ait olamayacak biçimde üretiliyor; bu kod incelemesi ve testle gösterildi.
+- [ ] Seed ve factory testleri `make test` içinde geçiyor.
+
+**Kabul senaryoları:** KT-8, IS-5, IS-9
+
+### Aşama 5 · Kitle: segment kuralı ve kişi sayısı ⬜
+
+**Amaç:** Kural formatını, doğrulamayı, güvenli sorgu üretimini ve kanal bazında ulaşılabilir alıcı sayımını
+LLM'den bağımsız olarak kurmak.
+
+**Kapsam:**
+
+- Dahil: kural şeması, doğrulama, kuralı sorguya çevirme, izin ve adres filtresi, kişi sayısı endpoint'i (T-10).
+- Hariç: içerik üretimi (Aşama 6) ve arayüz.
+
+**Karara bağlanacaklar:** Ö-01
+
+**Tamamlanma kanıtı:**
+
+- [ ] Birim testler: tanımsız alan, tanımsız operatör ve yanlış tip reddediliyor. SQL parçası içeren değerler
+      yalnızca bağlı parametre olarak kullanılıyor.
+- [ ] Feature test: referans veri setinde örnek brief'in kuralı 4 eşleşen, 3 ulaşılabilir kişi, 2 SMS ve
+      2 e-posta alıcısı veriyor.
+- [ ] Kod incelemesi: kural içeriği hiçbir yerde SQL metnine eklenmiyor.
+
+**Kabul senaryoları:** AK-1, AI-3, AI-4, KT-1, KT-4, KT-7, KT-9
+
+### Aşama 6 · Mock LLM ile içerik üretimi ve doğrulama ⬜
+
+**Amaç:** Brief'ten segment kuralını, SMS'i ve e-postayı mock LLM ile stream ederek üretmek ve çıktıyı backend'de
+doğrulamak. Uygulama bu aşamadan itibaren geliştirme sırasında mock LLM ile uçtan uca çalışabilir.
+
+**Kapsam:**
+
+- Dahil:
+  - Mock LLM ve onun bağlandığı yer.
+  - Yapılandırılmış çıktının JSON şeması.
+  - Stream endpoint'i (Aşama 3'te seçilen protokolle).
+  - İçerik doğrulama: 160 / 80 karakter limitleri ve kişiselleştirme değişkenleri.
+  - Şemaya uymayan, limit aşan ve yarıda kesilen çıktıların ele alınması.
+  - Minimal arayüz: brief formu, akan içerik, kural ve kişi sayısı.
+- Hariç: gerçek Claude ve onun hata türleri (Aşama 9), kampanyanın kalıcı kaydı (Aşama 7).
+
+**Karara bağlanacaklar:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-24, Ö-27
+
+**Tamamlanma kanıtı:**
+
+- [ ] Mock LLM ile feature testler şunları kapsıyor: geçerli yanıt, şemaya uymayan yanıt, limit aşımı, tanımsız
+      değişken ve kesik stream.
+- [ ] `make test` key olmadan ve ağ erişimi olmadan geçiyor.
+- [ ] Tarayıcıda mock LLM ile örnek brief: içerik akarak geliyor, kural ve kişi sayısı görünüyor.
+
+**Kabul senaryoları:** AK-1, AK-2, AI-1, AI-2, AI-3, AI-5, AI-6, AI-9, AI-15, KT-5, ON-8, TK-3, TK-8
+
+### Aşama 7 · Önizleme, düzenleme ve onay ⬜
+
+**Amaç:** Üretilen taslağı kampanya olarak kaydetmek, düzenletmek ve belirli bir revizyonu onaylatmak.
+
+**Kapsam:**
+
+- Dahil: kampanya ve revizyon kaydı; oluşturma, düzenleme ve onay endpoint'leri; sunucu tarafı doğrulama; eski
+  revizyonla ve iki kez onaya karşı koruma; kişiselleştirilmiş önizleme; önizleme, düzenleme ve onay için minimal
+  arayüz.
+- Hariç: gönderim. Gönderim işlerinin onayla birlikte oluşturulması Aşama 8'de eklenir.
+
+**Karara bağlanacaklar:** Ö-06 (önizleme), Ö-08, Ö-18, Ö-20, Ö-28 (karakter sayaçları)
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature testler şunları kapsıyor: düzenleme doğrulaması, eski revizyonla onayın reddi, eşzamanlı iki
+      onaydan yalnızca birinin geçmesi, onaydan sonra düzenlemenin reddi ve boş kitleyle onayın reddi.
+- [ ] Tarayıcıda manuel akış: üret, önizle, düzenle ve onayla.
+
+**Kabul senaryoları:** AK-3, AK-4, AK-5, KT-6, ON-1, ON-2, ON-3, ON-4, ON-5, ON-6, ON-8, TK-9
+
+### Aşama 8 · Gönderim, mock provider, canlı durum ve Playwright akışı ⬜
+
+**Amaç:** Onaylanan kampanyayı kuyruk üzerinden ayrı mock provider servisine göndermek ve durumu canlı göstermek.
+Akışın tamamını bir Playwright testiyle kanıtlamak. Bu aşamayla mock LLM ile uçtan uca kampanya tamamlanır.
+
+**Kapsam:**
+
+- Dahil:
+  - Onayla birlikte, aynı transaction'da gönderim kayıtları ve işleri (Aşama 2'nin sonucuna göre).
+  - Gönderim anında izin kontrolü; tekrar çalışan bir işin mesajı yeniden göndermesine karşı koruma (T-15).
+  - Mock provider'ın ilk hali: ayrı bir HTTP servisi (T-14), compose'a dahil, yalnızca başarılı yanıt veriyor,
+    aldığı mesajları sorgulanabilir biçimde kaydediyor.
+  - Canlı durum endpoint'i ve dashboard: 1–2 sn polling, terminal durumda durur.
+  - Playwright akışı (T-16): referans veri setiyle örnek brief → mock LLM taslağı → SMS metnini düzenleme → onay
+    → dashboard'un terminal duruma gelmesi → mock provider kaydının kontrolü.
+- Hariç: provider hataları, 429, gecikme, retry ve hız sınırı (Aşama 10–11).
+
+**Karara bağlanacaklar:** Ö-09, Ö-10, Ö-11, Ö-14, Ö-15
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature testler şunları kapsıyor: onay ile işlerin birlikte oluşması, aynı işin iki kez çalışmasında tek
+      teslim, onaydan sonra izni geri çekilen kullanıcının atlanması, yinelenen onay isteğinin yeni gönderim
+      başlatmaması, önizlenen metnin gönderilenle aynı olması ve referans veri setinde 2 SMS ile 2 e-posta.
+- [ ] Playwright akışı geçiyor: mock provider tam olarak 2 SMS ve 2 e-posta almış; SMS'lerin metni düzenlenmiş
+      metnin kişiselleştirilmiş hali. Çalıştırma komutu ve sonucu kayda geçirildi.
+- [ ] Gönderim sırasında `app` ve `queue` yeniden başlatıldığında takip kaldığı yerden sürüyor.
+
+**Kabul senaryoları:** AK-5, AK-6, AK-7, AK-8, GN-1, GN-2, GN-10, GN-11, GN-13, KT-1, KT-2, KT-3, KT-5, KT-7,
+KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS-9
+
+---
+
+## D · Gerçek Claude ve sağlamlaştırma
+
+### Aşama 9 · Gerçek Claude entegrasyonu ⬜
+
+**Amaç:** Mock LLM'in yerine, aynı şemayı kullanan gerçek Claude'u bağlamak; Claude'a özgü hata ve belirsizlik
+durumlarını ele almak.
+
+**Kapsam:**
+
+- Dahil:
+  - Anthropic SDK ile çağrı, prompt ve yapılandırılmış çıktı.
+  - Gerçek stream'in Aşama 3'teki hattan akması ve kullanıcı iptal edince çağrının kesilmesi.
+  - Hata türleri: API hatası, 429, ret (`refusal`), `max_tokens` sınırı.
+  - Belirsiz ya da karşılanamayan brief.
+  - Prompt injection'a karşı önlemler.
+  - API key yokken davranış.
+  - Mock LLM'in şeması gerçek Claude ile uyumsuz çıkarsa şemanın düzeltilmesi; testler aynı şemayı kullanmaya
+    devam eder.
+- Hariç: gönderim hattının sağlamlaştırılması (Aşama 10–12).
+
+**Karara bağlanacaklar:** Ö-02 (çağrı yapısı), Ö-04 (API hataları), Ö-07, Ö-21, Ö-22, Ö-23
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature testler (gerçek ağ olmadan, Claude hatalarını taklit ederek): API hatası, 429, ret, `max_tokens` ve
+      iptal durumları ile belirsiz brief'te varsayımların gösterilmesi.
+- [ ] `make test` key olmadan ve ağ erişimi olmadan geçiyor; Playwright akışı mock LLM ile geçmeye devam ediyor.
+- [ ] Gerçek key ile manuel deneme (kullanıcının key'i ve onayıyla): örnek brief'te kural, kişi sayısı ve akan
+      içerik ekranda görüldü. İlk parçanın gelme süresi, toplam süre ve token kullanımı kayda geçirildi.
+
+**Kabul senaryoları:** AK-1, AK-2, AI-1, AI-4, AI-7, AI-8, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15
+
+### Aşama 10 · Sağlamlaştırma: provider hataları ve retry ⬜
+
+**Amaç:** Hata, gecikme, 429 ve yanıt kaybı altında hiçbir mesajın kaybolmadığını ve hiçbir mesajın iki kez
+teslim edilmediğini göstermek.
+
+**Kapsam:**
+
+- Dahil: mock provider'a hata, gecikme, 429 ve "kabul edip yanıtı kaybetme" modları; retry ve bekleme; zaman
+  aşımı; geçici ve kalıcı hata ayrımı; worker çökmesi provası.
+- Hariç: hız sınırı (Aşama 11).
+
+**Karara bağlanacaklar:** Ö-11 (provider tarafı), Ö-12, Ö-15
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature testler: 5xx sonrası retry ile başarı, 4xx'te retry olmaması, 429'da bekleme, yanıt kaybında tek
+      teslim ve azami denemeden sonra "başarısız" durumu.
+- [ ] Hata oranı yüksek bir provider'la seed'in tamamına gönderim: mock provider kaydında her (kişi, mesaj) en
+      fazla bir kez yer alıyor ve sayımlar tutarlı. Sonuç kayda geçirildi.
+- [ ] Gönderim ortasında `docker compose restart queue`: gönderim tamamlanıyor, çift teslim yok.
+
+**Kabul senaryoları:** GN-2, GN-4, GN-5, GN-6, GN-7, GN-8, GN-9
+
+### Aşama 11 · Sağlamlaştırma: hız sınırı ⬜
+
+**Amaç:** Kanal başına saniyede 100 mesaj üst sınırının hiçbir koşulda aşılmadığını göstermek.
+
+**Kapsam:** Hız sınırlayıcı, birden fazla worker ve eşzamanlı kampanyalar altında çalışması ve ölçüm.
+
+**Karara bağlanacaklar:** Ö-13
+
+**Tamamlanma kanıtı:**
+
+- [ ] Birim test: hız sınırlayıcı, zamanı kontrol edilen bir ortamda doğru davranıyor.
+- [ ] Ölçüm: iki kampanya eşzamanlı gönderilirken mock provider zaman damgalarına göre her kanalda herhangi bir
+      1 saniyelik pencerede en fazla 100 mesaj gidiyor. Gözlenen en yüksek değer ve toplam süre kayda geçirildi.
+
+**Kabul senaryoları:** GN-3, GN-5, GN-12
+
+### Aşama 12 · Sağlamlaştırma: metrics ve health ⬜
+
+**Amaç:** Metrics endpoint'ini sunmak, health check'i veritabanı ve kuyruk kontrolüyle genişletmek ve dashboard'a
+kanal bazında ayrıntı eklemek.
+
+**Kapsam:** Metrics endpoint'i, hazır olma kontrolü ve dashboard'da kanal ayrıntısı ve hata nedenleri.
+
+**Karara bağlanacaklar:** Ö-16, Ö-17
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature testler: metrics değerleri veritabanıyla tutarlı; veritabanına erişilemezken health check sağlıksız
+      yanıt veriyor.
+- [ ] Manuel: gönderim sürerken metrics değerleri değişiyor.
+
+**Kabul senaryoları:** AK-7, IS-1, IS-2
+
+---
+
+## E · Arayüz
+
+### Aşama 13 · Arayüzün olgunlaştırılması ⬜
+
+**Amaç:** Akışı pazarlamacı için anlaşılır ve dayanıklı hale getirmek.
+
+**Kapsam:**
+
+- Yükleniyor, boş ve hata durumları.
+- Sayfa yenileme ve derin linkler (gerekirse Vue Router).
+- Polling sırasındaki ağ hataları.
+- Karakter sayaçları ve kaydedilmemiş değişiklik uyarısı.
+- Erişilebilirlik, farklı ekran boyutları ve görsel tasarım.
+
+**Karara bağlanacaklar:** Ö-20, Ö-26, Ö-28
+
+**Tamamlanma kanıtı:**
+
+- [ ] TK senaryoları için tarayıcıda yapılan manuel kontroller, tarih ve sonuçlarıyla kayda geçirildi.
+- [ ] `make check` ve Playwright akışı yeşil.
+
+**Kabul senaryoları:** TK-4, TK-5, TK-7, TK-8, TK-9
+
+---
+
+## F · Bonuslar (zaman kalırsa)
+
+Şartnamede isteğe bağlıdırlar (B-1 – B-4). Planımız, çekirdek akış (Aşama 0–13) zamanında biterse dördünü de
+yapmaktır. Her bonusa başlamadan önce teslime kalan süre kullanıcıyla birlikte değerlendirilir. Teslim provası
+(Aşama 18) için her zaman yeterli süre bırakılır. Yetişmeyen bonuslar README'de belirtilir.
+
+### Aşama 14 · Bonus: CI pipeline (B-4) ⬜
+
+**Amaç:** Her push ve pull request'te kalite kapılarını otomatik çalıştırmak. Maliyeti düşük olduğu için kullanıcı
+isterse daha erken bir aşamaya alınabilir.
+
+**Kapsam:** CI'da `make check`; Playwright akışının CI'da çalışıp çalışmayacağı.
+
+**Karara bağlanacaklar:** Ö-29
+
+**Tamamlanma kanıtı:**
+
+- [ ] Bir push sonrası pipeline yeşil; bilerek bozulan bir testle pipeline kırmızı. İkisinin bağlantısı kayda
+      geçirildi.
+
+**Kabul senaryoları:** BN-4
+
+### Aşama 15 · Bonus: zamanlanmış gönderim (B-1) ⬜
+
+**Amaç:** Onaylanan kampanyanın ileri bir zamanda gönderilmesi.
+
+**Kapsam:** Gönderim zamanının seçilmesi, o zamana kadar gönderimin beklemesi ve dashboard'da gösterilmesi.
+
+**Karara bağlanacaklar:** Ö-30
+
+**Tamamlanma kanıtı:**
+
+- [ ] Zamanı kontrol edilen feature test: zamandan önce gönderim yok, zamanı gelince gönderim başlıyor.
+
+**Kabul senaryoları:** BN-1
+
+### Aşama 16 · Bonus: A/B varyantları (B-2) ⬜
+
+**Amaç:** Bir kampanyada iki içerik varyantı üretmek ve alıcıları bunlar arasında bölmek.
+
+**Kapsam:** Varyant üretimi ve doğrulaması, alıcıların bölünmesi ve sonuçların varyant bazında gösterilmesi.
+
+**Karara bağlanacaklar:** Ö-31
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature test: her alıcı tam olarak bir varyant alıyor ve iki varyant da kanal limitlerine uyuyor.
+
+**Kabul senaryoları:** BN-2
+
+### Aşama 17 · Bonus: kullanıcının diline göre içerik (B-3) ⬜
+
+**Amaç:** Alıcının diline göre içerik üretmek ve göndermek.
+
+**Kapsam:** Alıcı dili, dil bazında içerik üretimi ve doğrulaması, varsayılan dil.
+
+**Karara bağlanacaklar:** Ö-32
+
+**Tamamlanma kanıtı:**
+
+- [ ] Feature test: farklı dillerdeki alıcılar kendi dillerindeki içeriği alıyor; dili desteklenmeyen alıcıya
+      varsayılan dil gidiyor.
+
+**Kabul senaryoları:** BN-3
+
+---
+
+## G · Teslim
+
+### Aşama 18 · Teslim provası ⬜
+
+**Amaç:** Değerlendiricinin göreceği durumu temiz bir ortamda baştan sona denemek.
+
+**Kapsam:**
+
+- Temiz klonda ön planda `docker compose up` (seed ve mock provider dahil), `make test` ve Playwright akışı.
+- README'nin son hali: kurulum, mimari ve yetişmeyen kısımlar (atlanan bonuslar dahil).
+- DECISIONS'ın gözden geçirilmesi.
+- `ai-sessions/` export'larının tamam ve temiz olduğunun kontrolü.
+- Sır taraması.
+
+**Tamamlanma kanıtı:**
+
+- [ ] Temiz klonda düz `docker compose up`: uygulama, seed ve mock provider hazır. Örnek brief ile uçtan uca demo
+      yapıldı.
+- [ ] Temiz klonda `make test` ve Playwright akışı geçiyor.
+- [ ] `grep` taramasında repoda ve `ai-sessions/` dizininde key ya da kişisel bilgi çıkmıyor. Her çalışma
+      oturumunun export'u mevcut.
+- [ ] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı.
+
+**Kabul senaryoları:** AK-8, AI-15, IS-4, IS-6, IS-7, IS-8

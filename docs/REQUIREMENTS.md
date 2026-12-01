@@ -1,0 +1,352 @@
+# Gereksinimler
+
+Bu belge Smart Campaign Composer case şartnamesini kendi cümlelerimizle, eksiksiz ve izlenebilir biçimde aktarır.
+Kaynak metin Insider One'ın case şartnamesidir ([bağlantı](https://claude.ai/artifact/Vdtq1yNTx4buTo9A1jTvmj)).
+Bu belge ile kaynak arasında fark çıkarsa kaynak geçerlidir.
+
+## Belgedeki bilgi türleri
+
+Belgedeki her bilgi aşağıdaki dört türden birine aittir ve bunlar birbirine karıştırılmaz.
+
+| Tür              | Kimlik    | Anlamı                                                                                                        |
+| ---------------- | --------- | ------------------------------------------------------------------------------------------------------------- |
+| Şartname maddesi | `R-01`…   | Kaynak metinde açıkça yazan şart. Bu belge şartnameye madde eklemez, yalnızca aktarır.                        |
+| Belirsizlik      | `U-01`…   | Şartnamenin açık bıraktığı, yorumlanması gereken nokta. Zorunluluk değildir.                                  |
+| Verilmiş karar   | `T-01`…   | Verilmiş teknoloji ya da mimari kararı. Gerekçesi [DECISIONS.md](../DECISIONS.md) dosyasındadır.              |
+| Açık öneri       | `Ö-01`…   | Henüz karara bağlanmamış öneri. İlgili aşamada kullanıcıyla karar verilir, sonra DECISIONS.md'ye taşınır.     |
+
+Aynı kimlikler [PLAN.md](PLAN.md) ve [ACCEPTANCE.md](ACCEPTANCE.md) belgelerinde de kullanılır.
+
+## 1. Ürün
+
+**Amaç.** Pazarlamacının doğal dille yazdığı bir kampanya isteğini Claude ile hedef kitleye ve SMS / e-posta
+mesajlarına çeviren bir sistem. Sistem sonucu onaya sunar, onaylanınca gönderir ve gönderim durumunu canlı
+gösterir.
+
+**Hedef kullanıcı.** Kampanya hazırlayan pazarlamacı. Şartnamenin iş bağlamına göre bu kişiler, her gün
+milyonlarca kişiye SMS ve e-posta gönderen Insider One müşterileridir. Bu case'te mesajların alıcıları sahte
+kullanıcılardır.
+
+**Çözdüğü problem.** Bir kampanya hazırlamak üç ayrı iş gerektirir: kitleyi tanımlamak, her kanal için metin
+yazmak ve karakter limitlerine uymak. Bu araçta pazarlamacı yalnızca ne istediğini yazar. Kitleyi ve metinleri
+Claude önerir, son kararı insan verir.
+
+**Odak.** Şartnameye göre case'in en önemli kısmı AI tarafıdır. Claude'u çağırmak yetmez, çıktısının güvenilir
+hale getirilmesi beklenir.
+
+> "Milyonlarca kişi" ifadesi yalnızca iş bağlamını anlatır, bu case için bir ölçek hedefi değildir. Şartnamedeki
+> veri ölçeği birkaç bin sahte kullanıcıdır (R-22).
+
+## 2. Kullanıcı akışı
+
+```mermaid
+flowchart LR
+    A[Brief] --> B[Kitle<br/>segment kuralı + kişi sayısı]
+    B --> C[İçerik<br/>SMS ve e-posta, stream]
+    C --> D[Önizleme<br/>ve düzenleme]
+    D --> E[İnsan onayı]
+    E --> F[Kuyruk<br/>mock provider'a gönderim]
+    F --> G[Canlı takip]
+```
+
+| Adım                      | Şartnamedeki tanım                                                                     | Maddeler    |
+| ------------------------- | -------------------------------------------------------------------------------------- | ----------- |
+| 1. Brief                  | Pazarlamacı ne istediğini doğal dille yazar.                                           | —           |
+| 2. Kitle                  | Claude brief'ten bir segment kuralı üretir; arayüz kaç kişiye gideceğini gösterir.     | R-01 – R-04 |
+| 3. İçerik                 | SMS ve e-posta içeriği ekrana stream edilerek akar.                                    | R-05 – R-07 |
+| 4. Önizleme ve düzenleme  | Pazarlamacı önizler, gerekirse düzenler.                                               | R-08        |
+| 5. İnsan onayı            | Pazarlamacı onaylar; son kararı insan verir.                                           | R-08        |
+| 6. Gönderim               | Mesajlar kuyruk üzerinden mock provider'a gönderilir.                                  | R-09 – R-12 |
+| 7. Canlı takip            | Dashboard gönderim durumunu gösterir.                                                  | R-13 – R-16 |
+
+Şartname akışı beş adımda anlatır: kitle, mesajlar, onay, gönderim ve canlı takip. Burada brief'i ve önizlemeyi
+ayrı adım olarak gösterdik; içerik aynıdır.
+
+**Örnek brief (şartnameden):** _"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara
+%30 indirim hatırlatması gönder. Samimi ama kısa olsun."_
+
+## 3. Fonksiyonel gereksinimler
+
+### Kitle
+
+| Madde | Şart                                                                                                     | Kaynaktaki yeri               |
+| ----- | -------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| R-01  | Claude, brief'ten bir segment kuralı üretir.                                                             | Kullanıcı akışı, adım 1       |
+| R-02  | Arayüz, kampanyanın kaç kişiye gideceğini gösterir.                                                      | Kullanıcı akışı, adım 1       |
+| R-03  | Claude'un ürettiği segment kuralı backend'de doğrulanır. LLM çıktısı doğrudan SQL olarak çalıştırılmaz.  | Fonksiyonel gereksinimler     |
+| R-04  | İzni olmayan kullanıcıya o kanaldan mesaj gönderilmez.                                                   | Fonksiyonel gereksinimler     |
+
+### İçerik
+
+| Madde | Şart                                                                                          | Kaynaktaki yeri           |
+| ----- | --------------------------------------------------------------------------------------------- | ------------------------- |
+| R-05  | SMS ve e-posta içeriği üretilir ve ekrana stream edilerek akar.                               | Kullanıcı akışı, adım 2   |
+| R-06  | İçerik kanal limitlerine uyar: SMS en fazla 160 karakter, e-posta konusu en fazla 80 karakter.| Fonksiyonel gereksinimler |
+| R-07  | `{{first_name}}` gibi kişiselleştirme değişkenleri desteklenir.                               | Fonksiyonel gereksinimler |
+
+### Onay
+
+| Madde | Şart                                                                                             | Kaynaktaki yeri                       |
+| ----- | ------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| R-08  | Pazarlamacı içeriği önizler, gerekirse düzenler ve onaylar. Claude önerir, son kararı insan verir.| Kullanıcı akışı, adım 3; iş bağlamı   |
+
+### Gönderim
+
+| Madde | Şart                                                              | Kaynaktaki yeri                                    |
+| ----- | ----------------------------------------------------------------- | -------------------------------------------------- |
+| R-09  | Mesajlar asenkron bir kuyruk üzerinden mock provider'a gönderilir.| Kullanıcı akışı, adım 4; fonksiyonel gereksinimler |
+| R-10  | Kanal başına saniyede en fazla 100 mesaj gönderilir.              | Fonksiyonel gereksinimler                          |
+| R-11  | Aynı kişiye aynı mesaj iki kez gitmez.                            | Fonksiyonel gereksinimler                          |
+| R-12  | Retry stratejisini aday tasarlar.                                 | Fonksiyonel gereksinimler                          |
+
+### Takip
+
+| Madde | Şart                                              | Kaynaktaki yeri                                                                  |
+| ----- | ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| R-13  | Dashboard gönderim durumunu canlı gösterir.       | Kullanıcı akışı, adım 5                                                          |
+| R-14  | Canlı gönderim durumu için bir endpoint bulunur.  | "Canlı gönderim durumu, metrics ve health check endpoint'leri." (bkz. U-05)     |
+| R-15  | Metrics endpoint'i bulunur.                       | Aynı cümle                                                                       |
+| R-16  | Health check endpoint'i bulunur.                  | Aynı cümle                                                                       |
+
+### Gerçek dünyaya etki
+
+| Madde | Şart                                                                                                                                  | Kaynaktaki yeri |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| R-17  | Gerçek kimseye mesaj gitmez. Alıcılar adayın oluşturduğu sahte kullanıcılardır, gönderim de adayın yazdığı mock provider'a yapılır.   | Kullanıcı akışı |
+
+## 4. AI gereksinimleri
+
+Şartname bu bölümü "case'in en önemli kısmı" olarak tanımlar.
+
+| Madde | Şart                                                                    |
+| ----- | ----------------------------------------------------------------------- |
+| R-18  | Claude'un çıktısı yapılandırılmış (JSON) olur.                          |
+| R-19  | Claude'un çıktısı backend'de kontrol edilir.                            |
+| R-20  | Testler gerçek API key olmadan, mock bir LLM ile çalışır.               |
+
+Şartname ayrıca geliştirme sırasında mock bir LLM ile çalışmaya izin verir. Gerçek modelle denemek için Claude
+Console'dan alınan kendi API key'imiz kullanılabilir. Bunlar zorunluluk değil, izindir.
+
+## 5. Kaynaklar (adayın hazırlayacakları)
+
+| Madde | Şart                                                                                                                                                                                                 |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-21  | Uygulama Claude API key'ini `.env` dosyasındaki `ANTHROPIC_API_KEY` değişkeninden okur. Repoda bir `.env.example` bulunur.                                                                          |
+| R-22  | Birkaç bin kullanıcılık sahte kullanıcı seed'i hazırlanır. Hangi alanların gerektiğine aday karar verir. Şartname örnek olarak ad, e-posta, telefon, şehir, alışveriş geçmişi ve kanal izinlerini sayar. |
+| R-23  | Gerçek bir servisi taklit eden basit bir mock SMS / e-posta provider'ı yazılır. Retry ve rate limit mantığını gerçekten sınayabilmek için zaman zaman hata, gecikme ve 429 döndürür.                 |
+
+## 6. Teknoloji şartı
+
+| Madde | Şart                                                                                                   |
+| ----- | ------------------------------------------------------------------------------------------------------ |
+| R-24  | Frontend Vue.js, backend Go ya da PHP, LLM Claude API. Veritabanı, kuyruk ve kütüphaneler adayın seçimidir. |
+
+Bizim seçimlerimiz §10'dadır.
+
+## 7. Teslim, AI kullanımı ve değerlendirme
+
+### Teslim edilecekler
+
+| Madde | Şart                                                                                                                                                                                              |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R-25  | GitHub ya da GitLab repository.                                                                                                                                                                   |
+| R-26  | `docker compose up` ile tek komutla kurulum. Seed verisi ve mock provider da buna dahildir.                                                                                                      |
+| R-27  | `make test` ile çalışan testler.                                                                                                                                                                  |
+| R-28  | `README.md`: kurulum ve kısa mimari özeti.                                                                                                                                                        |
+| R-29  | `DECISIONS.md`: önemli kararlar ve nedenleri.                                                                                                                                                     |
+| R-30  | `ai-sessions/`: case boyunca Claude ile yapılan **tüm** çalışma oturumlarının export'ları (Claude Code'da `/export`, claude.ai'da paylaşım linki). Göndermeden önce API key ve kişisel bilgiler temizlenir. |
+
+### Kapsam ve süre
+
+| Madde | Şart                                                                                                                         |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------- |
+| R-31  | Her şeyi yapmak yerine çekirdek akışın sağlam olması tercih edilir. Yetişmeyen kısımları README'de belirtmek yeterlidir.     |
+| R-32  | Teslim süresi 7 gündür.                                                                                                      |
+
+### AI araçlarının kullanımı ve belgelenmesi
+
+- Claude Code, Cursor gibi araçların kullanımı serbesttir, hatta beklenir. Önemli olan üretilen kodu anlamak ve
+  sahiplenmektir.
+- Oturum kayıtları ne kadar AI kullanıldığına göre puanlanmaz. Kayıtlardan görülmek istenen, problemin nasıl ele
+  alındığı ve AI çıktısının nasıl doğrulandığıdır.
+- Bu şartı nasıl karşıladığımız [ai-sessions/README.md](../ai-sessions/README.md) ve [PLAN.md](PLAN.md)
+  (çalışma kuralları) dosyalarında anlatılır.
+
+### Değerlendirme ölçütleri
+
+| Ölçüt                  | Ağırlık |
+| ---------------------- | ------- |
+| LLM entegrasyonu       | %25     |
+| Mimari ve kararlar     | %20     |
+| Backend güvenilirliği  | %20     |
+| Frontend               | %20     |
+| Test ve kod kalitesi   | %15     |
+
+### Bonus (isteğe bağlı, zorunlu değil)
+
+| Kimlik | Konu                              |
+| ------ | --------------------------------- |
+| B-1    | Zamanlanmış gönderim              |
+| B-2    | A/B varyantları                   |
+| B-3    | Kullanıcının diline göre içerik   |
+| B-4    | CI pipeline                       |
+
+Şartnamede dördü de isteğe bağlıdır; bu belge onları zorunluluğa çevirmez. Onlarla ilgili planımız
+[PLAN.md](PLAN.md) dosyasının F bölümündedir.
+
+### Sonraki adım
+
+Proje olumlu bulunursa 30 dakikalık bir review görüşmesi yapılır ve çözüm ile kararlar birlikte konuşulur. Soru ya
+da ek süre ihtiyacı için Insider One'a yazılabilir.
+
+## 8. Limitler ve güvenilirlik beklentileri (özet)
+
+Bu tablo yeni bir şart eklemez. Yukarıdaki maddeleri tek yerde toplar.
+
+| Konu                  | Şartnamedeki beklenti                                                 | Maddeler         |
+| --------------------- | --------------------------------------------------------------------- | ---------------- |
+| SMS uzunluğu          | En fazla 160 karakter                                                 | R-06             |
+| E-posta konusu        | En fazla 80 karakter                                                  | R-06             |
+| Gönderim hızı         | Kanal başına saniyede en fazla 100 mesaj (üst sınır, hedef değil)     | R-10             |
+| Tekrar gönderim       | Aynı kişiye aynı mesaj en fazla bir kez                               | R-11             |
+| İzin                  | İzin verilmeyen kanaldan gönderim yapılmaz                            | R-04             |
+| LLM çıktısı           | Yapılandırılmış JSON; backend'de kontrol; SQL olarak çalıştırılmaz    | R-03, R-18, R-19 |
+| Dış servis hataları   | Provider hata, gecikme ve 429 döndürür; retry stratejisi tasarlanır   | R-12, R-23       |
+| İşleme biçimi         | Gönderim asenkron kuyrukla yapılır                                    | R-09             |
+| Test bağımsızlığı     | Testler gerçek key olmadan, mock LLM ile çalışır                      | R-20             |
+| Gerçek dünyaya etki   | Gerçek kişiye mesaj gitmez                                            | R-17             |
+| Gizlilik              | Export'larda API key ve kişisel bilgi bulunmaz                        | R-30             |
+
+Şartname bunların dışında sayısal bir hedef koymaz (yanıt süresi, erişilebilirlik oranı, toplam throughput gibi).
+"Backend güvenilirliği" değerlendirmede %20 ağırlığa sahiptir.
+
+## 9. Belirsizlikler
+
+Şartnamenin açık bıraktığı noktalar. Her birinin karşılığı bir teknoloji seçimi (T) ya da açık öneridir (Ö).
+
+| Kimlik | Şartnamenin açık bıraktığı nokta                                                                                                                                                          | İlgili madde       |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| U-01   | Veri modeli, ekran listesi ve endpoint tasarımı verilmemiştir.                                                                                                                            | T-10, Ö-01, Ö-08, Ö-25 |
+| U-02   | "160 karakter"in nasıl sayılacağı belirtilmemiştir: Türkçe karakterler, SMS kodlaması (GSM-7 / UCS-2), değişkenlerin yerleştirilmeden önce mi sonra mı sayılacağı.                         | Ö-05               |
+| U-03   | "Aynı mesaj"ın tanımı yoktur. Aynı kampanya, kanal ve kişi üçlüsü mü kastediliyor, aynı metin mi? Bir kampanya yeniden gönderilirse ne olacağı da belirsizdir.                              | Ö-09, Ö-11         |
+| U-04   | Opt-out mekanizması ayrıntılandırılmamıştır. Şartnamede yalnızca "izni olmayan kullanıcıya o kanaldan mesaj gönderilmez" ifadesi vardır. İznin onay ile gönderim arasında değişmesi tanımlı değildir. | Ö-14               |
+| U-05   | "Canlı"nın ne sıklıkta güncellemek olduğu, "canlı gönderim durumu"nun ayrı bir endpoint olup olmadığı, metrics'in içeriği ve health check'in kapsamı belirtilmemiştir.                      | T-07, Ö-16, Ö-17   |
+| U-06   | Retry ayrıntıları (deneme sayısı, bekleme süresi, geçici ve kalıcı hata ayrımı) adaya bırakılmıştır.                                                                                       | Ö-12               |
+| U-07   | Hız sınırının kapsamı belirsizdir: kanal başına tüm kampanyaların toplamı mı, kampanya başına mı?                                                                                         | Ö-13               |
+| U-08   | Mock provider'ın biçimi ("basit bir servis"), hata oranları ve ayrı bir süreç olup olmadığı belirtilmemiştir.                                                                              | T-14, Ö-15         |
+| U-09   | Kimlik doğrulama ve çok kullanıcılı kullanım anılmamıştır.                                                                                                                                | Ö-18               |
+| U-10   | E-posta gövdesi için bir limit ya da format belirtilmemiştir; şartname yalnızca konu için limit koyar.                                                                                    | Ö-05               |
+| U-11   | Segment kuralının hangi kriterleri desteklemesi gerektiği belirtilmemiştir. Örnek brief şehir, son 30 günde sepete ekleme ve alışveriş yapmama kriterlerini kullanır.                      | Ö-01, Ö-25         |
+| U-12   | Brief belirsizse ya da karşılanamayan bir kriter içeriyorsa sistemin nasıl davranacağı tanımlı değildir.                                                                                   | Ö-07               |
+| U-13   | Arayüzün ve üretilen içeriğin dili belirtilmemiştir. "Kullanıcının diline göre içerik" ayrıca bir bonus maddedir (B-3).                                                                     | Ö-27               |
+| U-14   | Mock LLM'in yalnızca testlerde mi yoksa geliştirme ve demo sırasında da mı kullanılacağı belirtilmemiştir. Planımızda uçtan uca akış önce mock LLM ile kurulur (PLAN Aşama 6–8). | Ö-23, Ö-24         |
+| U-15   | 7 günlük teslim süresinin başlangıç tarihi belirtilmemiştir.                                                                                                                              | Kullanıcı teyidi   |
+
+## 10. Teknoloji ve mimari seçimlerimiz
+
+Verilmiş kararların dizini. Kimin karar verdiği, gerekçesi ve durumu ("uygulandı, doğrulandı" ya da "seçildi,
+doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümündedir.
+
+| Kimlik | Karar                                                                                                                         | DECISIONS |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------- | --------- |
+| T-01   | Backend: PHP 8.4 ve Laravel 13                                                                                                | §1        |
+| T-02   | Frontend: Vue 3 + TypeScript (Vite, Tailwind 4); SPA, API ile aynı origin'den sunulur                                         | §1        |
+| T-03   | Veritabanı: PostgreSQL 18                                                                                                     | §2        |
+| T-04   | Kuyruk: Laravel database queue                                                                                                | §3        |
+| T-05   | LLM erişimi: resmî Anthropic PHP SDK; model `ANTHROPIC_MODEL` ile seçilir                                                     | §8        |
+| T-06   | AI içeriği gerçekten stream edilir                                                                                            | §5        |
+| T-07   | Canlı takip: 1–2 sn polling, terminal durumda durur                                                                           | §5        |
+| T-08   | HTTP istemcisi: native `fetch`                                                                                                | §4        |
+| T-09   | Bağımlılıklar somut ihtiyaçla eklenir; başlangıçta component state ve composable'lar                                          | §4        |
+| T-10   | Kampanya işlemleri için açık JSON endpoint'leri; Laravel'in standart doğrulama araçları                                       | §10       |
+| T-11   | Çalışma ortamı: Docker Compose ve Makefile; `artisan serve`, 4 worker                                                         | §6        |
+| T-12   | Testler: PHPUnit, ayrı PostgreSQL test veritabanı, gerçek Claude API'ye çıkış yok                                             | §7        |
+| T-13   | Kod kalitesi: Pint, Larastan (level 8), vue-tsc, ESLint, Prettier                                                             | §9        |
+| T-14   | Web ve worker aynı kodu kullanan ayrı süreçler; mock provider ayrı bir HTTP servisi; ince controller'lar, gereksiz katman yok | §1        |
+| T-15   | Kuyruk işleri tekrar çalışabilir; engellenen, aynı mesajın ikinci kez gönderilmesidir                                         | §3        |
+| T-16   | Uçtan uca tarayıcı testi: Playwright                                                                                          | §7        |
+
+## 11. Açık öneriler
+
+Bu tablodaki öneriler Claude'undur ve **karar değildir**. Her biri tabloda belirtilen aşamanın başında
+kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki satır o karara bağlantı verecek
+şekilde güncellenir.
+
+| Kimlik | Konu                                   | Öneri ve alternatifler                                                                                                                                                                           | Karar aşaması |
+| ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| Ö-01   | Segment kuralı formatı                 | Beyaz listeli alan ve operatörlerden oluşan JSON kural ağacı (AND/OR grupları). Şemayla doğrulanır ve query builder'a eşlenir. Alternatif: sabit, parametreli segment şablonları.                  | 5             |
+| Ö-02   | Claude çağrısının yapısı               | JSON şemasıyla structured output. Kural ve içerik tek çağrıda ya da kitle ve içerik için iki ayrı çağrıda üretilebilir.                                                                          | 6, 9          |
+| Ö-03   | Stream protokolü ve iptal              | SSE (`text/event-stream`) ya da `fetch` üzerinden NDJSON. Kısmi JSON'un arayüzde nasıl gösterileceği. İstemci bağlantıyı kesince üretimin durdurulması.                                         | 3             |
+| Ö-04   | Hatalı ya da yarım AI çıktısı          | Doğrulama hatasını Claude'a geri veren tek bir düzeltme turu, kullanıcıya "yeniden üret" seçeneği ya da ikisi birden. Hata mesajlarının biçimi ve SDK'nın yeniden deneme ayarları.              | 6, 9          |
+| Ö-05   | Karakter limitlerinin ölçümü           | Karakterlerin `mb_strlen` ile sayılması ve değişkenli metinlerde en uzun değerle en kötü durumun kontrol edilmesi. GSM-7 / UCS-2 segment bilgisinin yalnızca uyarı olarak gösterilmesi.          | 6             |
+| Ö-06   | Kişiselleştirme değişkenleri           | İzin verilen değişkenler listesi (ör. `first_name`, `city`), eksik veri için yedek değer ve gerçek bir alıcının verisiyle önizleme.                                                             | 6, 7          |
+| Ö-07   | Belirsiz ya da karşılanamayan brief    | Claude'un yaptığı varsayımları ve karşılayamadığı kriterleri ayrı bir alanda döndürmesi ve arayüzün bunları onaydan önce göstermesi. Alternatif: netleştirme sorusu sormak.                      | 9             |
+| Ö-08   | Kampanya, revizyon ve onay kuralları   | Her düzenleme yeni bir revizyon oluşturur ve onay belirli bir revizyon numarasıyla yapılır. Eski revizyonla ya da ikinci kez onay çakışma (409) döner. Onaydan sonra içerik kilitlenir. Kitlesi boş kampanya onaylanamaz. Çift "üret" isteği yönetilir. Model, zamanlama (B-1) ve varyantların (B-2) sonradan eklenmesini engellememeli. | 7 |
+| Ö-09   | Alıcı listesinin sabitlenmesi          | Alıcılar onay anında sabitlenir (snapshot). Alternatif: alıcıların gönderim anında sorgulanması.                                                                                               | 8             |
+| Ö-10   | Gönderim birimi                        | Mesaj başına bir job ya da toplu job. Mesajların durum makinesi, worker sayısı ve zaman aşımı ayarları.                                                                                         | 8             |
+| Ö-11   | Çift gönderim koruması                 | Tekrar çalışan bir işin (T-15) mesajı yeniden göndermesini önleyen yöntem: (kampanya, kişi, kanal) üzerinde benzersiz kısıt ve provider'a gönderilen bir idempotency anahtarı. Mock provider aynı anahtarı ikinci kez teslim etmez.                                        | 8, 10         |
+| Ö-12   | Retry stratejisi                       | Geçici hatalarda (5xx, zaman aşımı, 429) jitter'lı üstel bekleme; 429'da `Retry-After` başlığına uyulur. Kalıcı hatalarda (4xx) retry yapılmaz. Azami deneme sayısından sonra mesaj "başarısız" olur. | 10        |
+| Ö-13   | Hız sınırı uygulaması                  | Sınır kanal başına ve tüm kampanyaların toplamı için uygulanır. Yöntem: veritabanı tabanlı sayaç ya da Laravel RateLimiter (database cache).                              | 11            |
+| Ö-14   | İzin kontrolünün zamanı                | İzin hem kişi sayımında hem de gönderim anında kontrol edilir. Gönderim anında izni olmayan mesaj "atlandı" olarak işaretlenir.                                                                  | 8             |
+| Ö-15   | Mock provider'ın ayrıntıları           | Ayrı bir HTTP servisi olması T-14 ile kararlaştırıldı. Açık olanlar: hangi dil ve çatıyla yazılacağı; hata, gecikme, 429 ve yanıt kaybı modlarının nasıl ayarlanacağı; testlerde deterministik çalışma; teslimleri sorgulanabilir bir kayıtta tutma. | 8, 10 |
+| Ö-16   | Metrics içeriği ve formatı             | Kanal ve durum bazında sayılar, kuyruk derinliği ve retry sayıları. Format: JSON ya da Prometheus metni.                                                                                       | 12            |
+| Ö-17   | Health check kapsamı                   | Canlılık için `/up`, ayrıca veritabanı ve kuyruğu kontrol eden bir hazır olma endpoint'i.                                                                                                       | 12            |
+| Ö-18   | Kimlik doğrulama                       | Tek bir pazarlamacı varsayımıyla auth olmaması ya da basit bir oturum.                                                                                                                         | 7             |
+| Ö-19   | Web sunucusu                           | `artisan serve` stream'i sorunsuz taşıyamazsa FrankenPHP ya da nginx + php-fpm.                                                                                                                | 3             |
+| Ö-20   | Vue Router                             | Kampanya ve dashboard ekranlarına doğrudan adres gerektiğinde eklenir.                                                                                                                         | 7 – 13        |
+| Ö-21   | Model ayarları                         | `effort` ve `max_tokens` değerleri ölçüme göre seçilir (model T-05'te belirlendi).                                                                                                             | 9             |
+| Ö-22   | Prompt injection önlemleri             | Brief'in prompt'ta kullanıcı verisi olarak açıkça ayrılması. Asıl güvence çıktı doğrulamasıdır (R-03, R-19).                                                                                   | 9             |
+| Ö-23   | API key yokken demo modu               | Key tanımlı değilse arayüzde açıkça "mock" diye işaretlenmiş sahte LLM ile çalışmak. Alternatif: anlaşılır bir yapılandırma hatası göstermek.                                                   | 9             |
+| Ö-24   | Mock LLM'in bağlandığı katman          | Uygulama içi bir arayüz ve onun fake implementasyonu. Alternatif: SDK'nın HTTP katmanında hazır yanıt kullanmak.                                                                               | 6             |
+| Ö-25   | Seed tasarımı                          | Alan listesi, izin oranları ve şehir dağılımı. Sabit faker tohumuyla deterministik ve tekrar çalıştırılabilir seed. Örnek brief'in kriterleri veride karşılık bulmalı. B-3 için alıcı dili alanı gerekebilir.                           | 4             |
+| Ö-26   | Frontend bileşen testleri              | Somut ihtiyaç doğarsa bileşen testleri (ör. Vitest). Uçtan uca tarayıcı testi T-16 ile Playwright olarak seçildi.                                                                                                                                           | 13            |
+| Ö-27   | Arayüz ve içerik dili                  | Arayüz ve üretilen içerik Türkçe olabilir (örnek brief Türkçe). Kullanıcının diline göre içerik ayrı bir bonus maddedir (B-3).                                                                 | 6             |
+| Ö-28   | Arayüz geri bildirimleri               | Düzenleme sırasında karakter sayaçları, kaydedilmemiş değişiklik uyarısı, polling bağlantı hatası göstergesi ve API hatalarının anlaşılır mesajlara çevrilmesi.                                | 7, 13         |
+| Ö-29   | CI pipeline (B-4)                      | GitHub Actions'ta `make check`. Playwright akışının CI'da çalışıp çalışmayacağı. Kullanıcı isterse daha erken bir aşamaya alınabilir.                                                           | 14            |
+| Ö-30   | Zamanlanmış gönderim (B-1)             | Gönderim zamanının onayda seçilmesi, kuyruğun gecikmeli iş desteği, planlanmış gönderimin iptali.                                                                                               | 15            |
+| Ö-31   | A/B varyantları (B-2)                  | Varyant sayısı, alıcıların deterministik bölünmesi, sonuçların varyant bazında gösterilmesi.                                                                                                    | 16            |
+| Ö-32   | Kullanıcının diline göre içerik (B-3)  | Alıcı dil alanı (Ö-25), desteklenen diller, dili desteklenmeyen alıcı için varsayılan dil.                                                                                                       | 17            |
+
+## 12. İzlenebilirlik
+
+Her şartname maddesinin ve bonusun hangi aşamada ele alınacağı ve hangi kabul senaryolarıyla doğrulanacağı. Güncel
+durumlar [PLAN.md](PLAN.md) ve [ACCEPTANCE.md](ACCEPTANCE.md) dosyalarındadır.
+
+| Madde | Konu                                        | Aşama         | Kabul senaryoları                   |
+| ----- | ------------------------------------------- | ------------- | ----------------------------------- |
+| R-01  | Segment kuralı üretimi                      | 6, 9          | AK-1, AI-7, AI-8                    |
+| R-02  | Kişi sayısının gösterilmesi                 | 5, 6          | AK-1, KT-4, KT-7, KT-9              |
+| R-03  | Kural doğrulama, SQL yok                    | 5, 6          | AI-3, AI-4                          |
+| R-04  | Kanal izni                                  | 5, 8          | AK-1, KT-1, KT-2, KT-9              |
+| R-05  | İçeriğin stream edilmesi                    | 3, 6, 9       | AK-2, AI-9, TK-3                    |
+| R-06  | 160 / 80 karakter limiti                    | 6, 7          | AK-4, AI-5, ON-2                    |
+| R-07  | Kişiselleştirme değişkenleri                | 6             | AI-6, KT-5                          |
+| R-08  | Önizleme, düzenleme, insan onayı            | 7, 8          | AK-3, AK-4, AK-5, AK-8, ON-1, ON-6  |
+| R-09  | Asenkron kuyruk, mock provider              | 2, 8          | AK-5, AK-8, GN-1, GN-11, TK-6       |
+| R-10  | Kanal başına en fazla 100 mesaj/sn          | 11            | GN-3, GN-5, GN-12                   |
+| R-11  | Aynı kişiye aynı mesaj bir kez              | 2, 8, 10      | GN-2, GN-7, GN-9, GN-10, ON-3, TK-2 |
+| R-12  | Retry stratejisi                            | 10            | GN-4, GN-8                          |
+| R-13  | Canlı dashboard                             | 8, 12         | AK-6, AK-7, TK-1                    |
+| R-14  | Canlı gönderim durumu endpoint'i            | 8             | IS-3                                |
+| R-15  | Metrics endpoint'i                          | 12            | IS-2                                |
+| R-16  | Health check endpoint'i                     | 0, 12         | IS-1, AL-4                          |
+| R-17  | Gerçek kişiye mesaj gitmez                  | 4, 8          | IS-9                                |
+| R-18  | JSON çıktı                                  | 6, 9          | AI-1                                |
+| R-19  | Çıktının backend'de kontrolü                | 6, 9          | AI-1, AI-2, AI-5, AI-9              |
+| R-20  | Testler mock LLM ile, key'siz               | 6, 9, 18      | AI-15, IS-6                         |
+| R-21  | `ANTHROPIC_API_KEY`, `.env.example`         | 0, 9          | AI-14, IS-7                         |
+| R-22  | Sahte kullanıcı seed'i                      | 4             | KT-8, IS-5                          |
+| R-23  | Hata, gecikme ve 429 döndüren mock provider | 8, 10         | GN-4, GN-5, GN-6, GN-7              |
+| R-24  | Teknoloji şartı                             | 0             | — (T-01, T-02, T-05)                |
+| R-25  | Repository                                  | 0             | —                                   |
+| R-26  | `docker compose up`                         | 0, 18         | IS-4, AL-6                          |
+| R-27  | `make test`                                 | 0, 18         | IS-6, AL-6                          |
+| R-28  | README                                      | 18            | IS-8                                |
+| R-29  | DECISIONS                                   | Her aşama     | IS-8                                |
+| R-30  | ai-sessions                                 | Her aşama, 18 | IS-7                                |
+| R-31  | Yetişmeyenlerin README'de yazılması         | 18            | IS-8                                |
+| R-32  | 7 günlük süre                               | —             | —                                   |
+| B-4   | CI pipeline (bonus)                         | 14            | BN-4                                |
+| B-1   | Zamanlanmış gönderim (bonus)                | 15            | BN-1                                |
+| B-2   | A/B varyantları (bonus)                     | 16            | BN-2                                |
+| B-3   | Kullanıcının diline göre içerik (bonus)     | 17            | BN-3                                |

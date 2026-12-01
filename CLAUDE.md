@@ -7,60 +7,85 @@ audience segment rule and SMS/email drafts. The backend validates them, a human 
 messages go through a queue to a mock provider, and a dashboard tracks delivery live. Claude proposes; the human
 decides. Recipients are seeded fake users, and nothing reaches real people.
 
+## Source documents (read before starting a stage)
+
+- `docs/REQUIREMENTS.md`: the brief as numbered requirements (`R-xx`), bonuses (`B-x`), ambiguities (`U-xx`),
+  decisions made (`T-xx`) and open proposals (`Ö-xx`). The brief itself is the source of truth; never add new
+  obligations to it.
+- `docs/PLAN.md`: ordered stages with scope and completion evidence. Work happens in the current stage only.
+- `docs/ACCEPTANCE.md`: expected behaviour per scenario, plus the 6-person reference dataset.
+- `DECISIONS.md`: decisions that have actually been made, with reasons.
+
+Hard limits (details in REQUIREMENTS):
+
+- SMS ≤ 160 chars; email subject ≤ 80 chars.
+- No message on a channel without consent.
+- LLM output is JSON, validated by the backend and never run as SQL.
+- Tests run with a mock LLM and no API key.
+- ≤ 100 msgs/sec per channel. This is a ceiling, not a target.
+- The same message never reaches the same person twice. Queue jobs *may* run more than once; that is acceptable.
+  What must never happen is a second send of the same message.
+
 ## Working agreement
 
-- The user writes in Turkish, so reply in Turkish. Code, identifiers, comments and commit messages are in
-  English. README.md and DECISIONS.md are in Turkish.
-- We build step by step. Stay inside the current step's scope and don't start the next feature unprompted.
+- The user writes in Turkish, so reply in Turkish. Code, identifiers, comments and commit messages are in English.
+  README.md, DECISIONS.md, `docs/` and `ai-sessions/README.md` are in Turkish.
+- We build step by step. Stay inside the current PLAN stage and don't start the next one unprompted.
+- **Decide before building.** At the start of a stage, discuss its open proposals (`Ö-xx`) with the user. Record the
+  outcome in DECISIONS.md and update the proposal's row in REQUIREMENTS. Never write an undecided proposal as if it
+  were decided, in code or in docs. Technical details are settled in the stage that needs them, not earlier.
+- **Evidence or it didn't happen.** Tick a PLAN evidence item or mark an ACCEPTANCE scenario ✅ only after actually
+  running the test or command, and record what was run, the date and the result. Write down partial work and
+  anything not run as such.
 - Add a dependency only for a concrete need. Not yet added: Pinia, API versioning, Vue Router (add it when screens
-  need URLs), axios (use `fetch`), Pest, Redis, websockets.
-- Record each significant decision and its reason in DECISIONS.md, in the same change.
-- Run `make check` before calling a step done.
+  need URLs), axios (use `fetch`), Pest, Redis, websockets. Playwright is planned for Stage 8.
+- **Writing DECISIONS.md.** Record only the reasons the user actually gave, or the brief's wording, and restate them
+  more clearly without adding to them. If no reason was discussed, write "Konuşulmadı" and ask the user. Put your own
+  inferences or suggestions under a separate "Claude'un notu" label. Never write as if alternatives were compared
+  when they weren't. Mark untested choices "Seçildi, doğrulanacak".
+- **Keep docs lean.** State each fact once, in its canonical document, and refer to it by ID elsewhere. Don't pad
+  documents by repeating the same points.
+- **End of every stage:** if code changed, run `make check` (a docs-only change needs no test run); update PLAN
+  evidence, ACCEPTANCE statuses and the README status line; then **remind the user to run `/export`** and save the session in `ai-sessions/` after sanitizing it (see
+  `ai-sessions/README.md`). The user has asked for this reminder because it is easy to forget, and the brief
+  requires the exports of *all* sessions. Give the same reminder when a session is wrapping up mid-stage.
 
-## Requirements from the case brief (scope source of truth)
+## Architecture (decided, see DECISIONS.md §1)
 
-- **Audience:** Claude derives a segment rule from the brief. The backend validates it and never runs it as raw
-  SQL. The UI shows the recipient count. A user is never messaged on a channel they haven't consented to.
-- **Content:** SMS ≤ 160 chars and email subject ≤ 80 chars. Supports personalization variables such as
-  `{{first_name}}`. Generated content is streamed to the UI.
-- **Delivery:** Asynchronous queue, at most 100 msgs/sec per channel. The same message never reaches the same person
-  twice. We design the retry strategy.
-- **Tracking:** Live delivery status, a metrics endpoint and a health-check endpoint.
-- **AI:** Claude output is structured JSON and is validated in the backend. Tests run with a mock LLM and need no
-  real API key.
-- **Data:** A few thousand seeded fake users (name, email, phone, city, purchase history, channel consents…). The
-  mock SMS/email provider simulates errors, latency and 429s.
-- **Deliverables:** `docker compose up` (seed and mock provider included), `make test`, README.md (setup and
-  architecture summary), DECISIONS.md, and `ai-sessions/` (sanitized session exports).
-- **Optional bonus:** scheduled sends, A/B variants, content in the user's language, CI.
-- **Grading:** LLM integration 25%, architecture and decisions 20%, backend reliability 20%, frontend 20%, tests and
-  code quality 15%. A solid core flow beats breadth. List any unfinished parts in README.
+- **One Laravel 13 app.** It serves the JSON API under `/api` and the Vue 3 + TypeScript SPA shell from the same
+  origin, through the catch-all route in `routes/web.php`. CORS is disabled.
+- **Web and worker share the code.** The `app` (HTTP) and `queue` (worker) services run the same code and the same
+  image as separate processes.
+- **Separate HTTP mock provider.** The mock provider is a separate service outside the Laravel app. The app talks to
+  it only over HTTP, as it would to a real SMS/email provider. Its implementation details are open (Ö-15).
+- **Separated responsibilities, no unnecessary layers.** HTTP input and validation, business rules, queue jobs and
+  access to external services (Claude, provider) live in separate places. Controllers stay thin. Don't add
+  repositories, interfaces or other layers "for later"; add an abstraction only for a concrete need, such as
+  plugging in the mock LLM (Ö-24).
 
-## Stack
-
-PHP 8.4, Laravel 13, PostgreSQL 18, the database queue, Vue 3 with TypeScript (Vite, Tailwind 4) and the official
-Anthropic PHP SDK (`anthropic-ai/sdk`). Everything runs in Docker; there is no local PHP.
-
-## Conventions
+## Conventions (decided)
 
 **Backend**
 
-- The JSON API lives in `routes/api.php` under `/api`. The SPA is served by the catch-all route in
-  `routes/web.php`: same origin, CORS disabled.
-- Keep controllers thin: validate with FormRequests, shape output with API Resources and keep business logic in
-  dedicated action/service classes.
-- Prefer Laravel's built-ins (validation, jobs, rate limiting) over custom machinery. Call `env()` only in
-  `config/`; everywhere else use `config()`.
-- LLM output is untrusted input. It must be structured JSON, validated server-side and mapped onto a whitelisted
-  query builder. Never interpolate it into SQL.
-- Reach Claude only through an app-level interface so tests can bind a fake. Tests never touch the network;
-  `phpunit.xml` forces an empty `ANTHROPIC_API_KEY`. Take the model from `config('services.anthropic.model')`.
+- Explicit JSON endpoints for campaign create, edit, approve and report. Validate with Laravel's standard tools
+  (FormRequest, validation rules).
+- Call `env()` only in `config/`; everywhere else use `config()`. Take the model from
+  `config('services.anthropic.model')`.
+- Treat LLM output as untrusted input: it must be structured JSON, validated server-side, and never put into SQL
+  as text.
+- Atomic enqueue (a record and its job written on the same open PostgreSQL connection, in the same transaction) is
+  what Stage 2 tests. The sending pipeline builds on that result, not on assumptions.
+- Tests never touch the network; `phpunit.xml` forces an empty `ANTHROPIC_API_KEY`.
 
 **Frontend**
 
 - Write Vue 3 `<script setup lang="ts">` components and keep state in components and composables.
 - Use native `fetch`; streams are read with `ReadableStream`.
 - The delivery dashboard polls every 1–2 s and stops once delivery reaches a terminal state.
+
+**Pending, do not implement before deciding:** segment rule format (Ö-01), stream protocol (Ö-03), duplicate-send
+guard (Ö-11), retry and rate-limit design (Ö-12, Ö-13), mock provider details (Ö-15) and where the mock LLM plugs
+in (Ö-24). The full list is in REQUIREMENTS under "Açık öneriler".
 
 ## Commands (all run in Docker)
 
