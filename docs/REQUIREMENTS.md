@@ -268,6 +268,8 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-17   | Deneylerde yerel sahte Claude servisi; yanıt resmî SDK'dan geçer                                                              | §5        |
 | T-18   | Alıcı verisi: `recipients` (izinler kolon, `locale` varsayılanı tr) ve `recipient_events`; 3.000 mock alıcı                   | §12       |
 | T-19   | Seed yalnızca eksikleri ekler; demo referans tarihi saklanır, kitle pencereleri ona göre                                      | §12       |
+| T-20   | Kitle kuralı: beyaz listeli koşullar, hepsi sağlanmalı; geçersiz ya da boş kural reddedilir; parametreli sorgular             | §13       |
+| T-21   | Desteklenmeyen istek: koşullar değiştirilmez, anlaşılır hata verilir; soru-cevap akışı yok                                    | §14       |
 
 ## 11. Açık öneriler
 
@@ -277,13 +279,13 @@ kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki
 
 | Kimlik | Konu                                   | Öneri ve alternatifler                                                                                                                                                                           | Karar aşaması |
 | ------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
-| Ö-01   | Segment kuralı formatı                 | Beyaz listeli alan ve operatörlerden oluşan JSON kural ağacı (AND/OR grupları). Şemayla doğrulanır ve query builder'a eşlenir. Alternatif: sabit, parametreli segment şablonları.                  | 5             |
+| Ö-01   | Segment kuralı formatı                 | **Karara bağlandı (Aşama 5):** beyaz listeli koşullar (şehir; son N günde olay oldu / olmadı), hepsi sağlanmalı; geçersiz ya da boş kural reddedilir (DECISIONS §13).                              | 5             |
 | Ö-02   | Claude çağrısının yapısı               | JSON şemasıyla structured output. Kural ve içerik tek çağrıda ya da kitle ve içerik için iki ayrı çağrıda üretilebilir.                                                                          | 6, 9          |
 | Ö-03   | Stream protokolü ve iptal              | **Karara bağlandı (Aşama 3):** NDJSON; iptalde sunucu üretimi bırakıyor (DECISIONS §5).                                                                                                         | 3             |
 | Ö-04   | Hatalı ya da yarım AI çıktısı          | Doğrulama hatasını Claude'a geri veren tek bir düzeltme turu, kullanıcıya "yeniden üret" seçeneği ya da ikisi birden. Hata mesajlarının biçimi ve SDK'nın yeniden deneme ayarları.              | 6, 9          |
 | Ö-05   | Karakter limitlerinin ölçümü           | Karakterlerin `mb_strlen` ile sayılması ve değişkenli metinlerde en uzun değerle en kötü durumun kontrol edilmesi. GSM-7 / UCS-2 segment bilgisinin yalnızca uyarı olarak gösterilmesi.          | 6             |
 | Ö-06   | Kişiselleştirme değişkenleri           | İzin verilen değişkenler listesi (ör. `first_name`, `city`), eksik veri için yedek değer ve gerçek bir alıcının verisiyle önizleme.                                                             | 6, 7          |
-| Ö-07   | Belirsiz ya da karşılanamayan brief    | Claude'un yaptığı varsayımları ve karşılayamadığı kriterleri ayrı bir alanda döndürmesi ve arayüzün bunları onaydan önce göstermesi. Alternatif: netleştirme sorusu sormak.                      | 9             |
+| Ö-07   | Belirsiz ya da karşılanamayan brief    | **Kısmen karara bağlandı:** desteklenmeyen istekte koşullar değiştirilmez, anlaşılır bir hata verilir, yeni soru-cevap akışı kurulmaz (DECISIONS §14). Açık kalan: belirsiz brief'te varsayımların gösterilmesi. | 6, 9          |
 | Ö-08   | Kampanya, revizyon ve onay kuralları   | Her düzenleme yeni bir revizyon oluşturur ve onay belirli bir revizyon numarasıyla yapılır. Eski revizyonla ya da ikinci kez onay çakışma (409) döner. Onaydan sonra içerik kilitlenir. Kitlesi boş kampanya onaylanamaz. Çift "üret" isteği yönetilir. Model, zamanlama (B-1) ve varyantların (B-2) sonradan eklenmesini engellememeli. | 7 |
 | Ö-09   | Alıcı listesinin sabitlenmesi          | Alıcılar onay anında sabitlenir (snapshot). Alternatif: alıcıların gönderim anında sorgulanması.                                                                                               | 8             |
 | Ö-10   | Gönderim birimi                        | Mesaj başına bir job ya da toplu job. Mesajların durum makinesi, worker sayısı ve zaman aşımı ayarları.                                                                                         | 8             |

@@ -75,6 +75,14 @@ Hard limits (details in REQUIREMENTS):
   as text.
 - Campaign recipients live in `recipients` (consents as columns, `locale` defaults to `tr`) with their shopping
   history in `recipient_events`; `users` is not for recipients.
+- Audience rules go through `App\Audience\SegmentRule::fromArray()` only, for HTTP input and LLM output alike. All
+  conditions must hold; anything invalid or unsupported (including unknown keys) rejects the whole rule, and an empty
+  rule is rejected. Conditions are EXISTS sub-queries with bound parameters over the window
+  `[reference − N days, reference)`. Format: DECISIONS.md §13.
+- A channel is reachable only with consent and a non-blank address; use `AudienceCounter::SMS_REACHABLE` /
+  `EMAIL_REACHABLE`, never redefine it.
+- An unsupported request never makes us change the conditions and carry on: return a clear error that names what
+  is unsupported, so the user can edit the brief. No clarifying question-and-answer flow (DECISIONS §14).
 - Audience time windows ("last 30 days") are evaluated against `App\Support\DemoReferenceDate`, never `now()`.
   Queue, retries, rate limits and timestamps use the real clock.
 - `DatabaseSeeder` runs on every `docker compose up` (the `app` service command also runs migrations), so seeders
@@ -101,9 +109,9 @@ Hard limits (details in REQUIREMENTS):
   ends without `done` is a failure, never a success.
 - The delivery dashboard polls every 1–2 s and stops once delivery reaches a terminal state.
 
-**Pending, do not implement before deciding:** segment rule format (Ö-01), duplicate-send guard (Ö-11), retry and
-rate-limit design (Ö-12, Ö-13), mock provider details (Ö-15) and where the mock LLM plugs in (Ö-24). The full list
-is in REQUIREMENTS under "Açık öneriler".
+**Pending, do not implement before deciding:** duplicate-send guard (Ö-11), retry and rate-limit design (Ö-12,
+Ö-13), mock provider details (Ö-15) and where the mock LLM plugs in (Ö-24). The full list is in REQUIREMENTS under
+"Açık öneriler".
 
 ## Commands (all run in Docker)
 

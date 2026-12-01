@@ -239,6 +239,65 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 4 kanıtı). Kitle pencerelerinin referans tarihine göre
   hesaplanması: seçildi, doğrulanacak (Aşama 5).
 
+## 13. Kitle kuralı ve sayımı (T-20; Aşama 5, Ö-01)
+
+- **Karar (kullanıcı):**
+  - Kural şunları ifade edebilir: şehir; son N günde sepete ekleme ya da alışveriş yapmış olma veya olmama. Şehir ve
+    gün sayısı değişebilir.
+  - Kuraldaki bütün koşullar sağlanmalıdır.
+  - Hatalı ya da desteklenmeyen bir koşul atlanmaz, kural reddedilir. Boş bir kural herkesi seçmez, reddedilir.
+  - Sorgular parametrelidir.
+  - Sonuç; eşleşen, ulaşılabilir, SMS ve e-posta sayılarını ve demo referans tarihini ayrı ayrı döndürür.
+  - Zaman penceresinin başı dahil, sonu hariçtir.
+  - Telefonu ya da e-postası boş (ya da yalnızca boşluk) olan kişi o kanaldan ulaşılabilir sayılmaz; diğer kanalı
+    doluysa o kanaldan sayılır.
+  - Test edilebilecek davranışlara, birbirini tekrar etmeyen testler eklenir.
+- **Gerekçe:**
+  - İhtiyaç kullanıcının ifadesiyle: "İstanbul'da son 30 günde sepete ürün ekleyip alışveriş yapmayanları tespit
+    edebilmemiz lazım; şehir ve gün sayısı değişebilmeli; son 7 günde alışveriş yapanlar gibi şeyler de
+    desteklenmeli."
+  - Kuralın backend'de doğrulanması ve SQL olarak çalıştırılmaması şartnamenin maddesidir (R-03).
+  - Diğer maddelerin gerekçesi konuşulmadı.
+- **Ek kararlar (Claude, Aşama 5):**
+  - Kural biçimi `{"conditions": [...]}`. Koşul türleri:
+    - `city`: `equals` alanıyla.
+    - `activity`: `event` (`cart_add` / `purchase`), `happened` (true / false) ve `within_days` (1–365) alanlarıyla.
+
+    Bir kuralda en fazla 10 koşul olabilir.
+  - Doğrulama tek bir yerde (`App\Audience\SegmentRule::fromArray`), Laravel Validator ile yapılır. Hem HTTP
+    isteği hem ileride Claude'un çıktısı bu yoldan geçecek.
+  - Desteklenmeyen anahtarlar, kuralda ya da bir koşulda olsun, adıyla birlikte reddedilir. Yok sayılsalardı (örneğin
+    `negate`) kuralın anlamı sessizce değişirdi.
+  - Değerler katı doğrulanır: `within_days` gerçek bir tam sayı, `happened` gerçek bir boolean olmalıdır. `"7"`,
+    `7.5` ya da `"yes"` dönüştürülmez, reddedilir.
+  - Şehir, alıcıların yaşadığı şehirlerden biri olmalıdır; "Istanbul" gibi bir yazım hatası sessizce 0 kişi
+    döndürmesin diye. Eşleşme birebirdir.
+  - Olay koşulları `EXISTS` / `NOT EXISTS` alt sorgularıdır; aynı pencerede birden fazla olayı olan kişi bir kez
+    sayılır. Bütün sayılar tek bir sorguda hesaplanır.
+  - Bir kanal, izin varsa ve adreste en az bir boşluk olmayan karakter varsa ulaşılabilirdir. Bu tanım tek bir
+    yerde, `AudienceCounter::SMS_REACHABLE` ve `EMAIL_REACHABLE` sabitlerinde durur; gönderim (Aşama 8) de bunları
+    kullanacak.
+  - Endpoint: `POST /api/audience/count` (gövde `{"rule": …}`). Yanıt
+    `{"data": {"matching", "reachable", "sms", "email", "reference_date"}}`; geçersiz kural 422 döner.
+  - Aşama 4'teki geçici SQL yardımcısı kaldırıldı; testler artık gerçek kitle motorunu kullanıyor.
+- **Claude'un notu:**
+  - Yalnızca "ve" desteklenir. "İstanbul ya da Ankara" gibi "veya" içeren bir brief bu biçimle ifade edilemez. Claude
+    böyle bir durumda varsayımını açıkça söylemeli (Ö-07, Aşama 9).
+  - Şehir eşleşmesi birebir olduğu için Claude'a geçerli şehirlerin listesi verilmeli (Aşama 6 ve 9).
+  - Hata mesajları şimdilik Laravel'in varsayılan İngilizce mesajları; arayüz dili Ö-27'de konuşulacak.
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 5 kanıtı).
+
+## 14. Desteklenmeyen istekler (T-21; Aşama 6, Ö-07'nin bir kısmı)
+
+- **Karar (kullanıcı):** Desteklemediğimiz bir istek gelirse koşullar değiştirilip devam edilmez. Neyin
+  desteklenmediği anlaşılır bir hatayla belirtilir; kullanıcı isteğini düzenleyip yeniden gönderir. Bunun için yeni bir
+  soru-cevap akışı kurulmaz.
+- **Gerekçe:** "Kullanıcı isteğini düzenleyebilsin."
+- **Claude'un notu:** Kural tarafında desteklenmeyen bir koşul zaten reddediliyor (§13). Brief'teki desteklenmeyen bir
+  isteğin modelin çıktısında nasıl bildirileceği (ör. ayrı bir alan) Aşama 6'da Ö-02 şemasıyla birlikte belirlenecek.
+  Belirsiz brief'te varsayımların gösterilmesi Ö-07'de açık kalıyor (Aşama 9).
+- **Durum:** Seçildi, doğrulanacak (Aşama 6).
+
 ## Gerekçesi netleştirilecekler
 
 Aşağıdaki kararların gerekçesi konuşulmadı. Kullanıcıyla birlikte netleştirilecek:

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Audience\AudienceCounter;
+use App\Audience\SegmentRule;
 use App\Models\Recipient;
 use App\Models\RecipientEvent;
 use App\Support\DemoReferenceDate;
@@ -9,7 +11,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\DemoRecipientSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Tests\Support\ExampleBriefAudience;
+use Tests\Support\ExampleBrief;
 use Tests\TestCase;
 
 class DemoRecipientSeederTest extends TestCase
@@ -44,10 +46,9 @@ class DemoRecipientSeederTest extends TestCase
     {
         $this->seed(DemoRecipientSeeder::class);
 
-        $audience = ExampleBriefAudience::evaluate(DemoReferenceDate::get(), 'seed-');
+        $count = app(AudienceCounter::class)->count(SegmentRule::fromArray(ExampleBrief::rule()));
 
-        $this->assertCount(3000, $audience);
-        $this->assertGreaterThan(0, count(array_filter($audience, fn (array $row): bool => $row['matches'])));
+        $this->assertGreaterThan(0, $count->matching);
     }
 
     public function test_rerunning_the_seed_on_a_later_day_keeps_edits_and_adds_nothing_twice(): void

@@ -32,7 +32,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | ✅    |
 | 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ✅    |
 | 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ✅    |
-| 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 8     | Gönderim, mock provider, canlı durum ve Playwright akışı               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
@@ -245,7 +245,7 @@ ACCEPTANCE'taki 6 kişilik referans veri seti hazırlanır.
       hiçbir satır değişmedi, referans tarihi 2026-12-01'de kaldı. Silinen bir alıcı (`seed-00042`) aynı bilgilerle
       ve aynı olaylarla geri eklendi (`DemoRecipientSeederTest`).
 - [x] Örnek brief, geliştirme verisinde referans tarihine göre 258 kişi buluyor: 244'ü ulaşılabilir, 171'i SMS'le,
-      204'ü e-postayla. Sorgu `tests/Support/ExampleBriefAudience.php`'de.
+      204'ü e-postayla. Sorgu bu aşamada geçici bir SQL'di; Aşama 5'te yerini kitle motoru aldı ve aynı sonucu verdi.
 - [x] Referans veri seti ACCEPTANCE'taki tabloyla birebir aynı: 4 eşleşen, 3 ulaşılabilir, 2 SMS, 2 e-posta
       (`ReferenceAudienceTest`). Tekrar çalıştırınca bir şey eklenmiyor.
 - [x] Mock adresler: Bütün telefonlar `+999`, bütün e-postalar `@example.com` ile bitiyor; testle gösterildi.
@@ -254,7 +254,7 @@ ACCEPTANCE'taki 6 kişilik referans veri seti hazırlanır.
 
 **Kabul senaryoları:** KT-8, IS-5, IS-9
 
-### Aşama 5 · Kitle: segment kuralı ve kişi sayısı ⬜
+### Aşama 5 · Kitle: segment kuralı ve kişi sayısı ✅
 
 **Amaç:** Kural formatını, doğrulamayı, güvenli sorgu üretimini ve kanal bazında ulaşılabilir alıcı sayımını
 LLM'den bağımsız olarak kurmak.
@@ -265,15 +265,35 @@ LLM'den bağımsız olarak kurmak.
   Zaman pencereleri demo referans tarihine göre hesaplanır (DECISIONS §12).
 - Hariç: içerik üretimi (Aşama 6) ve arayüz.
 
-**Karara bağlanacaklar:** Ö-01
+**Karara bağlanacaklar:** Ö-01 (karara bağlandı; DECISIONS §13)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-01):
 
-- [ ] Birim testler: tanımsız alan, tanımsız operatör ve yanlış tip reddediliyor. SQL parçası içeren değerler
-      yalnızca bağlı parametre olarak kullanılıyor.
-- [ ] Feature test: referans veri setinde örnek brief'in kuralı 4 eşleşen, 3 ulaşılabilir kişi, 2 SMS ve
-      2 e-posta alıcısı veriyor.
-- [ ] Kod incelemesi: kural içeriği hiçbir yerde SQL metnine eklenmiyor.
+- [x] Kural doğrulama (`SegmentRuleTest`): Örnek brief'in kuralı kabul ediliyor. 17 geçersiz ya da desteklenmeyen
+      durumun her biri, geçerli bir koşulun yanında bile kuralın tamamını reddediyor; yani hiçbir koşul atlanmıyor.
+      Boş kural ve boş koşul listesi de reddediliyor. Desteklenmeyen anahtarlar hata mesajında adıyla geçiyor.
+- [x] Sayım (`AudienceCounterTest`): Şehir, olay ve gün sayısı değişebiliyor (Ankara; son 7 ve 2 günde alışveriş;
+      son 5 ve 4 günde sepete ekleme). Pencerenin başı dahil, sonu hariç. Aynı pencerede üç olayı olan kişi bir kez
+      sayılıyor. "Olmadı" tarafında (`NOT EXISTS`) sınırlar aynı biçimde çalışıyor.
+- [x] Testin hata yakalayabildiği denendi: Pencere sonu dahil edilince sonuç 4, başı hariç tutulunca 2 çıktı
+      (beklenen 3) ve test iki durumda da başarısız oldu.
+- [x] Parametreli sorgu: Kural değerleri SQL metninde değil, yalnızca bağlı parametrelerde. Tırnak içeren bir şehir
+      adı (`İstanbul' OR '1'='1`) yalnızca o şehirdeki tek kişiyle eşleşti. Kod incelemesi: koşullar yalnızca query
+      builder'ın bağlı parametrelerini kullanıyor; `selectRaw` içindeki SQL sabit.
+- [x] Endpoint (`AudienceCountEndpointTest`): Referans veri setinde 4, 3, 2, 2 ve `reference_date: 2026-12-01`;
+      geçersiz kural 422.
+- [x] Boş adres: Telefonu ya da e-postası boş veya yalnızca boşluk olan kişi o kanaldan sayılmıyor, diğer kanalı
+      doluysa orada sayılıyor. Testi önce düzeltme yapılmadan çalıştırdım: 3 / 2 / 1 / 1 beklenirken 3 / 3 / 3 / 3
+      döndü, yani sayım boş adresleri "var" kabul ediyordu. Düzeltmeden sonra test geçti. Demo verisinde boş adres
+      olmadığı için canlı sonuç değişmedi (258 / 244 / 171 / 204).
+- [x] Uygulamanın adresinden (`localhost:8000`), 3.000 kişilik demo verisinde:
+      - Örnek brief 258 / 244 / 171 / 204 döndürdü. Bu, Aşama 4'teki bağımsız SQL'in sonucuyla aynı.
+      - Ankara ve 14 gün 78 / 72 / 55 / 60; son 7 günde alışveriş yapanlar 164 / 156 / 107 / 130.
+      - Geçersiz kurallar 422 ve hatanın yeriyle döndü. Yanıt süreleri 30–55 ms.
+- [x] `make check` yeşil (49 test).
+
+Kabul senaryolarından AK-1, AI-3, AI-4, KT-1, KT-4, KT-7 ve KT-9'un bu aşamadaki kısmı doğrulandı. Hepsinin bir
+kısmı sonraki aşamalara bağlı olduğu için ACCEPTANCE'ta henüz ✅ değiller.
 
 **Kabul senaryoları:** AK-1, AI-3, AI-4, KT-1, KT-4, KT-7, KT-9
 
@@ -290,20 +310,24 @@ doğrulamak. Uygulama bu aşamadan itibaren geliştirme sırasında mock LLM ile
   - Stream endpoint'i (Aşama 3'te seçilen protokolle).
   - İçerik doğrulama: 160 / 80 karakter limitleri ve kişiselleştirme değişkenleri.
   - Şemaya uymayan, limit aşan ve yarıda kesilen çıktıların ele alınması.
+  - Desteklenmeyen istek (DECISIONS §14): Koşullar değiştirilip devam edilmez. Neyin desteklenmediği anlaşılır bir
+    hatayla gösterilir ve kullanıcı brief'ini düzenleyip yeniden gönderir. Yeni bir soru-cevap akışı kurulmaz.
   - Minimal arayüz: brief formu, akan içerik, kural ve kişi sayısı.
   - Aşama 3'ün deney endpoint'inin ve sayfasının kaldırılması.
 - Hariç: gerçek Claude ve onun hata türleri (Aşama 9), kampanyanın kalıcı kaydı (Aşama 7).
 
-**Karara bağlanacaklar:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-24, Ö-27
+**Karara bağlanacaklar:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-07 (desteklenmeyen isteğin nasıl
+bildirileceği), Ö-24, Ö-27
 
 **Tamamlanma kanıtı:**
 
 - [ ] Mock LLM ile feature testler şunları kapsıyor: geçerli yanıt, şemaya uymayan yanıt, limit aşımı, tanımsız
-      değişken ve kesik stream.
+      değişken, kesik stream ve desteklenmeyen istek. Desteklenmeyen istekte kural ve içerik üretilmiyor, hangi
+      kısmın desteklenmediği hatada geçiyor.
 - [ ] `make test` key olmadan ve ağ erişimi olmadan geçiyor.
 - [ ] Tarayıcıda mock LLM ile örnek brief: içerik akarak geliyor, kural ve kişi sayısı görünüyor.
 
-**Kabul senaryoları:** AK-1, AK-2, AI-1, AI-2, AI-3, AI-5, AI-6, AI-9, AI-15, KT-5, ON-8, TK-3, TK-8
+**Kabul senaryoları:** AK-1, AK-2, AI-1, AI-2, AI-3, AI-5, AI-6, AI-8, AI-9, AI-15, KT-5, ON-8, TK-3, TK-8
 
 ### Aşama 7 · Önizleme, düzenleme ve onay ⬜
 
@@ -354,8 +378,8 @@ Akışın tamamını bir Playwright testiyle kanıtlamak. Bu aşamayla mock LLM 
       metnin kişiselleştirilmiş hali. Çalıştırma komutu ve sonucu kayda geçirildi.
 - [ ] Gönderim sırasında `app` ve `queue` yeniden başlatıldığında takip kaldığı yerden sürüyor.
 
-**Kabul senaryoları:** AK-5, AK-6, AK-7, AK-8, GN-1, GN-2, GN-10, GN-11, GN-13, KT-1, KT-2, KT-3, KT-5, KT-7,
-KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS-9
+**Kabul senaryoları:** AK-5, AK-6, AK-7, AK-8, GN-1, GN-2, GN-10, GN-11, GN-13, KT-1, KT-2, KT-3, KT-4, KT-5,
+KT-7, KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS-9
 
 ---
 
