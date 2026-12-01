@@ -38,8 +38,8 @@ Birkaç bin kişilik seed'den ayrıdır. Kural, şartnamedeki örnek brief'tir: 
 
 **Beklenen sayılar:** 4 kişi kurala uyar (K1–K4). Bunların 3'ü ulaşılabilir (K1–K3). Kanal bazında 2 SMS (K1, K2)
 ve 2 e-posta (K1, K3) gönderilir. K5 ve K6, izinleri olduğu halde kural yüzünden kitlenin dışında kalır. K4, kurala
-uyduğu halde izin ya da adres eksikliği yüzünden hiçbir mesaj almaz. Alan adları ve "son 30 gün"ün testte hangi
-sabit tarihe göre hesaplanacağı Aşama 4'te belirlenir.
+uyduğu halde izin ya da adres eksikliği yüzünden hiçbir mesaj almaz. Veri seti `ReferenceAudienceSeeder`'dadır.
+"Son 30 gün", demo referans tarihine göre hesaplanır; testler bu tarihi sabit bir güne ayarlar (DECISIONS §12).
 
 ## AK · Ana kullanıcı akışları
 
@@ -85,7 +85,7 @@ sabit tarihe göre hesaplanacağı Aşama 4'te belirlenir.
 | KT-5 | Kişiselleştirme verisi eksik (ör. `first_name` boş).                                      | Mesajda ham `{{first_name}}` görünmez; tanımlı bir yedek değer kullanılır.                                                              | R-07; Ö-06       | birim               | 6, 8  | ⬜    |
 | KT-6 | Kural sıfır kişiye karşılık geliyor.                                                      | Arayüz 0 gösterir ve kampanya onaylanamaz.                                                                                              | Ö-08             | feature             | 7     | ⬜    |
 | KT-7 | Gösterilen kişi sayısı gönderimle karşılaştırılıyor.                                      | Aynı kural ve aynı veri için arayüzdeki sayı, gönderim için oluşan alıcı sayısına eşittir.                                              | R-02             | feature             | 5, 8  | ⬜    |
-| KT-8 | Örnek brief'in kriterleri seed verisinde aranıyor.                                        | Seed verisinde şehir, son 30 günde sepete ekleme ve son 30 günde alışveriş yapmama kriterlerini sağlayan kullanıcılar bulunur.          | R-22; Ö-25       | feature + manuel    | 4     | ⬜    |
+| KT-8 | Örnek brief'in kriterleri seed verisinde aranıyor.                                        | Seed verisinde şehir, son 30 günde sepete ekleme ve son 30 günde alışveriş yapmama kriterlerini sağlayan kullanıcılar bulunur.          | R-22; Ö-25       | `DemoRecipientSeederTest` + manuel sorgu (258 kişi), 2026-12-01 | 4     | ✅    |
 | KT-9 | Örnek brief'in kuralı referans veri setine uygulanıyor.                                   | 4 kişi eşleşir ve 3'ü ulaşılabilirdir. 2 SMS ve 2 e-posta alıcısı gösterilir. Gönderim sonunda provider'a 2 SMS ve 2 e-posta gider.     | R-02, R-04       | feature             | 5, 8  | ⬜    |
 
 ## ON · Önizleme, düzenleme, onay ve eşzamanlılık
@@ -141,7 +141,7 @@ sabit tarihe göre hesaplanacağı Aşama 4'te belirlenir.
 | IS-2 | Metrics endpoint'i çağrılıyor.                            | Gönderim metrikleri (ör. kanal ve durum bazında sayılar) veritabanındaki kayıtlarla tutarlı biçimde döner.                                                | R-15; Ö-16       | feature                       | 12     | ⬜    |
 | IS-3 | Kampanyanın canlı durum endpoint'i çağrılıyor.            | Kampanyanın güncel gönderim durumu JSON olarak döner; dashboard bu endpoint'i kullanır.                                                                  | R-14             | feature                       | 8      | ⬜    |
 | IS-4 | Temiz bir klonda düz `docker compose up` çalıştırılıyor.  | Uygulama, seed verisi ve mock provider ek bir elle adım gerekmeden ayağa kalkar (API key girmek dışında).                                                 | R-26             | manuel (temiz klon)           | 18     | ⬜    |
-| IS-5 | `docker compose up` ikinci kez çalıştırılıyor.            | Seed tekrar çalışsa da kullanıcılar çoğalmaz.                                                                                                            | R-22; Ö-25       | manuel + feature              | 4      | ⬜    |
+| IS-5 | `docker compose up` ikinci kez çalıştırılıyor.            | Seed tekrar çalışsa da kullanıcılar çoğalmaz.                                                                                                            | R-22; Ö-25       | `make down && make up` + `DemoRecipientSeederTest`, 2026-12-01 | 4      | ✅    |
 | IS-6 | Temiz bir klonda `make test` çalıştırılıyor.              | Testler API key olmadan geçer.                                                                                                                           | R-20, R-27       | manuel (temiz klon)           | 18     | ⬜    |
 | IS-7 | Repo ve `ai-sessions/` sırlar açısından taranıyor.        | Repoda gerçek bir API key, `.env` dosyası ya da kişisel bilgi yoktur; `.env.example` vardır. Export'lar temizlenmiştir.                                   | R-21, R-30       | manuel (grep)                 | Her aşama, 18 | ⬜ |
 | IS-8 | Teslimden önce belgeler kontrol ediliyor.                 | README kurulumu, mimari özeti ve yetişmeyen kısımları (atlanan bonuslar dahil) içerir. DECISIONS önemli kararları gerekçeleriyle içerir. İkisi de ACCEPTANCE durumlarıyla tutarlıdır. | R-28, R-29, R-31 | manuel        | 18     | ⬜    |

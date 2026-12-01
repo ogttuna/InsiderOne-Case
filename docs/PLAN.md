@@ -31,7 +31,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 1     | Gereksinim, plan ve kabul belgeleri                                    | A · Temel                              | ✅    |
 | 2     | Deney: atomik database queue                                           | B · Erken deneyler                     | ✅    |
 | 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ✅    |
-| 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
@@ -215,7 +215,7 @@ Bu bölümün sonunda örnek brief, tarayıcıdan başlayıp ayrı mock provider
 İçeriği mock LLM üretir. Gerçek Claude (Aşama 9), provider hataları, retry ve hız sınırı (Aşama 10–11) bu bölüme
 dahil değildir. Bu yüzden bölüm bitince R-10 ve R-12 henüz karşılanmış olmaz.
 
-### Aşama 4 · Veri modeli, seed ve referans veri seti ⬜
+### Aşama 4 · Veri modeli, seed ve referans veri seti ✅
 
 **Amaç:** Kitle sorguları ve gönderim için gereken alıcı verisini kurmak. Birkaç bin sahte kullanıcı ve
 ACCEPTANCE'taki 6 kişilik referans veri seti hazırlanır.
@@ -225,20 +225,32 @@ ACCEPTANCE'taki 6 kişilik referans veri seti hazırlanır.
 - Dahil:
   - Alıcı verisi: ad, e-posta, telefon, şehir, kanal izinleri ve alışveriş geçmişi (örnek brief'teki "sepete
     ekleme" ve "alışveriş" olaylarını ifade edebilecek biçimde).
-  - `docker compose up` sırasında tekrar çalıştırılabilir seed.
+  - `docker compose up` sırasında çalışan ve yalnızca eksikleri ekleyen seed.
+  - Saklanan demo referans tarihi (DECISIONS §12).
   - Testlerde kullanılacak referans veri seti (K1–K6).
-- Hariç: kampanya ve gönderim tabloları (Aşama 7–8).
+- Hariç: kampanya ve gönderim tabloları (Aşama 7–8). Factory eklenmedi; testler seeder'ları kullanıyor, gerekirse
+  Aşama 5'te eklenir.
 
-**Karara bağlanacaklar:** Ö-25
+**Karara bağlanacaklar:** Ö-25 (karara bağlandı; DECISIONS §12)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-01):
 
-- [ ] `docker compose up` sonrasında kullanıcı sayısı birkaç bin (sayı kayda geçirildi). İkinci `up`
-      çalıştırmasında sayı değişmiyor.
-- [ ] Örnek brief'in kriterlerine uyan kullanıcılar seed'de var; sorgu ve sonuç sayısı kayda geçirildi.
-- [ ] Referans veri seti ACCEPTANCE'taki tabloyla birebir aynı; bu bir testle gösterildi.
-- [ ] Sahte adresler gerçek kişilere ait olamayacak biçimde üretiliyor; bu kod incelemesi ve testle gösterildi.
-- [ ] Seed ve factory testleri `make test` içinde geçiyor.
+- [x] `docker compose up` (`make up`): migration'lar çalıştı ve seed 553 ms'de 3.000 alıcı ekledi (6.402 olay,
+      referans tarihi 2026-12-01). Sıfırdan oluşturulan bir veritabanında da (ayrı compose projesi) yığın 6 sn'de
+      hazır oldu ve 3.000 alıcı yüklendi.
+- [x] İkinci `up`: `make down && make up` sonrasında seed "0 added, 3000 already present" dedi. Öncesinde
+      `seed-00001`'in SMS izni elle kapatılmıştı. Yeniden başlatmadan sonra izin kapalı kaldı; alıcı ve olay
+      sayıları ile bütün satırların özeti (md5) birebir aynı çıktı. İzin sonra seed değerine geri alındı.
+- [x] Aynı durum testte, seed farklı bir günde (2027-01-15) yeniden çalıştırılarak da gösterildi: izin kapalı kaldı,
+      hiçbir satır değişmedi, referans tarihi 2026-12-01'de kaldı. Silinen bir alıcı (`seed-00042`) aynı bilgilerle
+      ve aynı olaylarla geri eklendi (`DemoRecipientSeederTest`).
+- [x] Örnek brief, geliştirme verisinde referans tarihine göre 258 kişi buluyor: 244'ü ulaşılabilir, 171'i SMS'le,
+      204'ü e-postayla. Sorgu `tests/Support/ExampleBriefAudience.php`'de.
+- [x] Referans veri seti ACCEPTANCE'taki tabloyla birebir aynı: 4 eşleşen, 3 ulaşılabilir, 2 SMS, 2 e-posta
+      (`ReferenceAudienceTest`). Tekrar çalıştırınca bir şey eklenmiyor.
+- [x] Mock adresler: Bütün telefonlar `+999`, bütün e-postalar `@example.com` ile bitiyor; testle gösterildi.
+- [x] `make check` yeşil (21 test). Aşama 2'nin worker çökmesi deneyi yeni başlatma düzeninde yeniden çalıştırıldı;
+      kontrolleri geçti ve hiçbir veritabanına seed yazmadı.
 
 **Kabul senaryoları:** KT-8, IS-5, IS-9
 
@@ -250,6 +262,7 @@ LLM'den bağımsız olarak kurmak.
 **Kapsam:**
 
 - Dahil: kural şeması, doğrulama, kuralı sorguya çevirme, izin ve adres filtresi, kişi sayısı endpoint'i (T-10).
+  Zaman pencereleri demo referans tarihine göre hesaplanır (DECISIONS §12).
 - Hariç: içerik üretimi (Aşama 6) ve arayüz.
 
 **Karara bağlanacaklar:** Ö-01

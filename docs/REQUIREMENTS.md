@@ -266,6 +266,8 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-15   | Kuyruk işleri tekrar çalışabilir; engellenen, aynı mesajın ikinci kez gönderilmesidir                                         | §3        |
 | T-16   | Uçtan uca tarayıcı testi: Playwright                                                                                          | §7        |
 | T-17   | Deneylerde yerel sahte Claude servisi; yanıt resmî SDK'dan geçer                                                              | §5        |
+| T-18   | Alıcı verisi: `recipients` (izinler kolon, `locale` varsayılanı tr) ve `recipient_events`; 3.000 mock alıcı                   | §12       |
+| T-19   | Seed yalnızca eksikleri ekler; demo referans tarihi saklanır, kitle pencereleri ona göre                                      | §12       |
 
 ## 11. Açık öneriler
 
@@ -299,7 +301,7 @@ kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki
 | Ö-22   | Prompt injection önlemleri             | Brief'in prompt'ta kullanıcı verisi olarak açıkça ayrılması. Asıl güvence çıktı doğrulamasıdır (R-03, R-19).                                                                                   | 9             |
 | Ö-23   | API key yokken demo modu               | Key tanımlı değilse arayüzde açıkça "mock" diye işaretlenmiş sahte LLM ile çalışmak. Alternatif: anlaşılır bir yapılandırma hatası göstermek.                                                   | 9             |
 | Ö-24   | Mock LLM'in bağlandığı katman          | Uygulama içi bir arayüz ve onun fake implementasyonu. Alternatif: SDK'nın HTTP katmanında hazır yanıt kullanmak.                                                                               | 6             |
-| Ö-25   | Seed tasarımı                          | Alan listesi, izin oranları ve şehir dağılımı. Sabit faker tohumuyla deterministik ve tekrar çalıştırılabilir seed. Örnek brief'in kriterleri veride karşılık bulmalı. B-3 için alıcı dili alanı gerekebilir.                           | 4             |
+| Ö-25   | Seed tasarımı                          | **Karara bağlandı (Aşama 4):** `recipients` ve `recipient_events`, izinler kolon, 3.000 mock alıcı, yalnızca eksikleri ekleyen seed, demo referans tarihi (DECISIONS §12).                                                              | 4             |
 | Ö-26   | Frontend bileşen testleri              | Somut ihtiyaç doğarsa bileşen testleri (ör. Vitest). Uçtan uca tarayıcı testi T-16 ile Playwright olarak seçildi.                                                                                                                                           | 13            |
 | Ö-27   | Arayüz ve içerik dili                  | Arayüz ve üretilen içerik Türkçe olabilir (örnek brief Türkçe). Kullanıcının diline göre içerik ayrı bir bonus maddedir (B-3).                                                                 | 6             |
 | Ö-28   | Arayüz geri bildirimleri               | Düzenleme sırasında karakter sayaçları, kaydedilmemiş değişiklik uyarısı, polling bağlantı hatası göstergesi ve API hatalarının anlaşılır mesajlara çevrilmesi.                                | 7, 13         |

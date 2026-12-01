@@ -39,7 +39,6 @@ LARAVEL_ENV=(
     -e DB_CONNECTION=pgsql -e DB_URL= -e DB_HOST=db -e DB_PORT=5432
     -e DB_DATABASE="$DB_NAME" -e DB_USERNAME="$DB_USER" -e DB_PASSWORD="$DB_PASS"
     -e DB_QUEUE_CONNECTION= -e DB_QUEUE_TABLE=jobs -e DB_QUEUE_RETRY_AFTER="$RETRY_AFTER"
-    -e RUN_MIGRATIONS=false
 )
 
 refuse() { echo "REFUSED: $1. Nothing was changed." >&2; exit 2; }

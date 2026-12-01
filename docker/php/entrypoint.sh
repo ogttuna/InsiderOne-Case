@@ -16,9 +16,6 @@ if ! grep -Eq '^APP_KEY=.+' .env; then
     php artisan key:generate --force --no-interaction
 fi
 
-# Only the web service migrates, so parallel containers never race on the schema.
-if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
-    php artisan migrate --force --no-interaction
-fi
+# Database setup (migrations, seed) is not done here: only the `app` service command does it (compose.yaml).
 
 exec "$@"

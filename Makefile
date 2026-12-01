@@ -5,7 +5,7 @@ export HOST_UID ?= $(shell id -u)
 export HOST_GID ?= $(shell id -g)
 
 COMPOSE := docker compose
-PHP     := $(COMPOSE) run --rm --no-deps -e RUN_MIGRATIONS=false app
+PHP     := $(COMPOSE) run --rm --no-deps app
 NODE    := $(COMPOSE) run --rm --no-deps assets
 
 .DEFAULT_GOAL := help

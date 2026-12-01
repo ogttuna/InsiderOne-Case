@@ -113,7 +113,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Karar (Claude, kurulum sırasında):**
   - Her şey Docker'da çalışır. Kaynak kod bind-mount edilir ve konteynerler host kullanıcısının UID/GID'iyle
     çalışır.
-  - Entrypoint bağımlılıkları, `.env` dosyasını, `APP_KEY`'i ve migration'ları hazırlar.
+  - Entrypoint bağımlılıkları, `.env` dosyasını ve `APP_KEY`'i hazırlar. Migration ve seed'i yalnızca `app`
+    servisinin başlangıç komutu çalıştırır (§12).
   - Asset'ler tek seferlik build ile üretilir; HMR için `make vite` kullanılır.
   - Web sunucusu `php artisan serve`, 4 worker ile (`--no-reload`).
 - **Gerekçe:** Şartname `docker compose up` ile tek komutla kurulum ister (R-26). Makinede PHP kurulu değildi.
@@ -187,6 +188,56 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Claude'un notu:** Bonusları teslim provasından önceye koymak Claude'un düzenlemesidir; prova her durumda en sona
   kalır.
 - **Durum:** Geçerli. Ayrıntılar [docs/PLAN.md](docs/PLAN.md) dosyasında.
+
+## 12. Alıcı verisi, seed ve demo referans tarihi (T-18, T-19; Aşama 4, Ö-25)
+
+- **Karar (kullanıcı):**
+  - Alıcılar `recipients`, alışveriş geçmişi `recipient_events` tablosunda tutulur. SMS ve e-posta izinleri
+    `recipients` üzerinde kolondur.
+  - Seed 3.000 sahte alıcı üretir. `recipients.locale` kolonu vardır ve varsayılanı `tr`'dir. Olaylarda tutar
+    (`amount`) tutulmaz.
+  - Seed yalnızca eksik kayıtları ekler. Var olan bir kişiyi, iznini ya da olayını değiştirmez.
+  - İlk kurulumda bir demo referans tarihi belirlenip saklanır. Örnek olaylar ve "son 30 gün" gibi kitle pencereleri
+    bu tarihe göre hesaplanır. Kuyruk ve retry gerçek saatle çalışır. Bu davranış README'de anlatılır.
+  - Telefonlar `+999` ile başlayan, e-postalar `example.com` alan adlı mock verilerdir.
+  - 6 kişilik referans veri seti (ACCEPTANCE) aynen kalır.
+- **Gerekçe:**
+  - `locale`: "Dil bonusunu da yapacağız."
+  - `amount`: "Şimdilik kullanmıyoruz."
+  - Seed: Mevcut kişi, izin ve olaylar değişmesin; eksikleri eklemesi yeter.
+  - Referans tarihi: Demo için örnek olaylar ve son 30 gün hesabı aynı tarihe göre çalışsın.
+  - Telefon ve e-posta: Mock veri olarak düşünülüyor.
+  - Tablo yapısı ve 3.000 kişi: Claude'un önerisi onaylandı; ayrıca bir gerekçe konuşulmadı.
+- **Ek kararlar (Claude, Aşama 4):**
+  - Her alıcının sabit bir anahtarı var (`external_ref`: `seed-00001` … `seed-03000`, `ref-K1` … `ref-K6`). Seed
+    eksikleri bu anahtarla bulur.
+  - Her alıcı, numarasından türetilen sabit bir rastgelelik tohumuyla üretilir. Silinen bir alıcı yeniden
+    eklenirse aynı bilgilerle ve aynı olaylarla gelir.
+  - Seed tek bir transaction'da ve bir advisory lock altında çalışır. Yarıda kalırsa hiçbir şey yazılmaz; iki seed
+    aynı anda çalışmaz.
+  - Demo referans tarihi, ilk kullanıldığı günün başlangıcıdır (UTC) ve `demo_settings` tablosunda tutulur.
+    Olaylar bu tarihten önceki 90 güne yayılır.
+  - Migration ve seed `app` servisinin başlangıç komutunda çalışır, entrypoint'te değil. Böylece `make test` ve deney
+    script'leri gibi tek seferlik komutlar hiçbir zaman migration ya da seed çalıştırmaz. Önceki `RUN_MIGRATIONS`
+    bayrağı kaldırıldı.
+  - `db` servisine de `restart: unless-stopped` eklendi. Makine yeniden başlayınca `db` kalkmıyor, `app` ve `queue`
+    onsuz yeniden başlamaya çalışıyordu.
+  - 6 kişilik veri seti ayrı bir seeder'dadır (`ReferenceAudienceSeeder`). `docker compose up` ile yüklenmez;
+    testlerde kullanılır.
+  - Seed dağılımı:
+    - Şehirler ağırlıklı: İstanbul %35, Ankara %15, İzmir %12, Bursa ve Antalya %8, Kocaeli ve Konya %6, Adana ve
+      Gaziantep %5.
+    - SMS izni %70, e-posta izni %80. Telefonu ya da e-postası olmayan alıcılar %5.
+    - Sepete ekleme %55 olasılıkla (1–4 olay), satın alma %40 olasılıkla (1–3 olay).
+- **Claude'un notu:**
+  - Referans tarihiyle iki saat kavramı oluşuyor. Referans tarihi yalnızca örnek olayların üretiminde ve kitle zaman
+    pencerelerinde (Aşama 5) kullanılır. Kuyruk, retry, hız sınırı, kayıt zamanları ve izin değişiklikleri gerçek
+    saatle çalışır. Arayüz kitleyi gösterirken referans tarihini de göstermeli; yoksa "bugün" ile karışabilir.
+  - Seed yalnızca eksikleri eklediği için, seed kodunda sonradan yapılan değişiklikler var olan kayıtlara yansımaz.
+    Örneğin B-3 için farklı dillerde alıcılar gerektiğinde ayrı bir adımla eklenecek. Bütün veriyi ve referans
+    tarihini yeniden üretmek için `make destroy && make up`.
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 4 kanıtı). Kitle pencerelerinin referans tarihine göre
+  hesaplanması: seçildi, doğrulanacak (Aşama 5).
 
 ## Gerekçesi netleştirilecekler
 

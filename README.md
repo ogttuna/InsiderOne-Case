@@ -4,8 +4,8 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–3 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming deneyleri.
-> Kampanya akışı henüz yok. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> **Durum:** Aşama 0–4 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming deneyleri,
+> alıcı verisi ve seed. Kampanya akışı henüz yok. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 
@@ -27,11 +27,25 @@ docker compose up       # ya da arka planda: make up
 ```
 
 Uygulama <http://localhost:8000> adresinde açılır. İlk açılışta şunlar otomatik yapılır: Composer bağımlılıkları,
-`npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları. Seed verisi (Aşama 4) ve mock
-provider (Aşama 8) henüz eklenmedi.
+`npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi. Mock provider
+(Aşama 8) henüz eklenmedi.
 
 > Linux'ta konteynerler varsayılan olarak UID/GID `1000` ile çalışır. Kullanıcınızın UID'i farklıysa `make up`
 > kullanın (UID'inizi kendisi geçirir) ya da `HOST_UID` / `HOST_GID` ortam değişkenlerini export edin.
+
+## Demo verisi ve referans tarihi
+
+- **Alıcılar:** İlk açılışta 3.000 sahte alıcı ve alışveriş geçmişleri (sepete ekleme ve satın alma) yüklenir.
+  Telefonlar `+999` ile başlar, e-postalar `example.com` alan adındadır; hepsi mock veridir.
+- **Referans tarihi:** İlk kurulumda o günün tarihi demo referans tarihi olarak saklanır. Örnek olaylar bu tarihten
+  önceki 90 güne yayılır. "Son 30 gün" gibi kitle pencereleri de bu tarihe göre hesaplanır. Böylece uygulama haftalar
+  sonra açılsa da aynı kitleyi bulur.
+- **Gerçek saat:** Kuyruk, retry, hız sınırı ve kayıt zamanları referans tarihini değil, gerçek saati kullanır.
+- **Seed'in davranışı:** Seed her açılışta çalışır ama yalnızca eksik alıcıları ekler. Var olan bir kişiyi, iznini ya
+  da olayını değiştirmez; demo sırasında kapatılan bir izin kapalı kalır.
+- **Sıfırlama:** Veriyi ve referans tarihini sıfırdan üretmek için `make destroy && make up` (veritabanı silinir).
+
+Ayrıntılar [DECISIONS.md](DECISIONS.md) §12'de.
 
 ## Komutlar
 

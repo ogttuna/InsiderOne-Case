@@ -41,6 +41,7 @@ services:
             interval: 2s
             timeout: 3s
             retries: 30
+        restart: unless-stopped
 
     # One-shot: installs Node dependencies and builds the SPA into public/build, then exits.
     assets:
@@ -56,8 +57,17 @@ services:
 
     app:
         <<: *php
+        # Prepares the database (migrations, insert-only seed) and then serves the app. One-off commands such as
+        # `docker compose run app composer test` replace this command, so they never migrate or seed.
+        command:
+            - sh
+            - -c
+            - |
+                set -e
+                php artisan migrate --force --no-interaction
+                php artisan db:seed --force --no-interaction
+                exec php artisan serve --host=0.0.0.0 --port=8000 --no-reload
         environment:
-            RUN_MIGRATIONS: "true"
             # Several workers, so a long-running stream does not block other requests.
             PHP_CLI_SERVER_WORKERS: "4"
         ports:

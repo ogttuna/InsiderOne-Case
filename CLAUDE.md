@@ -73,6 +73,12 @@ Hard limits (details in REQUIREMENTS):
   `config('services.anthropic.model')`.
 - Treat LLM output as untrusted input: it must be structured JSON, validated server-side, and never put into SQL
   as text.
+- Campaign recipients live in `recipients` (consents as columns, `locale` defaults to `tr`) with their shopping
+  history in `recipient_events`; `users` is not for recipients.
+- Audience time windows ("last 30 days") are evaluated against `App\Support\DemoReferenceDate`, never `now()`.
+  Queue, retries, rate limits and timestamps use the real clock.
+- `DatabaseSeeder` runs on every `docker compose up` (the `app` service command also runs migrations), so seeders
+  must be insert-only: never change an existing row. One-off `docker compose run app …` commands do neither.
 - Atomic enqueue is verified (`QueueAtomicityTest`): a record and its job written on the default connection inside
   one transaction commit or roll back together. Keep `DB_QUEUE_CONNECTION` unset and `after_commit` false.
 - Tests never touch the network or the development database: `phpunit.xml` forces an empty `ANTHROPIC_API_KEY` and
