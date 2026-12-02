@@ -60,8 +60,8 @@ Hard limits (details in REQUIREMENTS):
   it only over HTTP, as it would to a real SMS/email provider. Its implementation details are open (Ö-15).
 - **Separated responsibilities, no unnecessary layers.** HTTP input and validation, business rules, queue jobs and
   access to external services (Claude, provider) live in separate places. Controllers stay thin. Don't add
-  repositories, interfaces or other layers "for later"; add an abstraction only for a concrete need, such as
-  plugging in the mock LLM (Ö-24).
+  repositories, interfaces or other layers "for later"; add an abstraction only for a concrete need. The mock LLM
+  needed none: it is a fake Claude service behind the official SDK (DECISIONS §15).
 
 ## Conventions (decided)
 
@@ -96,34 +96,46 @@ Hard limits (details in REQUIREMENTS):
   explicitly, ignore cached config (`APP_CONFIG_CACHE`), and verify the actual database and role (see
   `worker-crash.sh`).
 
-- Streams to the browser are NDJSON, one event per line: `delta`, `done` or `error`. An answer is complete only
-  when `done` arrives, and `done` is sent only after the SDK delivered `message_stop`. Flush each line with
+- Streams to the browser are NDJSON, one event per line. `POST /api/generations` sends `audience`, `delta` (with
+  `field`), then exactly one terminal event: `done` or `error` (with `code`). Only `done` is success, and it is sent
+  only after the SDK delivered `message_stop` with `end_turn` and the backend's checks passed. Flush each line with
   `ob_flush()` (when a buffer is active) and `flush()`.
-- Experiments never call the real Claude API: they use the local fake Claude service
-  (`tests/Experiments/fake-anthropic`, `experiments` compose profile) through the official SDK.
+- Generation is two model calls (DECISIONS §15): the audience rule (not streamed) is validated and counted first;
+  the content call is made only for a valid, supported rule. Model output is parsed strictly (`ModelJson`,
+  `SegmentAnswer`, `Draft`); `App\Generation\Claude` is the only class that talks to the model.
+- Characters are counted with `App\Support\TextLength` (NFC + graphemes) and on screen with `lib/textLength.ts`;
+  both are tested against `tests/Fixtures/text-length.json`. Limits are checked after each reachable recipient's
+  values are filled in (`DraftChecker`); variables are only `{{first_name}}`, `{{last_name}}`, `{{city}}`
+  (`MessageTemplate`), and a blank value is reported, never replaced by a fallback.
+- Until Stage 9 nothing calls the real Claude API: the app reaches the local fake Claude service
+  (`docker/fake-anthropic`, part of the stack) through the official SDK, and tests fake the SDK's transport
+  (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fake service at an unresolvable host).
 
 **Frontend**
 
 - Write Vue 3 `<script setup lang="ts">` components and keep state in components and composables.
 - Use native `fetch`; streams are read with `ReadableStream` (see `composables/useNdjsonStream.ts`). A body that
-  ends without `done` is a failure, never a success.
+  ends without `done` is a failure, never a success. Only the latest run is listened to: a new run aborts the
+  previous request and ignores whatever it still delivers.
+- Frontend unit tests use Vitest (`resources/js/**/*.test.ts`).
 - The delivery dashboard polls every 1–2 s and stops once delivery reaches a terminal state.
 
 **Pending, do not implement before deciding:** duplicate-send guard (Ö-11), retry and rate-limit design (Ö-12,
-Ö-13), mock provider details (Ö-15) and where the mock LLM plugs in (Ö-24). The full list is in REQUIREMENTS under
-"Açık öneriler".
+Ö-13) and mock provider details (Ö-15). The full list is in REQUIREMENTS under "Açık öneriler".
 
 ## Commands (all run in Docker)
 
 - `make up`, `down`, `destroy`, `restart`, `logs`, `shell`
-- `make test`: PHPUnit against the PostgreSQL database `campaign_composer_test`.
+- `make test`: PHPUnit against the PostgreSQL database `campaign_composer_test`, then Vitest.
+- `node tests/Browser/generation-check.mjs`: headless Chrome check of the generation screen (needs `make up`).
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.
 - `make vite`: Vite dev server with HMR (`up` serves a static build instead).
 - One-off commands: `docker compose exec app php artisan …` and `docker compose run --rm --no-deps assets npm …`
 
 ## Gotchas
 
-- The queue worker does not reload code, so run `make restart` after changing jobs.
+- The queue worker and the fake Claude service do not reload code, so run `make restart` after changing jobs or
+  `docker/fake-anthropic`.
 - `queue:work` defaults to `--tries=1`: a job whose worker died is failed, not retried (Stage 2 experiment). Set
   tries explicitly for jobs that must survive a crash, and keep `retry_after` above the job's longest runtime.
 - `artisan serve` runs with `--no-reload`, which PHP_CLI_SERVER_WORKERS requires. Restart after editing `.env`.

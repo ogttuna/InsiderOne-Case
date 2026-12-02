@@ -2,42 +2,39 @@ import { ref } from 'vue';
 
 export type StreamStatus = 'idle' | 'streaming' | 'completed' | 'failed' | 'cancelled';
 
-type StreamEvent =
-    { type: 'delta'; text: string } | { type: 'done'; stop_reason: string | null } | { type: 'error'; message: string };
+type StreamEvent = { type: string; message?: string };
 
 /**
- * POSTs to an NDJSON endpoint and exposes the text as it arrives.
+ * POSTs to an NDJSON endpoint and hands every event to `onEvent` as it arrives.
  *
- * The answer counts as complete only when a `done` event arrives. If the body ends without one, or the connection
- * breaks, the status becomes `failed`; the HTTP layer alone cannot tell a finished answer from a cut-off one.
+ * The stream counts as complete only when a `done` event arrives. An `error` event, a body that ends without
+ * `done`, or a broken connection all end as `failed`; the HTTP layer alone cannot tell a finished answer from a
+ * cut-off one.
+ *
+ * Only the latest run is listened to: starting a new run aborts the previous request, and anything the previous run
+ * still produces (late events, its abort error) is ignored, so it can never overwrite the new run's state.
  */
-export function useNdjsonStream() {
-    const text = ref('');
+export function useNdjsonStream<E extends StreamEvent>() {
     const status = ref<StreamStatus>('idle');
     const error = ref<string | null>(null);
-    const chunks = ref(0);
-    const firstChunkMs = ref<number | null>(null);
-    const totalMs = ref<number | null>(null);
     let controller: AbortController | null = null;
+    let latestRun = 0;
 
-    async function start(url: string, body: unknown): Promise<void> {
+    async function start(url: string, body: unknown, onEvent: (event: E) => void): Promise<void> {
         controller?.abort();
         const current = new AbortController();
         controller = current;
-
-        text.value = '';
-        error.value = null;
-        chunks.value = 0;
-        firstChunkMs.value = null;
-        totalMs.value = null;
-        status.value = 'streaming';
-
-        const startedAt = performance.now();
+        const run = ++latestRun;
+        const isLatest = (): boolean => run === latestRun;
         const finish = (next: StreamStatus, message: string | null = null): void => {
-            status.value = next;
-            error.value = message;
-            totalMs.value = Math.round(performance.now() - startedAt);
+            if (isLatest()) {
+                status.value = next;
+                error.value = message;
+            }
         };
+
+        status.value = 'streaming';
+        error.value = null;
 
         try {
             const response = await fetch(url, {
@@ -48,7 +45,7 @@ export function useNdjsonStream() {
             });
 
             if (!response.ok || response.body === null) {
-                finish('failed', `Sunucu hatası (HTTP ${response.status}).`);
+                finish('failed', await failureMessage(response));
                 return;
             }
 
@@ -57,6 +54,10 @@ export function useNdjsonStream() {
 
             for (;;) {
                 const { value, done } = await reader.read();
+                if (!isLatest()) {
+                    await reader.cancel();
+                    return;
+                }
                 if (done) {
                     break;
                 }
@@ -69,21 +70,19 @@ export function useNdjsonStream() {
                     buffer = buffer.slice(newline + 1);
                     newline = buffer.indexOf('\n');
 
-                    if (line === '') {
+                    if (line === '' || !isLatest()) {
                         continue;
                     }
 
-                    const event = JSON.parse(line) as StreamEvent;
+                    const event = JSON.parse(line) as E;
+                    onEvent(event);
 
-                    if (event.type === 'delta') {
-                        firstChunkMs.value ??= Math.round(performance.now() - startedAt);
-                        text.value += event.text;
-                        chunks.value++;
-                    } else if (event.type === 'done') {
+                    if (event.type === 'done') {
                         finish('completed');
                         return;
-                    } else {
-                        finish('failed', event.message);
+                    }
+                    if (event.type === 'error') {
+                        finish('failed', event.message ?? 'Bilinmeyen bir hata oluştu.');
                         return;
                     }
                 }
@@ -103,5 +102,17 @@ export function useNdjsonStream() {
         controller?.abort();
     }
 
-    return { text, status, error, chunks, firstChunkMs, totalMs, start, cancel };
+    return { status, error, start, cancel };
+}
+
+async function failureMessage(response: Response): Promise<string> {
+    try {
+        const body = (await response.json()) as { message?: unknown };
+        if (typeof body.message === 'string' && body.message !== '') {
+            return body.message;
+        }
+    } catch {
+        // Not JSON: fall through to the status code.
+    }
+    return `Sunucu hatası (HTTP ${response.status}).`;
 }

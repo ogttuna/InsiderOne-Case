@@ -94,13 +94,13 @@ services:
                 condition: service_healthy
         restart: unless-stopped
 
-    # Local stand-in for the Claude API used by experiments; nothing is sent to the real API.
-    # `docker compose --profile experiments up -d fake-anthropic` (reachable as http://fake-anthropic:8080).
+    # Local stand-in for the Claude API: the mock LLM the app reaches through the official SDK (DECISIONS.md §15).
+    # Nothing is sent to the real API. Reachable inside Docker as http://fake-anthropic:8080.
     fake-anthropic:
         <<: *node
-        profiles: ["experiments"]
         init: true
-        command: ["node", "tests/Experiments/fake-anthropic/server.mjs"]
+        command: ["node", "docker/fake-anthropic/server.mjs"]
+        restart: unless-stopped
 
     # Optional Vite dev server with HMR: `make vite`.
     vite:

@@ -34,7 +34,7 @@ final readonly class SegmentRule
     private function __construct(public array $conditions) {}
 
     /**
-     * Validates the input (from an HTTP request or, later, from Claude) and builds the rule.
+     * Validates the input (from an HTTP request or from the model) and builds the rule.
      *
      * @throws ValidationException with error keys under `rule.`
      */
@@ -67,6 +67,32 @@ final readonly class SegmentRule
         }
 
         return $recipients;
+    }
+
+    /**
+     * The rule in its input format, with only the validated values.
+     *
+     * @return array{conditions: list<array<string, mixed>>}
+     */
+    public function toArray(): array
+    {
+        return ['conditions' => array_map(
+            fn (CityCondition|ActivityCondition $condition): array => $condition->toArray(),
+            $this->conditions,
+        )];
+    }
+
+    /**
+     * One readable line per condition, built from the validated rule (not from the model's wording).
+     *
+     * @return list<string>
+     */
+    public function describe(): array
+    {
+        return array_map(
+            fn (CityCondition|ActivityCondition $condition): string => $condition->describe(),
+            $this->conditions,
+        );
     }
 
     /**

@@ -96,10 +96,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Her NDJSON satırı bir olaydır: `delta` (metin parçası), `done` (yanıt tamamlandı) ya da `error`. Bir yanıt ancak
     SDK `message_stop` olayını iletmişse `done` ile biter; başka her bitiş `error` olur. İstemci de `done` gelmeden
     biten bir bağlantıyı başarısız sayar.
-  - Sahte Claude servisi (`tests/Experiments/fake-anthropic/server.mjs`) gerçek API'nin SSE olaylarını üretir;
-    `experiments` profilindedir ve normal `docker compose up` ile başlamaz.
-  - Deney endpoint'i yalnızca `local` ve `testing` ortamlarında açıktır ve her zaman sahte servise bağlanır; `.env`'de
-    gerçek bir key olsa da onu kullanmaz.
+  - Sahte Claude servisi gerçek API'nin SSE olaylarını üretir. Aşama 6'da mock LLM olarak normal kuruluma alındı
+    (§15).
+  - Deney endpoint'i yalnızca `local` ve `testing` ortamlarında açıktı ve her zaman sahte servise bağlanıyordu.
+    Aşama 6'da gerçek üretim akışı gelince kaldırıldı.
 - **Claude'un notu:** `artisan serve` yanıtı `Connection: close` ile ve uzunluk bilgisi olmadan gönderiyor. Bu yüzden
   HTTP düzeyinde normal bitiş ile kopma ayırt edilemiyor; `done` olayı bu yüzden gerekli. Sahte servisle SDK'nın
   HTTP katmanında çalışmak, Ö-24 (mock LLM'in bağlanacağı katman) için bir veri; karar Aşama 6'da verilecek.
@@ -293,10 +293,91 @@ Tüm kararlar 2026-12-01 tarihlidir.
   desteklenmediği anlaşılır bir hatayla belirtilir; kullanıcı isteğini düzenleyip yeniden gönderir. Bunun için yeni bir
   soru-cevap akışı kurulmaz.
 - **Gerekçe:** "Kullanıcı isteğini düzenleyebilsin."
-- **Claude'un notu:** Kural tarafında desteklenmeyen bir koşul zaten reddediliyor (§13). Brief'teki desteklenmeyen bir
-  isteğin modelin çıktısında nasıl bildirileceği (ör. ayrı bir alan) Aşama 6'da Ö-02 şemasıyla birlikte belirlenecek.
-  Belirsiz brief'te varsayımların gösterilmesi Ö-07'de açık kalıyor (Aşama 9).
-- **Durum:** Seçildi, doğrulanacak (Aşama 6).
+- **Claude'un notu:** Kural tarafında desteklenmeyen bir koşul zaten reddediliyor (§13). Modelin desteklenmeyen
+  isteği nasıl bildirdiği §15'te. Belirsiz brief'te varsayımların gösterilmesi Ö-07'de açık kalıyor (Aşama 9).
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 6 kanıtı: desteklenmeyen istekte kural, kitle ve içerik üretilmiyor).
+  Gerçek Claude ile: seçildi, doğrulanacak (Aşama 9).
+
+## 15. İçerik üretimi ve mock LLM (Aşama 6; Ö-02, Ö-04, Ö-05, Ö-06, Ö-24, Ö-26, Ö-27)
+
+- **Karar (kullanıcı):**
+  - **Mock (Ö-24):** Mock LLM, uygulamanın resmî SDK üzerinden gerçek API'ye bağlanır gibi bağlandığı sahte Claude
+    servisidir ve normal Docker kurulumuna dahildir. Gerçek Claude'a geçişte bu servisin yerini gerçek API alır.
+  - **Mock'un yanıtları:** Mock her brief'e aynı kampanyayı döndürmez; İstanbul, Ankara ve son 7 günde alışveriş
+    yapanlar gibi birkaç belirli örneği destekler. Diğer brief'lerde bu isteği desteklemediğini açıkça söyler. Bunun
+    için doğal dil işleyen bir motor yazılmaz.
+  - **İki çağrı (Ö-02):** Segment ve içerik ayrı model çağrılarıyla üretilir. Önce segment kuralı alınır, backend'de
+    doğrulanır, kitle hesaplanıp gösterilir; içerik üretimi ondan sonra başlar. Kural geçersizse ya da istek
+    desteklenmiyorsa içerik çağrısı yapılmaz.
+  - **Hatalı çıktı (Ö-04):** Otomatik düzeltme turu şimdilik yok. Hata kullanıcıya gösterilir, kullanıcı yeniden
+    üretir.
+  - **Değişkenler (Ö-06):** `{{first_name}}`, `{{last_name}}` ve `{{city}}`; bilinmeyen değişken reddedilir.
+    Mesajda kullanılan bir değişkenin değeri bir alıcıda boşsa yedek metin uydurulmaz: eksik alan ve etkilenen kişi
+    sayısı gösterilir, bu durum hata sayılmaz.
+  - **Limitler ve karakter sayımı (Ö-05):** SMS en fazla 160, e-posta konusu en fazla 80 karakter; limitler değerler
+    yerleştirildikten sonra kontrol edilir. Türkçe karakterler ve emojiler doğru sayılır. Ekran ve backend aynı
+    örneklerde aynı sonucu verir; son kontrol backend'dedir.
+  - **Yarım üretim ve eski yanıt:** Yarım ya da hatalı üretim başarılı görünmez. Yeni üretim başlatıldığında önceki
+    üretimin yanıtı yenisini bozmaz.
+  - **Dil (Ö-27):** Arayüz ve üretilen içerik şimdilik Türkçe.
+  - **Vitest (Ö-26):** Frontend testleri için eklenir.
+- **Gerekçe:**
+  - Mock'un yeri: sonradan gerçek Claude API ile yer değiştirecek olması.
+  - Mock'un yanıtları ve iki çağrı: kullanıcının ifadeleri ("mock her briefe aynı İstanbul kampanyasını
+    döndürmesin", "hedef geçersiz veya desteklenmiyorsa içerik çağrısı atmayalım").
+  - Limitler R-06'dan, değişkenler R-07'den ("`{{first_name}}` gibi"); desteklenmeyen istekte koşulların
+    değiştirilmemesi §14'ten.
+  - Otomatik düzeltme turunun olmaması, boş değerde yedek metin kullanılmaması, dil ve Vitest için gerekçe
+    konuşulmadı.
+- **Ek kararlar (Claude, Aşama 6):**
+  - `POST /api/generations` (gövde `{"brief": …}`, en fazla 2.000 karakter) tek bir NDJSON yanıtıdır; iki model
+    çağrısı bu yanıtın içinde sırayla yapılır. Olaylar:
+    - `audience`: doğrulanmış kural, kuralın okunur açıklaması ve kitle sayıları (§13'teki dört sayı ve demo tarihi).
+    - `delta`: içerik metninden bir parça; `field` hangi alana ait olduğunu söyler (`sms.text`, `email.subject`,
+      `email.body`).
+    - `done`: doğrulanmış taslak ve kontrol sonuçları (değerler yerleşince en uzun hal, eksik değerler).
+    - `error`, `code` ile: `unsupported` (desteklenmeyen istekler ve nedenleri), `invalid_output` (şemaya uymayan
+      yanıt, geçersiz kural, tanımsız değişken ya da limit aşımı; sorunların listesiyle), `incomplete` (yanıt yarıda
+      kaldı), `unavailable` (modele ulaşılamadı).
+
+    Yalnızca `done` başarıdır (§5).
+  - Segment çağrısı akışsız, içerik çağrısı akışlıdır.
+  - Modelin JSON çıktıları:
+    - Segment: `{"status": "ok", "rule": {…}}` (kural biçimi §13) ya da
+      `{"status": "unsupported", "unsupported": [{"request": …, "reason": …}]}`.
+    - İçerik: `{"sms": {"text": …}, "email": {"subject": …, "body": …}}`.
+
+    Eksik ya da fazladan alan, yanlış tip ve boş metin reddedilir. `unsupported` yanıtının yanında bir kural gelirse
+    yanıt geçersiz sayılır; kural hiçbir durumda kullanılmaz.
+  - İçerik akarken model JSON'u henüz tamamlanmamıştır. Backend onu toleranslı bir okuyucuyla izler ve yalnızca üç
+    metin alanının çözülmüş halini `delta` olarak gönderir; bir kaçış dizisi (`\"`, `ş`) ya da bir emojinin iki
+    yarısı ayrı parçalara düşse de ekrana bozuk karakter gitmez. Yanıt bitince JSON katı biçimde ayrıştırılır;
+    geçerli taslak yalnızca `done` ile gelendir.
+  - Karakter sayımı: metin Unicode NFC biçimine getirilir ve görünen karakter (grapheme) sayılır; backend'de PHP
+    `intl` (`grapheme_strlen`), ekranda `Intl.Segmenter`. İkisi aynı örnek dosyasıyla
+    (`tests/Fixtures/text-length.json`) test edilir.
+  - Değişken sözdizimi `{{ad}}`; parantez içindeki boşluk serbest. Listede olmayan bir ad, kapanmamış `{{` ya da
+    eşi olmayan `}}` reddedilir.
+  - Limitler, ilgili kanaldan ulaşılabilen her alıcının değerleri yerleştirilerek ölçülür (SMS için SMS'le, konu
+    için e-postayla ulaşılabilenler). En uzun hal ve limiti aşan alıcı sayısı bildirilir. Kanalda ulaşılabilen alıcı
+    yoksa değişkenler boş kabul edilerek ölçülür. Eksik değerler de aynı kanal kitlesinde sayılır.
+  - Mock, örnek brief'leri birebir metin eşleşmesiyle tanır (büyük/küçük harf ve boşluk farkı önemsiz). Örneğe bir
+    kelime eklemek onu tanınmaz yapar; böylece mock fazladan bir koşulu sessizce atlayamaz. Örnekler ve hata
+    durumlarını elle denemek için işaretler README'dedir.
+  - Bu aşamada üretim her zaman sahte servise bağlanır; `.env`'de gerçek bir key olsa da kullanılmaz. Testlerde
+    sahte servisin adresi çözülemeyen bir adrestir; sahte transport kurmayı unutan bir test ağa çıkamaz, hata verir.
+  - Yeni üretim başlayınca önceki istek iptal edilir ve ekran yalnızca son üretimin olaylarını işler. Aşama 3'teki
+    composable'da eski üretimin iptal hatası yeni üretimin durumunu ezebiliyordu; bu düzeltildi.
+- **Claude'un notu:**
+  - Gerçek Claude'da çıktı biçimini sağlamak için structured output (`output_config.format`) Aşama 9'da
+    değerlendirilebilir; backend doğrulaması her durumda kalır.
+  - GSM-7 / UCS-2 segment hesabı yapılmıyor (U-02).
+  - Kural doğrulamasının ayrıntı mesajları (Aşama 5, Laravel'in varsayılanları) İngilizce; ekranda Türkçe bir
+    başlığın altında teknik ayrıntı olarak görünüyor. Ö-28'de ele alınabilir.
+  - Vitest için somut ihtiyaç: eski üretimin geç gelen yanıtını ve `done` gelmeden biten akışı tarayıcı olmadan test
+    etmek.
+- **Durum:** Mock LLM ile uygulandı, doğrulandı (PLAN Aşama 6 kanıtı). Gerçek Claude ile aynı akış: seçildi,
+  doğrulanacak (Aşama 9).
 
 ## Gerekçesi netleştirilecekler
 

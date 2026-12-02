@@ -1,0 +1,14 @@
+[
+    { "text": "", "length": 0, "note": "empty" },
+    { "text": "Merhaba Ayşe", "length": 12, "note": "Turkish letters" },
+    { "text": "ŞşĞğİıÖöÜüÇç", "length": 12, "note": "all Turkish-specific letters" },
+    { "text": "Şeker", "length": 5, "note": "decomposed Ş (S + combining cedilla)" },
+    { "text": "İstanbul", "length": 8, "note": "decomposed İ (I + combining dot above)" },
+    { "text": "%30 indirim 🛒", "length": 13, "note": "emoji outside the BMP (shopping cart)" },
+    { "text": "👋🏽", "length": 1, "note": "waving hand with skin tone modifier" },
+    { "text": "👨‍👩‍👧", "length": 1, "note": "ZWJ family sequence" },
+    { "text": "🇹🇷", "length": 1, "note": "Turkish flag (regional indicator pair)" },
+    { "text": "❤️", "length": 1, "note": "heart with variation selector" },
+    { "text": "Satır\r\nsonu", "length": 10, "note": "CRLF is one character" },
+    { "text": "Teşekkürler {{first_name}}! 💙", "length": 29, "note": "template with a variable" }
+]

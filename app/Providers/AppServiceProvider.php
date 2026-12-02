@@ -2,7 +2,7 @@
 
 namespace App\Providers;
 
-use App\Experiments\StreamExperiment;
+use App\Generation\Claude;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -12,8 +12,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // Stage 3 experiment: always wired to the local fake Claude API, never to the real one.
-        $this->app->bind(StreamExperiment::class, fn (): StreamExperiment => StreamExperiment::againstFakeClaude(
+        // Stage 6: generation always talks to the local fake Claude service (the mock LLM), never to the real API.
+        // Switching to the real API is Stage 9 (DECISIONS.md §15).
+        $this->app->bind(Claude::class, fn (): Claude => Claude::againstFakeService(
             (string) config('services.anthropic.fake_base_url'),
             (string) config('services.anthropic.model'),
         ));

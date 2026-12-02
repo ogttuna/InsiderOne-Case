@@ -188,8 +188,9 @@ PHP, web sunucusu) içeriği tamponlamamalıdır. Gerçek API'ye para harcanmaz.
 - [x] `curl -N` ile NDJSON satırları: ilk satır 212 ms'de, sonrakiler ~120 ms arayla geldi, `done` 2862 ms'de.
       Yanıt başlıkları `Connection: close` ve uzunluk ya da chunked bilgisi yok. Yani HTTP düzeyinde normal bitiş ile
       kopma ayırt edilemiyor; tamamlandığını yalnızca `done` satırı gösteriyor.
-- [x] Gerçek tarayıcıda (headless Chrome 157, `node tests/Experiments/stream-browser-check.mjs normal`) ilk metin
-      137 ms'de ekranda göründü. Metin her ~120 ms'de büyüdü ve 2781 ms'de "Tamamlandı" yazdı.
+- [x] Gerçek tarayıcıda (headless Chrome 157, `node tests/Experiments/stream-browser-check.mjs normal`; betik deney
+      sayfasıyla birlikte Aşama 6'da kaldırıldı) ilk metin 137 ms'de ekranda göründü. Metin her ~120 ms'de büyüdü
+      ve 2781 ms'de "Tamamlandı" yazdı.
 - [x] Stream sürerken aynı tarayıcıdan atılan `/up` 6 ms'de, `/` 19 ms'de yanıt verdi. Sunucunun eşzamanlı sınırı:
       4 stream açıkken `/up` ~5 ms'de yanıt verdi; 5 stream açıkken bir stream bitene kadar (~2,4 sn) bekledi.
       Ana süreç de istek karşıladığı için kapasite 4 değil 5 istek.
@@ -297,7 +298,7 @@ kısmı sonraki aşamalara bağlı olduğu için ACCEPTANCE'ta henüz ✅ değil
 
 **Kabul senaryoları:** AK-1, AI-3, AI-4, KT-1, KT-4, KT-7, KT-9
 
-### Aşama 6 · Mock LLM ile içerik üretimi ve doğrulama ⬜
+### Aşama 6 · Mock LLM ile içerik üretimi ve doğrulama ✅
 
 **Amaç:** Brief'ten segment kuralını, SMS'i ve e-postayı mock LLM ile stream ederek üretmek ve çıktıyı backend'de
 doğrulamak. Uygulama bu aşamadan itibaren geliştirme sırasında mock LLM ile uçtan uca çalışabilir.
@@ -317,15 +318,58 @@ doğrulamak. Uygulama bu aşamadan itibaren geliştirme sırasında mock LLM ile
 - Hariç: gerçek Claude ve onun hata türleri (Aşama 9), kampanyanın kalıcı kaydı (Aşama 7).
 
 **Karara bağlanacaklar:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-07 (desteklenmeyen isteğin nasıl
-bildirileceği), Ö-24, Ö-27
+bildirileceği), Ö-24, Ö-26, Ö-27 (karara bağlandı; DECISIONS §15)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-02):
 
-- [ ] Mock LLM ile feature testler şunları kapsıyor: geçerli yanıt, şemaya uymayan yanıt, limit aşımı, tanımsız
-      değişken, kesik stream ve desteklenmeyen istek. Desteklenmeyen istekte kural ve içerik üretilmiyor, hangi
-      kısmın desteklenmediği hatada geçiyor.
-- [ ] `make test` key olmadan ve ağ erişimi olmadan geçiyor.
-- [ ] Tarayıcıda mock LLM ile örnek brief: içerik akarak geliyor, kural ve kişi sayısı görünüyor.
+- [x] Mock LLM ile feature testler (`GenerationEndpointTest`, SDK'nın HTTP katmanında hazır yanıtlarla, referans veri
+      setinde):
+      - Geçerli yanıt: önce `audience` (4 / 3 / 2 / 2 ve kuralın okunur açıklaması), sonra `delta`'lar, sonunda `done`.
+        Akan parçaların birleşimi son taslakla birebir aynı. Değerler yerleşince en uzun SMS 60, en uzun konu 29.
+      - Desteklenmeyen istek: tek bir `error` (`unsupported`), istek ve nedeniyle. Kitle ve taslak yok; modele
+        yalnızca bir çağrı gidiyor, içerik çağrısı yapılmıyor.
+      - Geçersiz kitle yanıtı (desteklenmeyen koşul, `unsupported` ile birlikte gelen kural, JSON olmayan yanıt):
+        `invalid_output`, içerik çağrısı yok.
+      - Geçersiz taslak (bozuk JSON, eksik alan, yanlış tip, tanımsız değişken, 160 / 80 aşımı): `invalid_output`,
+        hiçbir zaman `done` yok. SMS aşımı iki alıcıdan yalnızca birinde (160 ve 161); "1 / 2 alıcıda" raporlanıyor.
+      - Boş değer: bir alıcının adı boşken `done` geliyor; eksik alan kanal ve kişi sayısıyla raporlanıyor, taslağa
+        yedek metin girmiyor.
+      - Kesik stream ve `max_tokens`: metin akmış olsa da `incomplete` ile bitiyor. Ulaşılamayan model:
+        `unavailable`.
+- [x] Birim testleri: karakter sayımı (12 ortak örnek), değişkenler, akan JSON okuyucu (kaçış dizisinin ya da
+      emojinin ortasından dahil, her olası iki parçaya bölmede ve tek tek karakterle son değerler birebir aynı).
+      Vitest: aynı 12 örnek tarayıcı tarafında; `done` gelmeden biten akış başarısız; eski üretimin iptal hatası ve
+      geç gelen olayları yeni üretimi bozmuyor.
+- [x] Testlerin hatayı yakaladığı denendi: Sayım `grapheme_strlen` yerine `mb_strlen` ile yapılınca 6 test
+      başarısız oldu (5 ortak örnek ve SMS sınırı). Composable'da eski üretimin durumu yazmasını engelleyen koruma
+      kaldırılınca "abort hatası" testi, eski üretimin olaylarını süzen koruma kaldırılınca "geç gelen olay" testi
+      başarısız oldu.
+- [x] `make check` yeşil: 79 PHPUnit testi (key yok; testlerde sahte servisin adresi çözülemeyen bir host) ve 16
+      Vitest testi; Pint, ESLint, Prettier, Larastan ve vue-tsc temiz.
+- [x] Canlı uygulama (`localhost:8000`, 3.000 kişilik demo verisi, sahte Claude servisi):
+      - Örnek brief: kitle 580 ms'de (258 / 244 / 171 / 204, Aşama 5 ile aynı), ilk metin 1.250 ms'de, `done`
+        4.504 ms'de. Ankara 78 / 72 / 55 / 60 ve son 7 gün 164 / 156 / 107 / 130 de tamamlandı.
+      - Yaş isteği ve tanınmayan brief `unsupported`; `#invalid-rule` `invalid_output`. Üçünde de sahte servisin
+        logunda yalnızca kitle çağrısı var, taslak çağrısı yok.
+      - `#invalid-draft`, `#unknown-variable` ve `#too-long` (171 alıcının 7'sinde 162 karaktere çıkıyor)
+        `invalid_output`; `#max-tokens` ve `#drop` `incomplete` ile bitti.
+- [x] Tarayıcıda (headless Chrome 157, `node tests/Browser/generation-check.mjs`), 14 kontrolün hepsi geçti:
+      - Örnek brief: kitle 466 ms'de, ilk SMS metni 1.134 ms'de, "Tamamlandı" 4.389 ms'de. Kitle taslaklardan önce
+        geliyor ve sayılar endpoint ile aynı.
+      - Yaş isteği: hata isteği adıyla gösteriyor; kitle ve taslak hiç görünmüyor.
+      - Kesik stream: yarım metin görünür kalıyor ama "kullanılamaz" diye işaretleniyor; "Tamamlandı" hiç
+        görünmüyor.
+      - Birinci üretim akarken ikinci başlatılınca yalnızca ikincinin sonucu görünüyor; ikinci tıklamadan sonra
+        birincisinden hiçbir şey ve "İptal edildi" görünmüyor. Sahte servisin logu birinci üretimin bağlantısının
+        65 parçanın 16.'sında kapandığını gösterdi.
+      - İptal ve akış sırasında sayfa yenileme: yarım taslak geçerli görünmüyor; yenilemeden sonra ekran boş.
+      - Chrome 12 ortak örneğin hepsini backend ile aynı sayıyor.
+- [x] Eksik değer ekranda: Geliştirme veritabanında bir alıcının adı geçici olarak boşaltıldı. Üretim tamamlandı ve
+      "SMS: 1 alıcıda {{first_name}} boş; mesajda boş kalacak." (e-posta için de) göründü. Ad sonra geri yüklendi.
+- [x] Aşama 3'ün deney endpoint'i, sayfası, testi ve tarayıcı betiği kaldırıldı. Kararlar DECISIONS §15'te.
+
+Kabul senaryolarından AK-1, AK-2, AI-1, AI-8, AI-15, KT-5, ON-8 ve TK-8'in bu aşamadaki kısmı doğrulandı. Kalan
+kısımları sonraki aşamalara bağlı olduğu için ACCEPTANCE'ta henüz ✅ değiller.
 
 **Kabul senaryoları:** AK-1, AK-2, AI-1, AI-2, AI-3, AI-5, AI-6, AI-8, AI-9, AI-15, KT-5, ON-8, TK-3, TK-8
 
@@ -487,7 +531,7 @@ kanal bazında ayrıntı eklemek.
 - Karakter sayaçları ve kaydedilmemiş değişiklik uyarısı.
 - Erişilebilirlik, farklı ekran boyutları ve görsel tasarım.
 
-**Karara bağlanacaklar:** Ö-20, Ö-26, Ö-28
+**Karara bağlanacaklar:** Ö-20, Ö-28 (Ö-26 Aşama 6'da karara bağlandı)
 
 **Tamamlanma kanıtı:**
 

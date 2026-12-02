@@ -1,0 +1,295 @@
+<?php
+
+namespace Tests\Feature;
+
+use Carbon\CarbonImmutable;
+use Database\Seeders\ReferenceAudienceSeeder;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\ExampleBrief;
+use Tests\Support\FakeClaude;
+use Tests\TestCase;
+
+/**
+ * POST /api/generations with the mock LLM at the SDK's HTTP layer, on the reference dataset (KT-9: 4, 3, 2, 2;
+ * SMS reaches K1 Ayşe Yılmaz and K2 Mehmet Demir, email reaches K1 and K3 Zeynep Şahin, all in İstanbul).
+ */
+class GenerationEndpointTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string BRIEF = "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder.";
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 15:30:00', 'UTC'));
+        $this->seed(ReferenceAudienceSeeder::class);
+    }
+
+    public function test_a_valid_generation_streams_the_audience_then_the_drafts_and_ends_with_done(): void
+    {
+        $draft = self::draft(
+            sms: 'Merhaba {{first_name}}! Sepetin seni bekliyor 🛒 "%30" indirim şimdi.',
+            subject: '{{first_name}}, sepetin seni bekliyor',
+            body: "Merhaba {{first_name}},\n\n{{city}} için %30 indirim.",
+        );
+        $claude = (new FakeClaude(['status' => 'ok', 'rule' => ExampleBrief::rule()], $draft))->bind($this->app);
+
+        $events = $this->events($this->generate());
+
+        $this->assertSame('audience', $events[0]['type']);
+        $this->assertSame(
+            ['matching' => 4, 'reachable' => 3, 'sms' => 2, 'email' => 2, 'reference_date' => '2026-12-01'],
+            $events[0]['counts'],
+        );
+        $this->assertSame(
+            ['Şehir: İstanbul', 'Son 30 günde sepete ürün ekledi', 'Son 30 günde alışveriş yapmadı'],
+            $events[0]['summary'],
+        );
+
+        $done = array_pop($events);
+        $this->assertSame('done', $done['type']);
+        $this->assertSame($draft, $done['draft']);
+
+        // The pieces shown while streaming add up to the final draft.
+        $deltas = array_slice($events, 1);
+        $this->assertNotEmpty($deltas);
+        $this->assertSame(['delta'], array_values(array_unique(array_column($deltas, 'type'))));
+        $this->assertSame([
+            'sms.text' => $draft['sms']['text'],
+            'email.subject' => $draft['email']['subject'],
+            'email.body' => $draft['email']['body'],
+        ], $this->joined($deltas));
+
+        // Measured after the values are filled in: "Mehmet" makes the longest SMS, "Zeynep" the longest subject.
+        $this->assertSame(['limit' => 160, 'longest' => 60, 'over' => 0, 'recipients' => 2], $done['checks']['lengths']['sms']);
+        $this->assertSame(['limit' => 80, 'longest' => 29, 'over' => 0, 'recipients' => 2], $done['checks']['lengths']['email_subject']);
+        $this->assertSame([], $done['checks']['missing_values']);
+
+        $this->assertCount(2, $claude->requests);
+        $this->assertStringContainsString(self::BRIEF, (string) json_encode($claude->requests[1], JSON_UNESCAPED_UNICODE));
+    }
+
+    public function test_an_unsupported_request_stops_before_any_rule_audience_or_content(): void
+    {
+        $claude = (new FakeClaude(['status' => 'unsupported', 'unsupported' => [
+            ['request' => '30 yaş üstü', 'reason' => 'Yaş bilgisi tutulmuyor.'],
+        ]]))->bind($this->app);
+
+        $events = $this->events($this->generate());
+
+        $this->assertCount(1, $events);
+        $this->assertSame('error', $events[0]['type']);
+        $this->assertSame('unsupported', $events[0]['code']);
+        $this->assertSame([['request' => '30 yaş üstü', 'reason' => 'Yaş bilgisi tutulmuyor.']], $events[0]['unsupported']);
+        $this->assertCount(1, $claude->requests, 'no content call is made');
+    }
+
+    /**
+     * @param  array<string, mixed>|string  $answer
+     */
+    #[DataProvider('invalidSegmentAnswers')]
+    public function test_an_invalid_audience_answer_stops_before_the_content_call(array|string $answer, string $problem): void
+    {
+        $claude = (new FakeClaude($answer))->bind($this->app);
+
+        $events = $this->events($this->generate());
+
+        $this->assertCount(1, $events);
+        $this->assertSame(['error', 'invalid_output', 'segment'], [$events[0]['type'], $events[0]['code'], $events[0]['stage']]);
+        $this->assertStringContainsString($problem, implode(' ', $events[0]['problems']));
+        $this->assertCount(1, $claude->requests, 'no content call is made');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>|string, string}>
+     */
+    public static function invalidSegmentAnswers(): iterable
+    {
+        $rule = ExampleBrief::rule();
+        $rule['conditions'][] = ['type' => 'age', 'greater_than' => 30];
+
+        yield 'rule with an unsupported condition' => [['status' => 'ok', 'rule' => $rule], 'rule.conditions.3.type'];
+        yield 'unsupported answer that also carries a rule' => [
+            ['status' => 'unsupported', 'unsupported' => [['request' => 'x', 'reason' => 'y']], 'rule' => ExampleBrief::rule()],
+            'beklenmeyen alanlar içeriyor: rule',
+        ];
+        yield 'not JSON' => ['Tabii! İşte kural: {', 'geçerli bir JSON değil'];
+    }
+
+    /**
+     * @param  array<string, mixed>|string  $draft
+     */
+    #[DataProvider('invalidDrafts')]
+    public function test_an_invalid_draft_ends_with_an_error_and_never_with_done(array|string $draft, string $problem): void
+    {
+        (new FakeClaude(['status' => 'ok', 'rule' => ExampleBrief::rule()], $draft))->bind($this->app);
+
+        $events = $this->events($this->generate());
+        $last = self::last($events);
+
+        $this->assertNotContains('done', array_column($events, 'type'));
+        $this->assertSame(['error', 'invalid_output', 'content'], [$last['type'], $last['code'], $last['stage']]);
+        $this->assertStringContainsString($problem, implode(' ', $last['problems']));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>|string, string}>
+     */
+    public static function invalidDrafts(): iterable
+    {
+        $valid = self::draft('Merhaba {{first_name}}!', 'Konu', 'Gövde');
+
+        yield 'broken JSON' => [substr(FakeClaude::json($valid), 0, -3), 'geçerli bir JSON değil'];
+        yield 'missing field' => [['sms' => $valid['sms'], 'email' => ['subject' => 'Konu']], '`email.body` eksik'];
+        yield 'wrong type' => [['sms' => ['text' => 160], 'email' => $valid['email']], '`sms.text` boş olmayan bir metin olmalı'];
+        yield 'unknown variable' => [self::draft('Merhaba {{first_name}}, kodun {{discount_code}}', 'Konu', 'Gövde'), '{{discount_code}}'];
+
+        // 148 more characters after the names: "Ayşe Yılmaz" gives 160, "Mehmet Demir" 161. The family emoji is five
+        // code points but one character, so counting code points instead of characters would fail both.
+        $padding = str_repeat('ş', 147).'👨‍👩‍👧';
+        yield 'SMS over 160 for one of two recipients' => [
+            self::draft("{{first_name}} {{last_name}} {$padding}", 'Konu', 'Gövde'),
+            'SMS, değerler yerleşince en fazla 161 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.',
+        ];
+        yield 'subject over 80' => [
+            self::draft('Merhaba', '{{city}} '.str_repeat('a', 72), 'Gövde'),
+            'E-posta konusu, değerler yerleşince en fazla 81 karakter oluyor (sınır 80); 2 / 2 alıcıda sınırı aşıyor.',
+        ];
+    }
+
+    public function test_a_blank_value_is_reported_with_a_count_and_left_empty_not_an_error(): void
+    {
+        DB::table('recipients')->where('external_ref', 'ref-K1')->update(['first_name' => '  ']);
+        (new FakeClaude(
+            ['status' => 'ok', 'rule' => ExampleBrief::rule()],
+            self::draft('Merhaba {{first_name}}!', '{{first_name}}, sepetin seni bekliyor', 'Merhaba {{last_name}}'),
+        ))->bind($this->app);
+
+        $events = $this->events($this->generate());
+        $done = self::last($events);
+
+        $this->assertSame('done', $done['type']);
+        $this->assertSame([
+            ['channel' => 'sms', 'field' => 'first_name', 'recipients' => 1],
+            ['channel' => 'email', 'field' => 'first_name', 'recipients' => 1],
+        ], $done['checks']['missing_values']);
+        $this->assertSame('Merhaba {{first_name}}!', $done['draft']['sms']['text'], 'no fallback text is put in');
+    }
+
+    /**
+     * @param  'cut'|'max_tokens'  $ending
+     */
+    #[DataProvider('unfinishedStreams')]
+    public function test_an_unfinished_draft_stream_ends_with_incomplete_even_after_text_was_shown(string $ending): void
+    {
+        (new FakeClaude(
+            ['status' => 'ok', 'rule' => ExampleBrief::rule()],
+            self::draft('Merhaba {{first_name}}!', 'Konu', 'Gövde'),
+            $ending,
+        ))->bind($this->app);
+
+        $events = $this->events($this->generate());
+        $types = array_column($events, 'type');
+
+        $this->assertContains('delta', $types);
+        $this->assertNotContains('done', $types);
+        $this->assertSame(['error', 'incomplete'], [self::last($events)['type'], self::last($events)['code']]);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unfinishedStreams(): iterable
+    {
+        yield 'connection cut before message_stop' => ['cut'];
+        yield 'model stopped at max_tokens' => ['max_tokens'];
+    }
+
+    public function test_an_unreachable_model_ends_with_unavailable(): void
+    {
+        (new FakeClaude(new ConnectException('Connection refused', new Request('POST', 'http://fake-claude.test'))))->bind($this->app);
+
+        $events = $this->events($this->generate());
+
+        $this->assertSame([['error', 'unavailable', 'segment']], array_map(
+            fn (array $event): array => [$event['type'], $event['code'], $event['stage']],
+            $events,
+        ));
+    }
+
+    public function test_the_brief_is_validated(): void
+    {
+        $this->postJson('/api/generations', ['brief' => ''])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['brief' => 'Brief boş olamaz.']);
+        $this->postJson('/api/generations', ['brief' => str_repeat('a', 2001)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('brief');
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $events
+     * @return array<string, mixed>
+     */
+    private static function last(array $events): array
+    {
+        self::assertNotEmpty($events);
+
+        return $events[count($events) - 1];
+    }
+
+    /**
+     * @return array{sms: array{text: string}, email: array{subject: string, body: string}}
+     */
+    private static function draft(string $sms, string $subject, string $body): array
+    {
+        return ['sms' => ['text' => $sms], 'email' => ['subject' => $subject, 'body' => $body]];
+    }
+
+    /**
+     * @return TestResponse<Response>
+     */
+    private function generate(): TestResponse
+    {
+        return $this->postJson('/api/generations', ['brief' => self::BRIEF])
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/x-ndjson');
+    }
+
+    /**
+     * @param  TestResponse<Response>  $response
+     * @return list<array<string, mixed>>
+     */
+    private function events(TestResponse $response): array
+    {
+        $lines = array_filter(explode("\n", (string) $response->streamedContent()));
+
+        return array_values(array_map(
+            fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR),
+            $lines,
+        ));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $deltas
+     * @return array<string, string>
+     */
+    private function joined(array $deltas): array
+    {
+        $joined = ['sms.text' => '', 'email.subject' => '', 'email.body' => ''];
+
+        foreach ($deltas as $delta) {
+            $joined[(string) $delta['field']] .= (string) $delta['text'];
+        }
+
+        return $joined;
+    }
+}

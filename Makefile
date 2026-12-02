@@ -15,7 +15,7 @@ help: ## List available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 up: ## Build and start the stack in the background (http://localhost:8000)
-	$(COMPOSE) up -d --build --wait app queue
+	$(COMPOSE) up -d --build --wait app queue fake-anthropic
 
 down: ## Stop the stack
 	$(COMPOSE) down
@@ -23,8 +23,8 @@ down: ## Stop the stack
 destroy: ## Stop the stack and delete the database volume
 	$(COMPOSE) down --volumes
 
-restart: ## Restart the web server and queue worker (picks up PHP code changes in the worker)
-	$(COMPOSE) restart app queue
+restart: ## Restart the web server, queue worker and fake Claude service (picks up code changes)
+	$(COMPOSE) restart app queue fake-anthropic
 
 logs: ## Follow logs of all services
 	$(COMPOSE) logs -f
@@ -32,9 +32,10 @@ logs: ## Follow logs of all services
 shell: ## Open a shell in the app container
 	$(COMPOSE) exec app bash
 
-test: ## Run the PHP test suite against PostgreSQL
+test: node_modules ## Run the test suites: PHPUnit (against PostgreSQL) and Vitest
 	$(COMPOSE) up -d --wait db
 	$(PHP) composer test
+	$(NODE) npm test
 
 lint: node_modules ## Check code style (Pint, ESLint, Prettier)
 	$(PHP) vendor/bin/pint --test

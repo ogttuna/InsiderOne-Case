@@ -17,7 +17,7 @@ return [
     'anthropic' => [
         'api_key' => env('ANTHROPIC_API_KEY'),
         'model' => env('ANTHROPIC_MODEL', 'claude-opus-5-5'),
-        // Local stand-in for the Claude API used by experiments (tests/Experiments/fake-anthropic).
+        // The local fake Claude service, used as the mock LLM (docker/fake-anthropic, DECISIONS.md §15).
         'fake_base_url' => env('ANTHROPIC_FAKE_BASE_URL', 'http://fake-anthropic:8080'),
     ],
 

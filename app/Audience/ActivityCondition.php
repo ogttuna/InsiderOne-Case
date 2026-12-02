@@ -36,4 +36,27 @@ final readonly class ActivityCondition
             $recipients->whereNotExists($eventsInWindow);
         }
     }
+
+    /**
+     * @return array{type: 'activity', event: string, happened: bool, within_days: int}
+     */
+    public function toArray(): array
+    {
+        return [
+            'type' => 'activity',
+            'event' => $this->event->value,
+            'happened' => $this->happened,
+            'within_days' => $this->withinDays,
+        ];
+    }
+
+    public function describe(): string
+    {
+        $action = match ($this->event) {
+            RecipientEventType::CartAdd => $this->happened ? 'sepete ürün ekledi' : 'sepete ürün eklemedi',
+            RecipientEventType::Purchase => $this->happened ? 'alışveriş yaptı' : 'alışveriş yapmadı',
+        };
+
+        return "Son {$this->withinDays} günde {$action}";
+    }
 }

@@ -16,4 +16,17 @@ final readonly class CityCondition
     {
         $recipients->where('recipients.city', '=', $this->city);
     }
+
+    /**
+     * @return array{type: 'city', equals: string}
+     */
+    public function toArray(): array
+    {
+        return ['type' => 'city', 'equals' => $this->city];
+    }
+
+    public function describe(): string
+    {
+        return "Şehir: {$this->city}";
+    }
 }
