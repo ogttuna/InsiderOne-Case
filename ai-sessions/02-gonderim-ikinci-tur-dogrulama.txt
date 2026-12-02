@@ -1,0 +1,1216 @@
+ ▐▛███▛█   Claude Code v2.1.334
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Dev/InsiderOne-Case-Claude
+
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  ok
+  ⎿  Updated DECISIONS.md +64 -13
+      519    - Takip ekranı yenilenince kaldığı yerden devam eder. Geç ge
+           len eski yanıtlar ekrandaki yeni durumu değiştirmez.
+      520    - Tarayıcıdan metin değiştirilip onaylanınca doğru metnin ul
+           aştığı gösterilir (referans veri setinde 2 SMS,
+      521      2 e-posta).
+      522 +  - İkinci tur (2026-12-02):                                  
+      523 +    - Onay verilmiş ama cevabı ekrana ulaşmamışsa ekran kampan
+          +yayı yeniden sorar.                                           
+      524 +    - Ekranda kabul edilen metin gönderimde patlamaz. Denenen 
+          +uç durum: 40 aile emojili konu ve 12.000 "ğ"li gövde.         
+      525 +    - Testler geliştirme verisine dokunmaz.                   
+      526  - **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi
+           . Mock servisin kalıcı saklamasının gerekçesi
+      527    kullanıcının sözüyle: aynı iş tekrar çalışsa ya da sistem ye
+           niden başlasa da aynı mesaj iki kez kabul edilmemiş
+      528    olsun. Diğerleri için ayrıca gerekçe konuşulmadı. İzin şartı
+            R-04'ten, çift gönderim yasağı R-11 ve T-15'ten gelir.
+     ...
+      536    - **Durumlar.** `queued`, `sending`, `retrying`; sonuçlananl
+           ar `sent`, `failed`, `skipped`, `unknown`. Her
+      537      güncelleme "henüz sonuçlanmadıysa" koşuluyla yapılır. Bu y
+           üzden geç kalan ya da tekrar çalışan bir iş,
+      538      sonuçlanmış mesajı değiştiremez.
+      535 -  - **Her denemede kontrol (Ö-14).** Her deneme kişinin güncel
+          - verisini okuyarak başlar                                     
+      536 -    (`AudienceCounter::SMS_REACHABLE` / `EMAIL_REACHABLE`). At
+          -lama nedenleri şunlardır: `consent_withdrawn`,                
+      539 +  - **Her denemede kontrol (Ö-14).** Kişinin güncel verisi her
+          + çağrıdan hemen önce okunur                                   
+      540 +    (`AudienceCounter::SMS_REACHABLE` / `EMAIL_REACHABLE`). Bu
+          + okuma hız sınırı ya da 429 beklemesinden sonra               
+      541 +    yapılır; beklerken geri çekilen izin de çağrıyı durdurur. 
+          +Atlama nedenleri şunlardır: `consent_withdrawn`,              
+      542      `address_missing`, `address_changed` (onaylanan adresten f
+           arklı) ve `recipient_deleted`. Atlanan mesaj
+      543      "başarısız" sayılmaz (GN-13).
+      544    - **Mock provider (Ö-15).** `docker/mock-provider`: Node 24
+           ve yerleşik `node:sqlite`, bağımlılık yok.
+      545      - Kanal başına endpoint: `POST /v1/sms`, `POST /v1/email`,
+            `Idempotency-Key` başlığıyla.
+      546      - Anahtarla durum sorgusu: `GET /v1/{kanal}/{anahtar}`.
+      547 +    - Gövde en çok 1 MiB olabilir; bayt sayılır ve parçalar bi
+          +rleştikten sonra çözülür. Uygulama metin başına               
+      548 +      20.000 karaktere izin verir; JSON'da kaçışlı yazılınca b
+          +u alan başına en çok 240 KB eder.                             
+      549      - Kabul edilen mesaj, yanıttan önce diske yazılır (WAL, `s
+           ynchronous=FULL`) ve `provider-data` volume'ünde
+      550        durur. Aynı anahtar yine gelirse ilk kabul döner (`dupli
+           cate: true`), rastgele ret ya da gecikme uygulanmaz;
+      551        farklı içerikle gelirse 422.
+     ...
+      554      - Kendi sınırı vardır: bir kanalda 1 saniyede 100'den fazl
+           a çağrı gelirse fazlasına 429 döner.
+      555      - Her çağrı zaman damgasıyla kaydedilir. `/v1/messages` ge
+           lenleri listeler; `/_stats` kanal başına herhangi bir
+      556        1 saniyelik pencerede gelen en çok çağrıyı verir.
+      557 +  - **Mesajdaki metinler.** Konu, alıcı adı ve provider'ın mes
+          +aj kimliği `text` sütunlarda tutulur; kısaltılmaz.            
+      558 +  - **Cevabı kaybolan onay.** Onay isteği cevapsız kalır (bağl
+          +antı kopar) ya da 5xx dönerse ekran "onay verilmedi"          
+      559 +    demeden önce kampanyayı yeniden okur. Kampanya bu revizyon
+          +la onaylanmışsa onay başarılı sayılır ve takip ekranı         
+      560 +    açılır.                                                   
+      561    - **Eski kampanyalar.** Gönderim eklenmeden önce onaylanmış
+           kampanyalar için geriye dönük mesaj oluşturulmaz.
+      562      Takip ekranı bunlarda "gönderilmedi" gösterir.
+      563    - **Onaylı kampanyanın ekranı.** Onaydan sonra kampanya okum
+           a ve önizleme, canlı veri yerine saklanan onaylı
+     ...
+      578      - Yalnızca referans veri setiyle çalışır. Playwright konte
+           yneri uygulamanın ağını paylaşır.
+      579      - Bitince volume'leriyle silinir; geliştirme verisi etkile
+           nmez.
+     … +100 lines (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  387:- Hariç: gönderim. Gönderim işlerinin onayla birlikte oluşturulmas
+     ı Aşama 8'de eklenir.
+     389:**Karara bağlanacaklar:** Ö-06 (önizleme), Ö-08, Ö-09 (Aşama 8'den
+     … +53 lines (ctrl+o to expand)
+  ⎿  Updated DECISIONS.md +3 -1
+      671    - Test düzeneğindeki eksik: `RunsQueue`, Laravel worker'ına
+           cache vermiyordu. `queue:work` verir ve iş başına
+      672      istisna sayısı (`maxExceptions`) orada tutulur. Bu yüzden
+           testlerde bu sınır hiç devreye girmemişti; artık
+      673      giriyor.
+      674 -  - Kalan risk: iş, veritabanı tamamen erişilemezken sonlanırs
+          -a mesaj yazılamaz ve `sending`'de kalır.                      
+      674 +  - Kalan risk: iş sonlanırken kuyruk kaydı silindikten hemen 
+          +sonra veritabanı erişilemez olursa mesaj kapatılamaz          
+      675 +    ve `sending`'de kalabilir. Bunu toplayacak ayrı bir düzene
+          +k eklenmedi. Veritabanı baştan erişilemezse iş                
+      676 +    silinemez ve sonra yeniden çalışır.                       
+      677  - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 10 kanıtı, 2026
+           -12-02).
+      678 
+      679  ## 19. Hız sınırı (Aşama 11; Ö-13)
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿    yazarlar**: kampanya oluşturup onaylarlar ve kendi deneme alıcıların
+     ı ekleyip silerler. Kullanıcı testlerin
+       geliştirme verisine dokunmamasını istediği için artık çalıştırılmıyo
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated README.md +14 -6
+      150    yalnızca biri geçmelidir.
+      151  - Kitle değişikliği testi (`CampaignAudienceTest`): sayılar ay
+           nı kalırken kişiler değişse de, izin, adres ya da ad
+      152    değişse de onay reddedilir; güncel kitle incelenince onay ge
+           çer.
+      153 -- Gönderim testleri (`DeliveryTest`, `ChannelRateLimiterTest`,
+          - `ChannelRateLimiterRaceTest`): provider HTTP                 
+      154 -  katmanında taklit edilir, işler Laravel'in gerçek worker'ıyl
+          -a çalışır. Kapsam [DECISIONS.md](DECISIONS.md)                
+      153 +- Gönderim testleri (`DeliveryTest`, `DeliveryConcurrencyTest`
+          +, `DeliveryRateTest`, `ChannelRateLimiterTest`,               
+      154 +  `ChannelRateLimiterRaceTest`): provider HTTP katmanında takl
+          +it edilir, işler Laravel'in gerçek worker'ıyla                
+      155 +  çalışır. Kapsam [DECISIONS.md](DECISIONS.md)                
+      156    §17–19 ve [docs/PLAN.md](docs/PLAN.md) Aşama 8, 10, 11'de.
+      156 -- Tarayıcı kontrolleri (`make up` açıkken; makinede Node 24 ve
+          - Google Chrome gerekir):                                      
+      157 +- Tarayıcı kontrolleri (`make up` açıkken; makinede Node 24 ve
+          + Google Chrome gerekir). **Geliştirme verisine                
+      158 +  yazarlar**: kampanya oluşturup onaylarlar ve kendi deneme al
+          +ıcılarını ekleyip silerler. Kullanıcı testlerin               
+      159 +  geliştirme verisine dokunmamasını istediği için artık çalışt
+          +ırılmıyorlar; aynı akış `make e2e` ile ayrı veride            
+      160 +  sınanıyor.                                                  
+      161    - `node tests/Browser/generation-check.mjs`: üretim akışı.
+      162    - `node tests/Browser/campaign-check.mjs`: yenileme, düzenle
+           me, önizleme, iki sekme, çift tık, inceleme sonrası
+      163      değişen kitle ve başka origin'lerden onay denemesi. Kitle
+           senaryosu kendi eklediği iki deneme alıcısını
+      164      değiştirir ve sonunda siler. Onayladığı kampanyalar gelişt
+           irme yığınındaki mock provider'a gerçekten gönderilir.
+      161 -- `make e2e`: Playwright akışı. Örnek brief, SMS'i düzenleme, 
+          -onay, takip ekranı ve provider'a ulaşan 2 SMS ile             
+      162 -  2 e-posta. Ayrı bir Docker projesinde (`campaign-composer-e2
+          -e`, kendi volume'leri, host'a port açmadan) çalışır           
+      165 +- `make e2e`: Playwright akışı (3 test):                      
+      166 +  - örnek brief, SMS'i düzenleme, onay, takip ekranı ve provid
+          +er'a ulaşan 2 SMS ile 2 e-posta;                              
+      167 +  - cevabı kaybolan onay, gönderim sırasında yenileme ve kapan
+          +an sekme;                                                     
+      168 +  - 40 aile emojili konu ve 12.000 "ğ"li gövde.               
+      169 +                                                              
+      170 +  Ortam: Ayrı bir Docker projesinde (`campaign-composer-e2e`, 
+          +kendi volume'leri, host'a port açmadan) çalışır               
+      171    ve sonunda silinir; geliştirme verisine dokunmaz.
+      172 
+      173  ## Deneyler
+     ...
+      180  | Atomik kuyruk                           | `make test` (`Queu
+           eAtomicityTest`)
+          
+             |
+      181  | Worker çökmesi (SIGKILL)                | `tests/Experiments
+           /worker-crash.sh [tries]`
+          
+             |
+      182  | Streaming (sahte Claude servisi ile)    | Deney sayfası Aşam
+           a 6'da gerçek üretim ekranı gelince kaldırıldı; sonuçları PLAN
+            Aşama 3'te
+             |
+      175 -| Gönderim: yük, hata, çökme, hız sınırı  | `tests/Experiments
+          -/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tam
+          -amı, iki kampanya)                                            
+          -  |                                                           
+      183 +| Gönderim: yük, hata, çökme, hız sınırı  | `tests/Experiments
+          +/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tam
+          +amı, iki kampanya; kayıtları `storage/experiments/`'te kalır) 
+          +   |                                                          
+      184 
+      185  ## Durum
+      186 
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  Traceback (most recent call last):
+       File "<stdin>", line 18, in <module>
+       File "<stdin>", line 16, in rep
+     … +12 lines (ctrl+o to expand)
+  ⎿  Updated README.md +3 -3
+      156    §17–19 ve [docs/PLAN.md](docs/PLAN.md) Aşama 8, 10, 11'de.
+      157  - Tarayıcı kontrolleri (`make up` açıkken; makinede Node 24 ve
+            Google Chrome gerekir). **Geliştirme verisine
+      158    yazarlar**: kampanya oluşturup onaylarlar ve kendi deneme al
+           ıcılarını ekleyip silerler. Kullanıcı testlerin
+      159 -  geliştirme verisine dokunmamasını istediği için artık çalışt
+          -ırılmıyorlar; aynı akış `make e2e` ile ayrı veride            
+      160 -  sınanıyor.                                                  
+      159 +  geliştirme verisine dokunmamasını istediği için artık çalışt
+          +ırılmıyorlar. Ana akış `make e2e` ile ayrı veride             
+      160 +  sınanıyor; iki sekme, kitle değişikliği ve başka origin sena
+          +ryoları henüz ayrı veride çalışmıyor.                         
+      161    - `node tests/Browser/generation-check.mjs`: üretim akışı.
+      162    - `node tests/Browser/campaign-check.mjs`: yenileme, düzenle
+           me, önizleme, iki sekme, çift tık, inceleme sonrası
+      163      değişen kitle ve başka origin'lerden onay denemesi. Kitle
+           senaryosu kendi eklediği iki deneme alıcısını
+     ...
+      167    - cevabı kaybolan onay, gönderim sırasında yenileme ve kapan
+           an sekme;
+      168    - 40 aile emojili konu ve 12.000 "ğ"li gövde.
+      169 
+      170 -  Ortam: Ayrı bir Docker projesinde (`campaign-composer-e2e`, 
+          -kendi volume'leri, host'a port açmadan) çalışır               
+      170 +  Ortam: ayrı bir Docker projesinde (`campaign-composer-e2e`, 
+          +kendi volume'leri, host'a port açmadan) çalışır               
+      171    ve sonunda silinir; geliştirme verisine dokunmaz.
+      172 
+      173  ## Deneyler
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿    audience changes are reported only for drafts.
+     - Only the app's own pages may change anything through the API: `App\H
+     ttp\Middleware\SameOriginApi` checks the
+     … +9 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +13 -6
+      124  - Sending (DECISIONS.md §17–§19): `DeliveryScheduler` writes o
+           ne `messages` row per person and channel, with the
+      125    approved text filled in, and queues its `SendMessage` job on
+            the `database` connection, inside the approval
+      126    transaction; nothing else creates messages. A message change
+           s only through `MessageSender`, with conditional
+      127 -  updates, so a final status (`sent`, `failed`, `skipped`, `un
+          -known`) never changes. Every attempt rechecks consent         
+      128 -  and address; every provider call (status lookups too) takes 
+          -a slot from `ChannelRateLimiter` and carries the              
+      129 -  message's idempotency key. `ProviderClient` is the only clas
+          -s that talks to the provider. Campaigns approved              
+      127 +  updates, so a final status (`sent`, `failed`, `skipped`, `un
+          +known`) never changes. An attempt is claimed by its           
+      128 +  number: one call at a time per message, at most `max_attempt
+          +s` calls, and a last attempt that stopped is looked up,       
+      129 +  never repeated. Consent and address are rechecked right befo
+          +re every call, after any wait; every provider call            
+      130 +  (status lookups too) takes a slot from `ChannelRateLimiter` 
+          +and carries the message's idempotency key. A                  
+      131 +  Retry-After is never shortened, also from a lookup; a 2xx wi
+          +thout the provider's message id is not an acceptance.         
+      132 +  Message columns that hold texts or names are `text`: a subje
+          +ct of 80 characters can be far more than 255 code             
+      133 +  points. `ProviderClient` is the only class that talks to the
+          + provider. Campaigns approved                                 
+      134    before Stage 8 have no messages and are never sent.
+      135  - An approved campaign is shown, previewed and checked with it
+           s stored approved audience (`CampaignAudiences::now`);
+      136    audience changes are reported only for drafts.
+     ...
+      153  - The campaign editor keeps the revision it started from and t
+           he audience version it reviewed apart from the latest
+      154    ones the server reports (`lib/campaignEditor.ts`): unsaved t
+           exts never silently move onto a revision saved
+      155    elsewhere, and a changed audience is shown as a difference t
+           he user reviews. Approval is disabled while anything
+      152 -  is unsaved, conflicting, unreviewed or in progress.         
+      156 +  is unsaved, conflicting, unreviewed or in progress. An appro
+          +val request that gets no answer (network error, 5xx)          
+      157 +  re-reads the campaign before it says "not approved".        
+      158  - Frontend unit tests use Vitest (`resources/js/**/*.test.ts`)
+           .
+      159  - Answers that update what a screen shows go through `lib/resp
+           onseOrder.ts`: a late answer never takes the screen
+      160    back to an earlier state.
+     ...
+      169  - `make up`, `down`, `destroy`, `restart`, `logs`, `shell`
+      170  - `make test`: PHPUnit against the PostgreSQL database `campai
+           gn_composer_test`, then Vitest.
+      171  - `node tests/Browser/generation-check.mjs` and `node tests/Br
+           owser/campaign-check.mjs`: headless Chrome checks of the
+      167 -  generation and campaign review screens (need `make up`; appr
+          -ovals there really send to the dev mock provider).            
+      172 +  generation and campaign review screens. They write to the de
+          +velopment database and provider (campaigns,                   
+      173 +  approvals, their own temporary recipients). The user wants t
+          +ests to leave development data alone: don't run them          
+      174 +  unless asked; `make e2e` covers the main flow on isolated da
+          +ta.                                                           
+      175  - `make e2e`: the Playwright flow on an isolated stack (`compo
+           se.e2e.yaml`, project `campaign-composer-e2e`, own
+      176    volumes, removed afterwards). `tests/Experiments/delivery-lo
+           ad.sh`: the load, failure and crash experiment on the
+      170 -  same isolated stack.                                        
+      177 +  same isolated stack; each run keeps its records in `storage/
+          +experiments/` (not in git).                                   
+      178  - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Pre
+           ttier, Larastan (level 8) and vue-tsc.
+      179  - `make vite`: Vite dev server with HMR (`up` serves a static
+           build instead).
+      180  - One-off commands: `docker compose exec app php artisan …` an
+           d `docker compose run --rm --no-deps assets npm …`
+
+● Bash(sed -n 142,146p CLAUDE.md; python3 - <<'EOF'
+      import pathlib…)
+  ⎿    (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fake servi
+     ce at an unresolvable host). Tests fake the
+       provider the same way (`Tests\Support\FakeProvider`, `PROVIDER_URL`
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated CLAUDE.md +1 -1
+      141    (`docker/fake-anthropic`, part of the stack) through the off
+           icial SDK, and tests fake the SDK's transport
+      142    (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fa
+           ke service at an unresolvable host). Tests fake the
+      143    provider the same way (`Tests\Support\FakeProvider`, `PROVID
+           ER_URL` unresolvable) and run delivery jobs with
+      144 -  Laravel's real worker (`Tests\Support\RunsQueue`).          
+      144 +  Laravel's real worker (`Tests\Support\RunsQueue`, given a ca
+          +che as `queue:work` is, so `maxExceptions` counts).           
+      145 
+      146  **Frontend**
+      147 
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Kayıtları saklayan yük deneyinin ilk turu (5. çalıştırma) geçti, 6. çalışıyor.
+  Saklanan kayıtlara ve sonuca bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Kayıtlarıyla saklanan 5. çalıştırma tüm kontrollerden geçti. 6 ve 7 sürerken
+  REQUIREMENTS satırlarını güncelliyorum.
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  277:| T-26   | Gönderim: onay, mesaj kayıtları ve kuyruk işleri tek tr
+     ansaction; onaylanan metin ve kitle korunur; her çağrıdan hemen önce i
+     zin ve adres kontrolü, yeni alıcı yok; ekranda kabul edilen metin gönd
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated docs/REQUIREMENTS.md +3 -3
+      274  | T-23   | Frontend testleri: Vitest
+          
+                        | §15       |
+      275  | T-24   | Kampanya kaydı ve onay: taslak kaydedilir; her düze
+           nleme yeni revizyon; onay son kaydedilmiş revizyona ve incelen
+           en kitle haline (kişiler, kanallar, adresler, mesaj değerleri)
+            verilir, kitle değiştiyse fark gösterilip yeniden inceleme is
+           tenir; onaylanan kitle kişi kişi saklanır; yarım, geçersiz, ka
+           ydedilmemiş ya da ulaşılabilir alıcısız taslak onaylanmaz; sek
+           meler birbirini ezmez | §16       |
+      276  | T-25   | Erişim: uygulama yalnızca localhost'tan; başka bir
+           site kayıt ya da onay başlatamaz; giriş yok
+                         | §16       |
+      277 -| T-26   | Gönderim: onay, mesaj kayıtları ve kuyruk işleri te
+          -k transaction; onaylanan metin ve kitle korunur; her denemede 
+          -izin ve adres kontrolü, yeni alıcı yok; mock provider kabul et
+          -tiğini kalıcı saklar, bir anahtarı bir kez kabul eder; eski ka
+          -mpanyalar gönderilmez; takip ekranı kaldığı yerden sürer, geç 
+          -yanıt ekranı geri almaz | §17       |                         
+      278 -| T-27   | Yeniden deneme: geçici hatada sınırlı deneme, 429'd
+          -a istenen süre beklenir, yanıt kaybında kabul sorgulanır, sonu
+          -ç bilinmiyorsa ekranda belirtilir | §18       |               
+      277 +| T-26   | Gönderim: onay, mesaj kayıtları ve kuyruk işleri te
+          +k transaction; onaylanan metin ve kitle korunur; her çağrıdan 
+          +hemen önce izin ve adres kontrolü, yeni alıcı yok; ekranda kab
+          +ul edilen metin gönderimde değişmeden gider; cevabı kaybolan o
+          +nayda ekran kampanyayı yeniden sorar; mock provider kabul etti
+          +ğini kalıcı saklar, bir anahtarı bir kez kabul eder; eski kamp
+          +anyalar gönderilmez; takip ekranı kaldığı yerden sürer, geç ya
+          +nıt ekranı geri almaz | §17       |                           
+      278 +| T-27   | Yeniden deneme: geçici hatada sınırlı deneme, 429'd
+          +a istenen süre kısaltılmadan beklenir (durum sorgusunda da), b
+          +oş 2xx kabul sayılmaz, bir mesaja aynı anda tek çağrı ve en ço
+          +k 6 çağrı, yanıt kaybında kabul sorgulanır, sonuç bilinmiyorsa
+          + ekranda belirtilir | §18       |                             
+      279  | T-28   | Hız sınırı: kanal başına saniyede en çok 100 çağrı;
+            tüm kampanyalar, worker'lar ve yeniden denemeler aynı sınırı
+           paylaşır       | §19       |
+      280 
+      281  ## 11. Açık öneriler
+     ...
+      297  | Ö-09   | Alıcı listesinin sabitlenmesi          | **Karara b
+           ağlandı (Aşama 7, kullanıcı):** onaylanan kitle onay anında ki
+           şi kişi saklanır, gönderim ona bağlanır; onay incelenen kitle
+           haline verilir (DECISIONS §16, T-24). Gönderim anında izin kon
+           trolü Ö-14. | 7             |
+      298  | Ö-10   | Gönderim birimi                        | **Karara b
+           ağlandı (Aşama 8, Claude):** mesaj başına bir kayıt ve bir kuy
+           ruk işi; durumlar `queued`, `sending`, `retrying`, `sent`, `fa
+           iled`, `skipped`, `unknown`; sonuçlanan mesaj değişmez; 4 work
+           er, `--timeout=20`, `retry_after` 30 sn (DECISIONS §17, T-26).
+            | 8             |
+      299  | Ö-11   | Çift gönderim koruması                 | **Karara b
+           ağlandı (Aşama 8, kullanıcı + Claude):** `(kampanya, kişi, kan
+           al)` benzersiz; her mesajın kendi idempotency anahtarı her çağ
+           rıda gider; mock provider kabul ettiği mesajı kalıcı saklar ve
+            aynı anahtarı ikinci kez kabul etmez, yeniden başlasa bile (D
+           ECISIONS §17, T-26). | 8, 10         |
+      300 -| Ö-12   | Retry stratejisi                       | **Karara b
+          -ağlandı (Aşama 10, kullanıcı + Claude):** geçici hatada (5xx, 
+          -408, yanıtsızlık) sınırlı ve jitter'lı üstel bekleme, en çok 6
+          - deneme; 429'da `Retry-After` kadar tüm kanal bekler; 4xx kalı
+          -cıdır; yanıt kaybında anahtarla durum sorgulanır, sonuç öğreni
+          -lemezse mesaj "sonuç bilinmiyor" olur ve ekranda gösterilir (D
+          -ECISIONS §18, T-27). | 10        |                            
+      300 +| Ö-12   | Retry stratejisi                       | **Karara b
+          +ağlandı (Aşama 10, kullanıcı + Claude):** geçici hatada (5xx, 
+          +408, yanıtsızlık) sınırlı ve jitter'lı üstel bekleme, en çok 6
+          + deneme; 429'da `Retry-After` kısaltılmadan tüm kanal bekler, 
+          +durum sorgusunda da; kimliksiz 2xx kabul sayılmaz; bir mesaja 
+          +aynı anda tek çağrı; 4xx kalıcıdır; yanıt kaybında anahtarla d
+          +urum sorgulanır, sonuç öğrenilemezse mesaj "sonuç bilinmiyor" 
+          +olur ve ekranda gösterilir (DECISIONS §18, T-27). | 10        
+          +|                                                             
+      301  | Ö-13   | Hız sınırı uygulaması                  | **Karara b
+           ağlandı (Aşama 11, kullanıcı + Claude):** sınır kanal başına,
+           yeniden denemeler ve durum sorguları dahil tüm kampanyalar ve
+           worker'lar için ortak; veritabanında kanal başına tek satırlık
+            çağrı takvimi, çağrılar arası 10,5 ms (DECISIONS §19, T-28).
+           | 11            |
+      302  | Ö-14   | İzin kontrolünün zamanı                | **Karara b
+           ağlandı (Aşama 8, kullanıcı):** izin ve adres her gönderim den
+           emesinin başında yeniden kontrol edilir; izin kalkmışsa, adres
+            yoksa ya da değiştiyse o kanal "atlandı" olur, sebebiyle; ona
+           ydan sonra yeni alıcı eklenmez (DECISIONS §17, T-26). | 8
+                   |
+      303  | Ö-15   | Mock provider'ın ayrıntıları           | **Karara b
+           ağlandı (Aşama 8 ve 10, Claude; kalıcılık kullanıcı):** Node 2
+           4 + yerleşik `node:sqlite`, bağımlılıksız; kanal başına endpoi
+           nt, idempotency anahtarı, anahtarla durum sorgusu, kendi saniy
+           ede 100 sınırı; hata modları (429, 503, yavaş yanıt, yanıt kay
+           bı, ret) ortam değişkeni ya da `PUT /_control` ile; kabul edil
+           enler ve tüm çağrılar kalıcı kayıtta, `/v1/messages` ve `/_sta
+           ts` ile sorgulanır (DECISIONS §17). | 8, 10 |
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  ok
+  ⎿  Updated docs/ACCEPTANCE.md +8 -8
+      79  | ID   | Senaryo
+                                              | Beklenen davranış
+         
+                                                          | Kaynak
+              | Doğrulama           | Aşama | Durum |
+      80  | ---- | ------------------------------------------------------
+          ----------------------------------- | -------------------------
+          ---------------------------------------------------------------
+          ----------------------------------------------- | -------------
+          --- | ------------------- | ----- | ----- |
+      81  | KT-1 | Kitlede SMS izni olmayan bir kullanıcı var (referans v
+          eri setinde K3).                    | Bu kullanıcı SMS alıcı sa
+          yısına girmez ve SMS almaz. E-posta için de aynısı geçerlidir (
+          K2).                                            | R-04
+              | `DeliveryTest` (K3'e SMS, K2'ye e-posta gitmez) + `make e
+          2e`, 2026-12-02; sayım Aşama 5 | 5, 8  | ✅ |
+      82 -| KT-2 | Kullanıcı, onay ile kendi mesajının gönderimi arasında
+         - iznini geri çekiyor.               | Mesaj gönderilmez ve "atl
+         -andı (izin yok)" olarak sayılır.                               
+         -                                               | R-04; Ö-14    
+         -   | `DeliveryTest` (`consent_withdrawn`, çağrı yok) + deney (`
+         -delivery-load.sh`: 25 kişinin hepsi atlandı), 2026-12-02 | 8   
+         -  | ✅ |                                                       
+      82 +| KT-2 | Kullanıcı, onay ile kendi mesajının gönderimi arasında
+         + iznini geri çekiyor.               | Mesaj gönderilmez ve "atl
+         +andı (izin yok)" olarak sayılır.                               
+         +                                               | R-04; Ö-14    
+         +   | `DeliveryTest` (`consent_withdrawn`, çağrı yok) + deney (`
+         +delivery-load.sh`: 25 kişinin hepsi atlandı), 2026-12-02; 2. tu
+         +r: `DeliveryTest` (hız sınırı slotu ya da 429 beklenirken geri 
+         +çekilen izin: çağrı yok) | 8     | ✅ |                        
+      83  | KT-3 | Kullanıcı onaydan sonra izin veriyor.
+                                              | Bu kullanıcı o kampanyaya
+           eklenmez; alıcı listesi onay anında sabitlenmiştir.
+                                                         | Ö-09
+             | `CampaignAudienceTest` (Aşama 7) + `DeliveryTest` (kitleye
+           sonradan uyan K5'e mesaj yok), 2026-12-02 | 7, 8  | ✅ |
+      84  | KT-4 | Kullanıcının o kanal için adresi yok ya da boş (refera
+          ns veri setinde K4'ün telefonu).    | Bu kullanıcı o kanalın al
+          ıcı sayısına girmez ve ona o kanaldan gönderim denenmez; diğer
+          kanalı doluysa orada sayılır.                   | R-02; Ö-25
+              | `DeliveryTest` (K4'e mesaj ve çağrı yok), 2026-12-02; say
+          ım Aşama 5 | 5, 8  | ✅ |
+      85  | KT-5 | Kişiselleştirme verisi eksik (ör. `first_name` boş).
+                                              | Mesajda ham `{{first_name
+          }}` görünmez ve yedek metin uydurulmaz; değer boş yerleşir. Eks
+          ik alan ve etkilenen kişi sayısı gösterilir; hata verilmez.
+                                                                    | R-0
+          7; Ö-06       | `GenerationEndpointTest` (boş değer sayılır, ha
+          ta değil; Aşama 6) + `DeliveryTest` (boş ad gönderimde boş kalı
+          r), 2026-12-02 | 6, 8  | ✅ |
+     ...
+       94  | ---- | -----------------------------------------------------
+           ------------------------------------------------------ | -----
+           --------------------------------------------------------------
+           --------------------------------------------------------------
+           --------------- | ---------------- | --------- | ----- | -----
+            |
+       95  | ON-1 | Üretim sürerken ya da doğrulama başarısızken onaylanm
+           aya çalışılıyor.                                       | Onay
+           mümkün değildir. Yalnızca tamamlanmış ve doğrulanmış bir tasla
+           k onaylanabilir.
+                           | R-08, R-19       | `GenerationEndpointTest`
+           (hatalı ya da yarım üretim kaydedilmez, onaylanacak kampanya o
+           luşmaz) + `CampaignReviewTest` (onayda kontroller yeniden çalı
+           şır), 2026-12-02 | 7     | ✅ |
+       96  | ON-2 | Düzenleme SMS'i 161 karaktere çıkarıyor.
+                                                                  | Sunuc
+           u düzenlemeyi reddeder; istemci tarafı uyarı olsa bile sunucu
+           kontrolü ayrıca yapılır.
+                           | R-06             | `CampaignReviewTest` (161
+            karakter, 1 / 2 alıcı) + `campaign-check.mjs`, 2026-12-02 | 7
+                | ✅ |
+       97 -| ON-3 | Onay isteği iki kez geliyor: çift tık, ağ tekrarı ya 
+          -da iki sekmeden aynı anda.                             | Kampa
+          -nya bir kez onaylanır. İkinci istek yeni bir gönderim başlatma
+          -z ve "zaten onaylandı" bilgisi döner.                         
+          -                | R-11; Ö-08       | Aşama 7 kısmı (`CampaignC
+          -oncurrencyTest`, `campaign-check.mjs`) + `DeliveryTest` (ikinc
+          -i onay 409, yeni mesaj ve iş yok) + `CampaignConcurrencyTest` 
+          -(eşzamanlı iki onayda 4 mesaj, 4 iş), 2026-12-02 | 7, 8 | ✅ |
+       97 +| ON-3 | Onay isteği iki kez geliyor: çift tık, ağ tekrarı ya 
+          +da iki sekmeden aynı anda.                             | Kampa
+          +nya bir kez onaylanır. İkinci istek yeni bir gönderim başlatma
+          +z ve "zaten onaylandı" bilgisi döner.                         
+          +                | R-11; Ö-08       | Aşama 7 kısmı (`CampaignC
+          +oncurrencyTest`, `campaign-check.mjs`) + `DeliveryTest` (ikinc
+          +i onay 409, yeni mesaj ve iş yok) + `CampaignConcurrencyTest` 
+          +(eşzamanlı iki onayda 4 mesaj, 4 iş), 2026-12-02; 2. tur: `mak
+          +e e2e` (onay sunucuda geçti ama cevabı yolda kayboldu: ekran k
+          +ampanyayı yeniden sorup takip ekranına geçti, tek onay) | 7, 8
+          + | ✅ |                                                       
+       98  | ON-4 | Sekme A metni düzenleyip revizyon 2'yi oluşturuyor. G
+           üncellenmemiş sekme B, revizyon 1'i onaylamaya çalışıyor. | On
+           ay çakışma hatasıyla reddedilir ve B en güncel hali görür. Kim
+           se görmediği bir revizyonu onaylayamaz.
+                          | R-08; Ö-08       | `CampaignReviewTest` + `ca
+           mpaign-check.mjs` (iki sekme), 2026-12-02 | 7     | ✅ |
+       99  | ON-5 | İki sekme aynı taslağı aynı anda kaydediyor.
+                                                                  | Biri
+           çakışma alır; sessizce üzerine yazma olmaz.
+          
+                          | Ö-08             | `CampaignConcurrencyTest`
+           (iki süreçten aynı anda kayıt) + `campaign-check.mjs` (iki sek
+           me), 2026-12-02 | 7     | ✅ |
+      100  | ON-6 | Onaylanmış ya da gönderilmekte olan kampanya düzenlen
+           meye çalışılıyor.                                      | Düzen
+           leme reddedilir. Provider'a giden her mesaj, onaylanan revizyo
+           nun kişiselleştirilmiş hâlidir.
+                          | R-08; Ö-08       | Aşama 7 kısmı (`CampaignRe
+           viewTest`) + `DeliveryTest` ve `make e2e` (provider'a giden me
+           tin, onaylanan revizyonun kişiselleştirilmiş hali), 2026-12-02
+            | 7, 8  | ✅ |
+      101 -| ON-7 | Önizleme ile gönderilen mesaj karşılaştırılıyor.     
+          -                                                       | Aynı 
+          -alıcı için önizlemede görülen metin ile mock provider'a giden 
+          -metin birebir aynıdır.                                        
+          -               | R-08; Ö-06       | `DeliveryTest` (Mehmet'in 
+          -önizlemesi gönderilenle aynı) + `make e2e` (Ayşe), 2026-12-02 
+          -| 8     | ✅ |                                                
+      101 +| ON-7 | Önizleme ile gönderilen mesaj karşılaştırılıyor.     
+          +                                                       | Aynı 
+          +alıcı için önizlemede görülen metin ile mock provider'a giden 
+          +metin birebir aynıdır.                                        
+          +               | R-08; Ö-06       | `DeliveryTest` (Mehmet'in 
+          +önizlemesi gönderilenle aynı) + `make e2e` (Ayşe), 2026-12-02;
+          + 2. tur: `DeliveryTest` + `make e2e` (40 aile emojili konu ve 
+          +12.000 "ğ"li gövde provider'a aynen ulaştı) | 8     | ✅ |    
+      102  | ON-8 | "Üret" düğmesine iki kez basılıyor.
+                                                                  | Ya te
+           k üretim yapılır ya da ikinci sonuç ayrı bir taslak olur; hiçb
+           ir sonuç bir başkasının üzerine sessizce yazılmaz.
+                          | Ö-08             | `tests/Browser/generation-
+           check.mjs` (yarıda kesilen ilk üretim kaydedilmedi, yalnızca i
+           kincisi kampanya oldu) + `GenerationEndpointTest`, 2026-12-02
+           | 6, 7  | ✅ |
+      103  | ON-9 | İncelenen kitle onaydan önce değişiyor: sayılar aynı
+           kalırken kişiler değişiyor ya da bir kişinin izni, adresi veya
+            mesaja yerleşen bilgisi değişiyor. | Onay sessizce verilmez;
+           güncel kitle ve fark (girenler, çıkanlar, bilgisi değişenler)
+           gösterilir. Güncel kitle incelendikten sonra onay verilebilir;
+            onaylanan kitle kişi kişi saklanır. | R-08; Ö-09 | `CampaignA
+           udienceTest` (aynı sayıda farklı kişi; izin, adres, ad ve soya
+           d değişiklikleri; mesajı etkilemeyen değişiklikler onayı engel
+           lemiyor) + `campaign-check.mjs` (audience), 2026-12-02 | 7 |
+           ✅ |
+      104 
+     ...
+      107  | ID    | Senaryo
+                                                                       |
+           Beklenen davranış
+          
+                                                      | Kaynak
+            | Doğrulama                     | Aşama    | Durum |
+      108  | ----- | ----------------------------------------------------
+           ----------------------------------------------------------- |
+           --------------------------------------------------------------
+           --------------------------------------------------------------
+           ------------------------------------------ | -----------------
+            | ----------------------------- | -------- | ----- |
+      109  | GN-1  | Onay kaydedilirken hata oluşuyor ya da işlem başarıy
+           la tamamlanıyor.                                            |
+           Onay kaydı ile gönderim işleri birlikte oluşur ya da hiçbiri o
+           luşmaz. "Onaylandı ama hiç gönderilmedi" ya da "gönderildi ama
+            onaylı değil" durumu oluşmaz.              | R-08, R-09; T-04
+             | Aşama 2 (`QueueAtomicityTest`) + `DeliveryTest` (`jobs` ya
+           zımı başarısız olunca onay, mesaj ve iş kalmaz), 2026-12-02 |
+           2, 8     | ✅ |
+      110 -| GN-2  | Bir gönderim işi birden fazla kez çalışıyor: paralel
+          - worker, retry ya da çökme sonrası yeniden çalışma.         | 
+          -İşin tekrar çalışması bir hata sayılmaz. Aynı mesaj provider'a
+          - yine yalnızca bir kez ulaşır.                                
+          -                                           | R-11; T-15, Ö-11 
+          - | Aşama 2 deneyi + `DeliveryTest` (yeniden kuyruğa konan iş, 
+          -`sending`'de kalan mesaj) + `delivery-load.sh` (`SIGKILL`, res
+          -tart; çift teslim yok), 2026-12-02 | 2, 8, 10 | ✅ |          
+      111 -| GN-3  | Seed'in tamamına gönderim yapılıyor.                
+          -                                                            | 
+          -Her kanal için, herhangi bir 1 saniyelik pencerede provider'a 
+          -giden mesaj sayısı 100'ü geçmez.                              
+          -                                           | R-10; Ö-13       
+          - | `ChannelRateLimiterTest`, `ChannelRateLimiterRaceTest` + öl
+          -çüm (`delivery-load.sh`, 4 çalıştırma; en çok SMS 88, e-posta 
+          -96 çağrı/sn), 2026-12-02 | 11 | ✅ |                          
+      110 +| GN-2  | Bir gönderim işi birden fazla kez çalışıyor: paralel
+          + worker, retry ya da çökme sonrası yeniden çalışma.         | 
+          +İşin tekrar çalışması bir hata sayılmaz. Aynı mesaj provider'a
+          + yine yalnızca bir kez ulaşır.                                
+          +                                           | R-11; T-15, Ö-11 
+          + | Aşama 2 deneyi + `DeliveryTest` (yeniden kuyruğa konan iş, 
+          +`sending`'de kalan mesaj) + `delivery-load.sh` (`SIGKILL`, res
+          +tart; çift teslim yok), 2026-12-02; 2. tur: `DeliveryConcurren
+          +cyTest` (aynı mesajı aynı anda iki süreç: tek çağrı) + `Delive
+          +ryTest` (çağrı sürerken gelen ikinci çalıştırma çağrı yapmaz) 
+          +| 2, 8, 10 | ✅ |                                             
+      111 +| GN-3  | Seed'in tamamına gönderim yapılıyor.                
+          +                                                            | 
+          +Her kanal için, herhangi bir 1 saniyelik pencerede provider'a 
+          +giden mesaj sayısı 100'ü geçmez.                              
+          +                                           | R-10; Ö-13       
+          + | `ChannelRateLimiterTest`, `ChannelRateLimiterRaceTest` + öl
+          +çüm (`delivery-load.sh`, 4 çalıştırma; en çok SMS 88, e-posta 
+          +96 çağrı/sn), 2026-12-02; 2. tur: `DeliveryRateTest` (gerçek z
+          +amanda 160 yanıt kaybı, çağrı + durum sorgusu = 320 çağrı, en 
+          +çok 100/sn; sorgular slot almasa 192/sn) | 11 | ✅ |          
+      112  | GN-4  | Provider geçici bir hata (5xx) ya da zaman aşımı dön
+           dürüyor.                                                    |
+           Mesaj retry stratejisine göre yeniden denenir. Sonunda ya başa
+           rılı olur ya da azami denemeden sonra "başarısız" işaretlenir.
+            Hiçbir mesaj sessizce kaybolmaz.            | R-12, R-23; Ö-1
+           2  | `DeliveryTest` (503'ten sonra başarı; 6 denemeden sonra `
+           failed`) + `delivery-load.sh`, 2026-12-02 | 10       | ✅ |
+      113 -| GN-5  | Provider 429 döndürüyor.                            
+          -                                                            | 
+          -Gönderim yavaşlar ve bekler; varsa `Retry-After` başlığına uyu
+          -lur. Mesajlar sonunda gönderilir ve hız sınırı aşılmaz.       
+          -                                           | R-10, R-23; Ö-12 
+          - | `DeliveryTest` (kanal `Retry-After` kadar bekler) + `Channe
+          -lRateLimiterTest` + `make e2e` + ölçüm, 2026-12-02 | 10, 11   
+          -| ✅ |                                                        
+      113 +| GN-5  | Provider 429 döndürüyor.                            
+          +                                                            | 
+          +Gönderim yavaşlar ve bekler; varsa `Retry-After` başlığına uyu
+          +lur. Mesajlar sonunda gönderilir ve hız sınırı aşılmaz.       
+          +                                           | R-10, R-23; Ö-12 
+          + | `DeliveryTest` (kanal `Retry-After` kadar bekler) + `Channe
+          +lRateLimiterTest` + `make e2e` + ölçüm, 2026-12-02; 2. tur: `D
+          +eliveryTest` (`Retry-After` 600 sn kısaltılmaz; durum sorgusun
+          +un 429'u da beklenir; süre sınırının ötesindeki bekleme mesajı
+          + hemen kapatır) | 10, 11   | ✅ |                             
+      114  | GN-6  | Provider yavaş yanıt veriyor.
+                                                                       |
+           İstek tanımlı zaman aşımında kesilir ve geçici hata gibi ele a
+           lınır. Yavaş yanıtlar worker'ları süresiz bekletmez.
+                                                      | R-23; Ö-12
+            | `delivery-load.sh` (%1 yavaş yanıt, 5 sn > 3 sn zaman aşımı
+           ; hepsi sonuçlandı) + `DeliveryTest` (yanıtsız çağrı), 2026-12
+           -02 | 10       | ✅ |
+      115 -| GN-7  | Provider mesajı kabul ediyor ama yanıt worker'a ulaş
+          -mıyor (yanıt kaybı).                                        | 
+          -Yeniden deneme aynı mesajı ikinci kez teslim ettirmez. Mock pr
+          -ovider'ın kaydında o kişi o mesajı bir kez almıştır.          
+          -                                           | R-11; Ö-11       
+          - | `DeliveryTest` + mock provider testi + `delivery-load.sh` (
+          -yanıtı kaybolan 222 çağrı, tek teslim), 2026-12-02 | 10       
+          -| ✅ |                                                        
+      115 +| GN-7  | Provider mesajı kabul ediyor ama yanıt worker'a ulaş
+          +mıyor (yanıt kaybı).                                        | 
+          +Yeniden deneme aynı mesajı ikinci kez teslim ettirmez. Mock pr
+          +ovider'ın kaydında o kişi o mesajı bir kez almıştır.          
+          +                                           | R-11; Ö-11       
+          + | `DeliveryTest` + mock provider testi + `delivery-load.sh` (
+          +yanıtı kaybolan 222 çağrı, tek teslim), 2026-12-02; 2. tur: `D
+          +eliveryTest` (boş 200 kabul sayılmaz; çağrı ve sorgu için) | 1
+          +0       | ✅ |                                                
+      116  | GN-8  | Provider kalıcı bir hata döndürüyor (ör. geçersiz nu
+           mara, 4xx).                                                 |
+           Mesaj yeniden denenmez ve hata nedeniyle birlikte "başarısız"
+           işaretlenir.
+                                                      | R-12; Ö-12
+            | `DeliveryTest` (422 bir kez denenir, `failed` ve nedeni), 2
+           026-12-02 | 10       | ✅ |
+      117 -| GN-9  | Gönderim ortasında worker durduruluyor ya da çöküyor
+          -, sonra yeniden başlıyor.                                   | 
+          -Yarıda kalan iş yeniden çalışabilir. Kalan mesajlar gönderilme
+          -ye devam eder; hiçbir mesaj kaybolmaz ya da iki kez gönderilme
+          -z.                                         | R-09, R-11; T-15 
+          - | Aşama 2 deneyi + `delivery-load.sh` (iki worker `SIGKILL`, 
+          -sonra `restart app queue`; hepsi sonuçlandı, çift teslim yok),
+          - 2026-12-02 | 2, 10 | ✅ |                                    
+      117 +| GN-9  | Gönderim ortasında worker durduruluyor ya da çöküyor
+          +, sonra yeniden başlıyor.                                   | 
+          +Yarıda kalan iş yeniden çalışabilir. Kalan mesajlar gönderilme
+          +ye devam eder; hiçbir mesaj kaybolmaz ya da iki kez gönderilme
+          +z.                                         | R-09, R-11; T-15 
+          + | Aşama 2 deneyi + `delivery-load.sh` (iki worker `SIGKILL`, 
+          +sonra `restart app queue`; hepsi sonuçlandı, çift teslim yok),
+          + 2026-12-02; 2. tur: `DeliveryTest` (altıncı denemede duran ça
+          +lıştırmadan sonra 7. çağrı yok, sonuç sorgulanır) + `DeliveryC
+          +oncurrencyTest` (sonuç yazılırken veritabanı hatası: tek kabul
+          +; hata sürerse `unknown`, `failed` değil) | 2, 10 | ✅ |      
+      118  | GN-10 | Aynı gönderim tekrar tetikleniyor: onay endpoint'ine
+            yinelenen istek ya da aynı işin yeniden kuyruğa girmesi.   |
+           Aynı kişiye aynı mesaj ikinci kez gitmez.
+          
+                                                      | R-11; Ö-11
+            | `DeliveryTest` (yinelenen onay ve yeniden kuyruğa konan iş)
+           , 2026-12-02 | 8        | ✅ |
+      119  | GN-11 | `app` ve `queue` konteynerleri gönderim sırasında ye
+           niden başlatılıyor.                                         |
+           Gönderim durumu kaybolmaz ve takip kaldığı yerden sürer.
+          
+                                                      | R-09
+            | `delivery-load.sh` (`restart app queue`; takip endpoint'i k
+           aldığı yerden sürer) + `make e2e` (yenileme), 2026-12-02 | 8
+                 | ✅ |
+      120  | GN-12 | Seed'in tamamına iki kanaldan gönderim yapılıyor.
+                                                                       |
+           Gönderim hız sınırını aşmadan tamamlanır. Toplam süre ve kanal
+            başına gözlenen en yüksek mesaj/sn kayda geçirilir.
+                                                      | R-10, R-22
+            | ölçüm (`delivery-load.sh`: 4.229 mesaj, 75–95 sn, en çok SM
+           S 88 / e-posta 96 çağrı/sn), 2026-12-02 | 11       | ✅ |
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  ok
+  ⎿  Updated docs/PLAN.md +23 -4
+      534  - [x] `make check` geçti: Pint, ESLint, Prettier, Larastan, vu
+           e-tsc, PHPUnit 142 test (1.289 doğrulama) ve Vitest
+      535        31 test (mock provider'ın kendi 4 testi dahil).
+      536 
+      537 +**İkinci tur** (2026-12-02; kullanıcının soruları, kararlar DE
+          +CISIONS §17–18). Bulunan her hata önce eski kodda kalan       
+      538 +bir testle gösterildi, sonra düzeltildi:                      
+      539 +                                                              
+      540 +- [x] Uzun metin: 40 aile emojili konu (ekranda 40 karakter, 2
+          +80 kod noktası) onayda 500 veriyordu, çünkü                   
+      541 +      `messages.subject` `varchar(255)` idi. Ekranda ham SQL h
+          +atası görünüyordu. Sütunlar yeni migration ile `text`         
+      542 +      yapıldı. `DeliveryTest` eski şemada 500 aldı; düzeltmeyl
+          +e konu ve 12.000 "ğ"li gövde provider'a aynen ulaştı.         
+      543 +- [x] Mock provider gövdeyi 64 KB ile sınırlıyordu; kaçışlı JS
+          +ON'da 12.000 "ğ" yaklaşık 72 KB eder. Vitest testi            
+      544 +      eski kodda 400 aldı. Sınır artık 1 MiB ve bayt sayılıyor
+          +; iki parçaya bölünmüş "ğ" de bozulmuyor.                     
+      545 +- [x] Cevabı kaybolan onay: ekran, onay sunucuda geçmiş olsa d
+          +a "Onay verilmedi" diyordu. Artık cevapsız (bağlantı          
+      546 +      hatası ya da 5xx) onayda kampanyayı yeniden okuyor. Play
+          +wright'ta onay isteği sunucuya ulaştıktan sonra cevabı        
+      547 +      düşürüldü: ekran takip ekranına geçti, tek onay. Bu test
+          +in eski ekran kodunda kaldığı çalıştırılarak                  
+      548 +      gösterilmedi.                                           
+      549 +- [x] `make e2e`, 3 test geçti (1,1 dk): önceki iki akış (ikin
+          +cisine cevabı kaybolan onay eklendi) ve uzun metinler.        
+      550 +      Uzun metin testi düzeltmeden önceki çalıştırmada onayda 
+          +kaldı; bu hata böyle bulundu.                                 
+      551 +- [x] `make check` geçti: PHPUnit 152 test (1.361 doğrulama), 
+          +Vitest 32 test, Pint, ESLint, Prettier, Larastan,             
+      552 +      vue-tsc.                                                
+      553 +- Tarayıcı kontrolleri (`tests/Browser/*.mjs`) bu turda çalışt
+          +ırılmadı. Geliştirme veritabanına ve provider'ına             
+      554 +  yazıyorlar; kullanıcı testlerin geliştirme verisine dokunmam
+          +asını istedi.                                                 
+      555 +                                                              
+      556  **Kabul senaryoları:** AK-5, AK-6, AK-7, AK-8, GN-1, GN-2, GN-
+           10, GN-11, GN-13, KT-1, KT-2, KT-3, KT-4, KT-5,
+      557  KT-7, KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS
+           -9
+      558 
+     ...
+      630          ulaşmadı. Provider'ın bilmediğimiz bir kaydı yoktu; he
+           r `sent` provider'da vardı ve metni ile adresi
+      631          onaylananla aynıydı. 25 SMS'in hepsi `skipped` oldu ve
+            hiçbiri izin geri çekildikten sonra provider'a
+      632          ulaşmadı.
+      614 -      - 3. çalıştırma bir hata buldu: 2 mesaj `failed` görünüy
+          -ordu ama provider onları kabul etmişti. Yığın deneyin         
+      615 -        sonunda silindiği için hangi yolun yaşandığı kayıtlard
+          -an doğrulanamadı. Kodda bu sonuca götüren iki yol             
+      616 -        bulundu ve ikisi de düzeltildi (DECISIONS §18). Betik 
+          -artık böyle bir durumda ilgili mesajları yazdırıyor.          
+      617 -        Düzeltmeden sonra 4. çalıştırmada provider'da hiçbir `
+          -failed` ya da `skipped` mesaj yok.                            
+      633 +      - 3. çalıştırma kaldı: 2 mesaj `failed` görünüyordu ama 
+          +provider onları kabul etmişti. **Nedeni bulunamadı**,         
+      634 +        çünkü yığın deneyin sonunda kayıtlarıyla silinmişti. K
+          +odda bu sonuca götürebilecek iki yol düzeltildi               
+      635 +        (DECISIONS §18), ama hatanın bunlardan geldiği kanıtla
+          +nmadı; çözüldü sayılmaz. Betik artık kayıtları saklıyor       
+      636 +        (aşağıda, ikinci tur).                                
+      637        - 4. çalıştırma: 4.179 `sent`, 25 `failed` (provider'ın
+           25 reddi), 25 `skipped`, 0 `unknown`. Denemeler:
+      638          1×3.498, 2×584, 3×97, 4×20, 5×4, 6×1. Yanıtı kaybolan
+           222 çağrının hepsinin sonucu öğrenildi.
+      639  - [x] Gönderim ortasında worker çökmesi ve `restart`: aynı den
+           eyde gönderim tamamlandı, çift teslim yok.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Yük deneyinin 6. ve 7. çalıştırmaları bitince eski ekran kodunu geçici olarak
+  geri koyup "kaybolan onay cevabı" testinin eskide kaldığını göstereceğim.
+  Ardından Makefile'daki restart hedefine bakarak geliştirme yığınını yeni
+  migration ile yeniden başlatacağım. · summary
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Monitor(load experiment runs 6 and 7 finishing)
+  ⎿  Monitor started · task b6jp9tnz6 · timeout 20m
+
+● Deney sürerken değişikliklerin son halini gözden geçiriyorum: MessageSender'ın
+  test dışında kalan bir yolu var mı, diff'e bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor event: "load experiment runs 6 and 7 finishing"
+  run 6 exit 0
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● 6. çalıştırma da tüm kontrollerden geçti. 7.'yi bekliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor(load experiment run 7 finishing)
+  ⎿  Monitor started · task bto0rlumo · timeout 15m
+
+  Ran 2 shell commands (ctrl+o to expand)
+● Belge metni hazır; 7. çalıştırmanın sonucu gelince sayıları ekleyeceğim.
+
+  Read 1 file (ctrl+o to expand)
+
+● Yük deneyinin 7. çalıştırması hâlâ sürüyor, bitince haber gelecek.
+
+✻ Worked for 34m 29s · done 5:02 PM
+
+● Background command "Run the load experiment three times, keeping records"
+  completed (exit code 0)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Monitor "load experiment runs 6 and 7 finishing" stream ended
+
+● Monitor "load experiment run 7 finishing" stream ended
+  ⎿  Read ../../../../tmp/claude-1000/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c
+     705f0a9-e1f4-4440-9f91-0549ff745df0/tasks/blhrql7xh.output (5 lines)
+  ⎿  Read database/migrations/2026_12_03_000002_widen_message_text_columns.php 
+     (31 lines)
+  ⎿  Referenced file tests/Experiments/delivery-load.sh
+  ⎿  Read ../../../../tmp/claude-1000/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c
+     705f0a9-e1f4-4440-9f91-0549ff745df0/scratchpad/delivery-load-4.log (36 
+     lines)
+  ⎿  Read tests/e2e/delivery.spec.ts (244 lines)
+  ⎿  Skills restored (claude-api)
+
+● Üç çalıştırma da (5, 6, 7) bütün kontrollerden geçti. Sonuçları PLAN'a
+  işliyorum.
+
+● Bash(S=/tmp/claude-1000/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c705f0a9-e1f4
+      -4440-9f91-0549ff745df0/scratchpad; grep -c "^FAIL"
+      $S/delivery-load-7.log; python3 $S/…)
+  ⎿  0
+     ok
+     537:**İkinci tur** (2026-12-02; kullanıcının soruları, kararlar DECISI
+     … +8 lines (ctrl+o to expand)
+  ⎿  Updated docs/PLAN.md +44
+      638          1×3.498, 2×584, 3×97, 4×20, 5×4, 6×1. Yanıtı kaybolan
+           222 çağrının hepsinin sonucu öğrenildi.
+      639  - [x] Gönderim ortasında worker çökmesi ve `restart`: aynı den
+           eyde gönderim tamamlandı, çift teslim yok.
+      640 
+      641 +**İkinci tur** (2026-12-02; kullanıcının soruları, kararlar DE
+          +CISIONS §18). Bulunan her hata önce eski kodda kalan bir      
+      642 +testle gösterildi, sonra düzeltildi. Eski `MessageSender` ve `
+          +ProviderClient` geri konunca yeni testlerden 7'si kaldı.      
+      643 +                                                              
+      644 +- [x] Altıncı denemede duran çalıştırma (`DeliveryTest`): eski
+          + kod 7. çağrıyı yapıyordu. Artık 7. çağrı yok, son            
+      645 +      çağrının sonucu sorgulanıyor. Provider kaydetmişse `sent
+          +`, kaydetmemişse `unknown` (`failed` değil).                  
+      646 +- [x] Aynı mesaja iki çalıştırma:                             
+      647 +      - `DeliveryConcurrencyTest`: kendi oturumları olan iki s
+          +üreç aynı anda aynı mesajı aldı. Eski kodda ikisi de          
+      648 +        çağırdı. Artık tek çağrı yapılıyor; diğer süreç çağırm
+          +adan 30 sn sonra kontrol için dönüyor.                        
+      649 +      - `DeliveryTest`: çağrı sürerken gelen ikinci çalıştırma
+          + eski kodda ikinci çağrıyı yapıyordu, artık yapmıyor.         
+      650 +- [x] Sonuç yazılırken veritabanı hatası (`DeliveryConcurrency
+          +Test`, gerçek PostgreSQL hatası). Provider kabul etti         
+      651 +      ama `sent` yazılamadı:                                  
+      652 +      - Bir kerelik hatada mesaj 2. denemede aynı anahtarla `s
+          +ent` oldu; provider'da tek kayıt var.                         
+      653 +      - Hata sürünce iş 3 hatadan sonra sonlandı. Mesaj `unkno
+          +wn` oldu: `failed` değil, `sending`'de takılı da değil.       
+      654 +                                                              
+      655 +      Bu test eski kodda da geçti; bu durum zaten doğru işliyo
+          +rdu. Test düzeneğinin worker'ına cache verilmediği            
+      656 +      için `maxExceptions` testlerde hiç devreye girmiyordu; d
+          +üzeltildi.                                                    
+      657 +- [x] Beklerken geri çekilen izin (`DeliveryTest`): hız sınırı
+          + slotu beklenirken geri çekilen izin eski kodda çağrıyı       
+      658 +      durdurmuyordu; artık izin çağrıdan hemen önce okunuyor. 
+          +429 beklemesi sırasında geri çekilen izin zaten               
+      659 +      çalışıyordu; test edildi.                               
+      660 +- [x] `Retry-After` (`DeliveryTest`): 600 sn eski kodda 300 sn
+          +'ye kısalıyordu; durum sorgusunun 429'u (7 sn) yok            
+      661 +      sayılıp 1 sn sonra çağrı yapılıyordu. Artık her iki kana
+          +lda da sonraki her çağrı istenen sürenin tamamı               
+      662 +      dolduktan sonra yapılıyor. Mesajın 60 dakikalık süre sın
+          +ırını aşan bir bekleme (7.200 sn) mesajı hemen                
+      663 +      nedeniyle `failed` yapıyor; o kanala daha erken çağrı yo
+          +k.                                                            
+      664 +- [x] Boş 200 (`DeliveryTest`): eski kod "gönderildi" sayıyord
+          +u ve provider'da kayıt yoktu. Artık belirsiz sayılıyor;       
+      665 +      durum sorgulanıyor, mesaj aynı anahtarla yeniden gönderi
+          +lince provider'ın kimliğiyle `sent` oluyor.                   
+      666 +- [x] Deney kayıtları: `delivery-load.sh` artık her çalıştırma
+          +da kendi çıktısını, `messages`, `jobs`, `failed_jobs`         
+      667 +      tablolarını, provider'ın deposunu (kabul edilen mesajlar
+          + ve gelen her çağrı) ve app / worker / provider               
+      668 +      loglarını `storage/experiments/delivery-load/<zaman>/` a
+          +ltında saklıyor (git dışında, çalıştırma başına               
+      669 +      yaklaşık 9 MB).                                         
+      670 +- [x] Deney, değişikliklerden sonra 3 çalıştırma (5–7), aynı a
+          +yarlarla. Her biri bütün kontrollerden geçti:                 
+      671 +      - 5: 103,9 sn; 4.184 `sent`, 20 `failed`, 25 `skipped`, 
+          +0 `unknown`; en çok 6 deneme.                                 
+      672 +      - 6: 87,9 sn; 4.179 `sent`, 25 `failed`, 25 `skipped`, 0
+          + `unknown`; en çok 5 deneme.                                  
+      673 +      - 7: 96,9 sn; 4.184 `sent`, 20 `failed`, 25 `skipped`, 0
+          + `unknown`; en çok 5 deneme.                                  
+      674 +                                                              
+      675 +      Provider'da `failed` ya da `skipped` görünen hiçbir mesa
+          +j yok. 3. çalıştırmadaki hata tekrar görülmedi; bu,           
+      676 +      nedeninin bulunduğu anlamına gelmez. Kayıtlar: `20261202
+          +T135823Z`, `20261202T140018Z`, `20261202T140157Z`.            
+      677 +                                                              
+     … +16 lines (ctrl+o to expand)
+
+● Yazdığım her iddiayı testlerin gerçekte ne yaptığıyla karşılaştırıyorum.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  **İkinci tur** (2026-12-02; kullanıcının soruları, kararlar DECISIONS
+     §18). Bulunan her hata önce eski kodda kalan bir
+     testle gösterildi, sonra düzeltildi. Eski `MessageSender` ve `Provider
+     … +45 lines (ctrl+o to expand)
+  ⎿  Updated docs/PLAN.md +2 -2
+      655        Bu test eski kodda da geçti; bu durum zaten doğru işliyo
+           rdu. Test düzeneğinin worker'ına cache verilmediği
+      656        için `maxExceptions` testlerde hiç devreye girmiyordu; d
+           üzeltildi.
+      657  - [x] Beklerken geri çekilen izin (`DeliveryTest`): hız sınırı
+            slotu beklenirken geri çekilen izin eski kodda çağrıyı
+      658 -      durdurmuyordu; artık izin çağrıdan hemen önce okunuyor. 
+          -429 beklemesi sırasında geri çekilen izin zaten               
+      659 -      çalışıyordu; test edildi.                               
+      658 +      durdurmuyordu; artık izin çağrıdan hemen önce okunuyor. 
+          +Aynı testte 429 beklemesi sırasında geri çekilen izin de      
+      659 +      ikinci çağrıyı durduruyor. Bu kısım eski kodda ayrıca de
+          +nenmedi.                                                      
+      660  - [x] `Retry-After` (`DeliveryTest`): 600 sn eski kodda 300 sn
+           'ye kısalıyordu; durum sorgusunun 429'u (7 sn) yok
+      661        sayılıp 1 sn sonra çağrı yapılıyordu. Artık her iki kana
+           lda da sonraki her çağrı istenen sürenin tamamı
+      662        dolduktan sonra yapılıyor. Mesajın 60 dakikalık süre sın
+           ırını aşan bir bekleme (7.200 sn) mesajı hemen
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿   CLAUDE.md            |  45 ++++++++---
+      DECISIONS.md         | 210 ++++++++++++++++++++++++++++++++++++++++++
+     +++++++--
+     … +6 lines (ctrl+o to expand)
+  ⎿  Updated docs/PLAN.md +1 -1
+      660  - [x] `Retry-After` (`DeliveryTest`): 600 sn eski kodda 300 sn
+           'ye kısalıyordu; durum sorgusunun 429'u (7 sn) yok
+      661        sayılıp 1 sn sonra çağrı yapılıyordu. Artık her iki kana
+           lda da sonraki her çağrı istenen sürenin tamamı
+      662        dolduktan sonra yapılıyor. Mesajın 60 dakikalık süre sın
+           ırını aşan bir bekleme (7.200 sn) mesajı hemen
+      663 -      nedeniyle `failed` yapıyor; o kanala daha erken çağrı yo
+          -k.                                                            
+      663 +      `failed` yapıyor ve nedenini yazıyor; o kanala daha erke
+          +n çağrı yok.                                                  
+      664  - [x] Boş 200 (`DeliveryTest`): eski kod "gönderildi" sayıyord
+           u ve provider'da kayıt yoktu. Artık belirsiz sayılıyor;
+      665        durum sorgulanıyor, mesaj aynı anahtarla yeniden gönderi
+           lince provider'ın kimliğiyle `sent` oluyor.
+      666  - [x] Deney kayıtları: `delivery-load.sh` artık her çalıştırma
+           da kendi çıktısını, `messages`, `jobs`, `failed_jobs`
+
+● Belgeler güncellendi; şimdi eski approve() kodunun gerçekten kaldığını
+  kanıtlamak için o e2e testini geçici olarak geri koyup çalıştıracağım. 
+  · summary
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● E2E uygulaması public/build'i sunduğu için eski kodu ayrıca derleyip yalnızca
+  o testi çalıştıracağım; dosya trap ile geri konacak ve sonra yeniden
+  derlenecek. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Eski kodda test kaldı: ekran takip ekranına geçmedi. Ekranda ne yazdığına
+  bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Eski kodda ekran "Onay verilmedi: Sunucuya ulaşılamadı." yazdı, oysa onay
+  sunucuda geçmişti. Hata böylece gösterilmiş oldu; PLAN'daki "gösterilmedi"
+  notunu bu sonuçla değiştiriyorum.
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  app running
+     db running
+     fake-anthropic running
+     … +6 lines (ctrl+o to expand)
+  ⎿  Updated docs/PLAN.md +2 -2
+      544        eski kodda 400 aldı. Sınır artık 1 MiB ve bayt sayılıyor
+           ; iki parçaya bölünmüş "ğ" de bozulmuyor.
+      545  - [x] Cevabı kaybolan onay: ekran, onay sunucuda geçmiş olsa d
+           a "Onay verilmedi" diyordu. Artık cevapsız (bağlantı
+      546        hatası ya da 5xx) onayda kampanyayı yeniden okuyor. Play
+           wright'ta onay isteği sunucuya ulaştıktan sonra cevabı
+      547 -      düşürüldü: ekran takip ekranına geçti, tek onay. Bu test
+          -in eski ekran kodunda kaldığı çalıştırılarak                  
+      548 -      gösterilmedi.                                           
+      547 +      düşürüldü: ekran takip ekranına geçti, tek onay. Eski `a
+          +pprove()` geri konup yalnızca bu test çalıştırılınca          
+      548 +      test kaldı: ekran "Onay verilmedi: Sunucuya ulaşılamadı.
+          +" yazdı ve onay düğmesi açık kaldı.                           
+      549  - [x] `make e2e`, 3 test geçti (1,1 dk): önceki iki akış (ikin
+           cisine cevabı kaybolan onay eklendi) ve uzun metinler.
+      550        Uzun metin testi düzeltmeden önceki çalıştırmada onayda
+           kaldı; bu hata böyle bulundu.
+      551  - [x] `make check` geçti: PHPUnit 152 test (1.361 doğrulama),
+           Vitest 32 test, Pint, ESLint, Prettier, Larastan,
+
+● Kodda değişiklik yok, geçici dosya da aynen geri geldi; yine de istediğin son
+  kanıt için make check ve make e2e'yi şimdi baştan çalıştırıyorum. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Her ikisi de geçti: make check (152 PHPUnit, 32 Vitest, lint) ve make e2e 3/3.
+  Şimdi geliştirme yığınını yeniden başlatıp yeni migration'ı (yalnızca sütun
+  tipini genişletiyor, veri silmiyor) uygulayacağım. · summary
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  psql: error: connection to server on socket "/var/run/postgresql/.s.PG
+     SQL.5432" failed: FATAL:  role "root" does not exist
+      Container campaign-composer-queue-1  Started
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated docs/PLAN.md +1 -1
+      546        hatası ya da 5xx) onayda kampanyayı yeniden okuyor. Play
+           wright'ta onay isteği sunucuya ulaştıktan sonra cevabı
+      547        düşürüldü: ekran takip ekranına geçti, tek onay. Eski `a
+           pprove()` geri konup yalnızca bu test çalıştırılınca
+      548        test kaldı: ekran "Onay verilmedi: Sunucuya ulaşılamadı.
+           " yazdı ve onay düğmesi açık kaldı.
+      549 -- [x] `make e2e`, 3 test geçti (1,1 dk): önceki iki akış (ikin
+          -cisine cevabı kaybolan onay eklendi) ve uzun metinler.        
+      549 +- [x] `make e2e`, 3 test geçti (1,1 dk; belgeler güncellendikt
+          +en sonraki son çalıştırma 51,9 sn): önceki iki akış (ikincisin
+          +e cevabı kaybolan onay eklendi) ve uzun metinler.             
+      550        Uzun metin testi düzeltmeden önceki çalıştırmada onayda
+           kaldı; bu hata böyle bulundu.
+      551  - [x] `make check` geçti: PHPUnit 152 test (1.361 doğrulama),
+           Vitest 32 test, Pint, ESLint, Prettier, Larastan,
+      552        vue-tsc.
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(python3 - <<'EOF'
+      import pathlib…)
+  ⎿  personal/secret scan done
+     > **Durum:** Aşama 0–8, 10 ve 11 tamamlandı: proje iskeleti, gereksini
+     m belgeleri, atomik kuyruk ve streaming
+     … +8 lines (ctrl+o to expand)
+  ⎿  Updated docs/PLAN.md +2
+      550        Uzun metin testi düzeltmeden önceki çalıştırmada onayda
+           kaldı; bu hata böyle bulundu.
+      551  - [x] `make check` geçti: PHPUnit 152 test (1.361 doğrulama),
+           Vitest 32 test, Pint, ESLint, Prettier, Larastan,
+      552        vue-tsc.
+      553 +- [x] Geliştirme yığını (`make restart`): yeni migration uygul
+          +andı (`messages.subject` artık `text`), worker'lar ve         
+      554 +      mock provider yeni kodla çalışıyor. 3.000 alıcı, 6.402 o
+          +lay, 35 kampanya ve 1.504 mesaj korunuyor.                    
+      555  - Tarayıcı kontrolleri (`tests/Browser/*.mjs`) bu turda çalışt
+           ırılmadı. Geliştirme veritabanına ve provider'ına
+      556    yazıyorlar; kullanıcı testlerin geliştirme verisine dokunmam
+           asını istedi.
+      557 
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Senin sorduğun her durum için test yazdım. Yedisi eski kodda hata gösterdi,
+  iki hata da uçtan uca testlerde çıktı; hepsini düzelttim. make check ve make 
+  e2e geçiyor. 3. yük deneyinin nedeni hâlâ bilinmiyor, o yüzden çözüldü
+  demiyorum.
+
+  Sorduğun durumlar
+
+  - Aynı mesaj iki worker'a düşerse: hataydı, ikisi de provider'ı çağırıyordu.
+    Artık bir deneme numarasıyla alınıyor: biri çağırıyor, diğeri çağırmadan
+    geri çekiliyor. Bunu aynı anda çalışan iki ayrı süreçle denedim.
+  - Worker 6. denemede kapanırsa: hataydı, 7. çağrı yapılıyordu. Artık 7. çağrı
+    yok; 6.'nın sonucu durum sorgusuyla öğreniliyor. Provider mesajı aldıysa
+    sent, almadıysa unknown oluyor, failed değil.
+  - İş biterken veritabanı hatası: bu durum zaten doğru çalışıyormuş; gerçek bir
+    PostgreSQL hatasıyla test ettim.
+    - Hata bir kez olursa mesaj aynı anahtarla yeniden deneniyor ve sent oluyor;
+      provider'da tek kayıt var.
+    - Hata sürerse 3 denemeden sonra unknown oluyor; beklemede takılı kalmıyor.
+    - Test düzeneğinde de bir eksik çıktı: iş başına hata sınırı (maxExceptions)
+      testlerde hiç devreye girmiyordu. Düzelttim.
+  - Kota beklerken izin kaldırılırsa: hataydı, hız sınırı beklenirken kaldırılan
+    izin çağrıyı durdurmuyordu. İzin artık her beklemeden sonra, çağrıdan hemen
+    önce okunuyor. 429 beklemesi sırasında kaldırılan izin de aynı testte
+    çağrıyı durduruyor.
+  - Sağlayıcının bekle dediği süre (Retry-After): hataydı. 600 sn, 300 sn'ye
+    kısalıyordu; durum sorgusuna gelen 429 ise yok sayılıyordu. İkisi de
+    düzeldi. Bekleme mesajın 60 dakikalık süre sınırını aşıyorsa mesaj beklemede
+    kalmıyor, nedeni yazılıp hemen failed oluyor.
+  - Saniyede 100 sınırı: provider'a giden gerçek çağrılarda, gerçek zamanda
+    ölçtüm (320 çağrı: gönderimler ve durum sorguları). En çok 100 çıktı. Durum
+    sorguları hız sınırından muaf tutulunca aynı test 192/sn ölçüp kalıyor. Yük
+    deneyinde en çok SMS 84–93, e-posta 95–96 çıktı.
+  - Boş 200: hataydı, "gönderildi" sayılıyordu. Artık provider'ın mesaj kimliği
+    yoksa kabul sayılmıyor; durum sorgulanıyor.
+  - Onay geçti ama cevap ekrana ulaşmadı: hataydı. Eski kodla e2e testini
+    çalıştırdım: onay sunucuda geçtiği halde ekran "Onay verilmedi: Sunucuya
+    ulaşılamadı." yazdı. Artık ekran kampanyayı yeniden okuyor ve onaylandıysa
+    takip ekranına geçiyor.
+  - 40 aile emojili konu ve 12.000 "ğ"li gövde: iki hata çıktı.
+    - Konu sütunu 255 kod noktasıyla sınırlıydı. 40 aile emojisi ekranda 40
+      karakter ama 280 kod noktası; onay 500 veriyor, ekranda ham SQL hatası
+      görünüyordu. Sütunlar yeni bir migration ile text oldu.
+    - Mock provider gövdeyi 64 KB ile sınırlıyordu. 12.000 "ğ" JSON'da yaklaşık
+      72 KB ediyor ve mesaj 400 alıyordu. Sınır artık 1 MiB.
+
+    Şimdi ikisi de provider'a harfi harfine ulaşıyor.
+
+  3. yük deneyi
+
+  Değişikliklerden sonra deneyi üç kez daha çalıştırdım (5–7); üçü de bütün
+  kontrollerden geçti. Deney artık her çalıştırmanın kayıtlarını
+  storage/experiments/delivery-load/ altında saklıyor (git dışında, çalıştırma
+  başına yaklaşık 9 MB).
+
+  3. çalıştırmadaki hatanın nedeni bulunamadı. Düzelttiğim iki koddan birinden
+     gelmiş olabilir ama kanıt yok; belgelerde "çözülmedi" olarak duruyor.
+     Tekrar görülürse bu sefer kayıtlar elimizde olacak.
+
+  Çalıştırılanlar
+
+  - make check: 152 PHPUnit testi (1.361 doğrulama), 32 Vitest testi; lint ve
+    statik analiz temiz.
+  - make e2e: 3/3 geçti (51,9 sn), ayrı ve geçici yığında.
+  - Geliştirme yığınında make restart: yeni migration uygulandı. 3.000 alıcı,
+    6.402 olay ve 35 kampanya yerinde duruyor.
+
+  Açık kalanlar
+
+  - Tarayıcı kontrolleri (tests/Browser/*.mjs) geliştirme veritabanına yazıyor:
+    kampanya oluşturup onaylıyor, kendi deneme alıcılarını ekleyip siliyor. Bu
+    yüzden bu turda çalıştırmadım ve README ile CLAUDE.md'ye not düştüm. Ana
+    akışı make e2e kapsıyor, ama iki sekme, kitle değişikliği ve başka origin
+    senaryoları ayrı veride henüz denenmiyor. Bunları ayrı yığına taşıyayım mı?
+  - Kalan risk: iş tam sonlanırken veritabanı erişilemez olursa mesaj
+    "gönderiliyor" durumunda kalabilir. "Gereksiz yapı ekleme" dediğin için bunu
+    toplayacak bir mekanizma eklemedim; DECISIONS §18'e yazdım.
+
+  Belgeleri güncelledim: DECISIONS §17–19, REQUIREMENTS, PLAN Aşama 8/10/11,
+  ACCEPTANCE, CLAUDE.md ve README.
+
+  Henüz hiçbir şey commit edilmedi. Değişikliklerde sır ya da kişisel bir yol
+  olmadığını kontrol ettim; commit edip push edeyim mi?
+
+  Bu oturumu /export ile dışa aktarmayı unutma. Temizledikten sonra ai-sessions/
+  klasörüne kaydedip README'sine bir satır ekle.
+
+✻ Cogitated for 6m 36s · done 5:10 PM

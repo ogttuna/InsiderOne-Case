@@ -42,7 +42,7 @@ class CampaignConcurrencyTest extends TestCase
     protected function tearDown(): void
     {
         // The data here is committed for real; leave nothing behind for the test classes that run in a transaction.
-        DB::statement('truncate campaign_audiences, campaign_revisions, campaigns, recipient_events, recipients, demo_settings restart identity cascade');
+        DB::statement('truncate messages, jobs, campaign_audiences, campaign_revisions, campaigns, recipient_events, recipients, demo_settings restart identity cascade');
 
         parent::tearDown();
     }
@@ -57,6 +57,8 @@ class CampaignConcurrencyTest extends TestCase
         $this->assertTrue($race['raced'], 'both requests were waiting for the campaign at the same time');
         $this->assertEqualsCanonicalizing([[200, null], [409, 'already_approved']], $race['results']);
         $this->assertSame(['approved', 1], [$this->campaign->refresh()->status->value, $this->campaign->approved_revision]);
+        // One approval's messages and jobs: 2 SMS and 2 emails, each queued once (DECISIONS.md §17).
+        $this->assertSame([4, 4], [DB::table('messages')->count(), DB::table('jobs')->count()]);
     }
 
     public function test_of_two_simultaneous_edits_on_the_same_revision_exactly_one_is_saved(): void

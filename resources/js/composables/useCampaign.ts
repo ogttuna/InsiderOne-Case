@@ -3,6 +3,7 @@ import { api } from '@/lib/api';
 import {
     adopt,
     approvalBlockers,
+    approvalOutcome,
     audienceChanged,
     copyTexts,
     hasConflict,
@@ -11,14 +12,19 @@ import {
     reviewAudience,
     type EditorState,
 } from '@/lib/campaignEditor';
+import { responseOrder } from '@/lib/responseOrder';
 import type { Campaign, Preview, Texts } from '@/types/campaign';
 
 export interface Notice {
-    kind: 'success' | 'warning' | 'error';
+    /** `info`: neither success nor failure, e.g. an approval whose outcome is not known yet. */
+    kind: 'success' | 'info' | 'warning' | 'error';
     message: string;
 }
 
 const PREVIEW_DELAY_MS = 300;
+/** How often, and how many times, the server is asked about an approval whose answer was lost. */
+const APPROVAL_CHECK_MS = 1500;
+const APPROVAL_CHECKS = 6;
 
 /**
  * One saved campaign on the review screen: load, edit, save as a new revision, preview with an audience member,
@@ -58,8 +64,28 @@ export function useCampaign(id: number) {
     // The audience change last asked about, so a change whose details the server cannot give is asked about once.
     let changesAskedFor = '';
 
-    function take(latest: Campaign): void {
+    // The revision of an approval whose answer was lost and whose outcome is not known yet. Every campaign the
+    // screen receives is looked at: once it tells, the notice says so.
+    let approvalInDoubt: number | null = null;
+
+    // Answers that arrive late never take the screen back: an approval or a later revision always wins over an
+    // answer computed before it, and equal answers are shown in the order they were asked for.
+    const order = responseOrder<Campaign>((latest) => [latest.status === 'approved' ? 1 : 0, latest.revision.number]);
+
+    /** Shows the campaign from an answer to request `ticket`, unless something newer is already shown. */
+    function take(ticket: number, latest: Campaign): boolean {
+        if (!order.accept(ticket, latest)) {
+            return false;
+        }
+        show(latest);
+        return true;
+    }
+
+    function show(latest: Campaign): void {
         campaign.value = latest;
+        if (approvalInDoubt !== null) {
+            settleDoubt(latest, approvalInDoubt);
+        }
         editor.value = receive(editor.value, latest);
         if (previewRecipient.value === null || !latest.samples.some((member) => member.id === previewRecipient.value)) {
             previewRecipient.value = latest.samples[0]?.id ?? null;
@@ -80,10 +106,13 @@ export function useCampaign(id: number) {
 
     async function load(): Promise<void> {
         const since = editor.value === null ? '' : `?audience_since=${editor.value.reviewedAudience}`;
+        const ticket = order.issue();
         const result = await api<Campaign>('GET', `/api/campaigns/${id}${since}`);
         if (result.ok) {
             const before = campaign.value;
-            take(result.data);
+            if (!take(ticket, result.data)) {
+                return;
+            }
             if (before !== null && before.revision.number !== result.data.revision.number && !dirty.value) {
                 notice.value = {
                     kind: 'warning',
@@ -101,6 +130,7 @@ export function useCampaign(id: number) {
         }
         saving.value = true;
         notice.value = null;
+        const ticket = order.issue();
         const result = await api<Campaign>('POST', `/api/campaigns/${id}/revisions`, {
             base_revision: editor.value.baseRevision,
             ...editor.value.texts,
@@ -109,9 +139,10 @@ export function useCampaign(id: number) {
 
         if (result.ok) {
             saveErrors.value = {};
-            // The saved texts are now the base, even if the server normalised them.
+            // The saved texts are now the base, even if the server normalised them, and even if an answer that
+            // already shows this revision arrived first.
             editor.value = adopt(editor.value, result.data);
-            take(result.data);
+            take(ticket, result.data);
             notice.value = {
                 kind: 'success',
                 message:
@@ -124,7 +155,7 @@ export function useCampaign(id: number) {
 
         saveErrors.value = result.error.errors;
         if (result.error.campaign !== undefined) {
-            take(result.error.campaign);
+            take(ticket, result.error.campaign);
         }
         notice.value = { kind: result.status === 409 ? 'warning' : 'error', message: result.error.message };
     }
@@ -146,37 +177,107 @@ export function useCampaign(id: number) {
         if (campaign.value !== null) {
             editor.value = adopt(editor.value, campaign.value);
             saveErrors.value = {};
-            take(campaign.value);
+            show(campaign.value);
             notice.value = null;
         }
     }
 
-    async function approve(): Promise<void> {
+    /** True when the campaign was approved: its messages are then queued and sending has started. */
+    async function approve(): Promise<boolean> {
         if (editor.value === null || blockers.value.length > 0) {
-            return;
+            return false;
         }
         approving.value = true;
         notice.value = null;
+        const revision = editor.value.baseRevision;
+        const ticket = order.issue();
         const result = await api<Campaign>('POST', `/api/campaigns/${id}/approval`, {
-            revision: editor.value.baseRevision,
+            revision,
             audience_version: editor.value.reviewedAudience,
         });
-        approving.value = false;
 
         if (result.ok) {
-            take(result.data);
+            approving.value = false;
+            approvalInDoubt = null;
+            take(ticket, result.data);
             notice.value = { kind: 'success', message: `Revizyon ${result.data.approved_revision} onaylandı.` };
-            return;
+            return true;
         }
 
         if (result.error.campaign !== undefined) {
-            take(result.error.campaign);
+            approving.value = false;
+            // Refused with the campaign as it is. If an earlier approval of this revision was in doubt, this tells
+            // its outcome (e.g. "already approved": it went through after all).
+            const doubted = approvalInDoubt === revision;
+            take(ticket, result.error.campaign);
+            if (doubted && approvalInDoubt === null) {
+                return approvalOutcome(result.error.campaign, revision) === 'approved';
+            }
+            saveErrors.value = result.error.errors;
+            notice.value = {
+                kind: result.status === 409 ? 'warning' : 'error',
+                message: `Onay verilmedi: ${result.error.message}`,
+            };
+            return false;
         }
+
+        // No answer, a server error, or a success whose body broke off: the approval may have gone through, or may
+        // still be on its way. Ask the server; until it tells, say neither "approved" nor "not approved".
+        if (result.status === 0 || result.status >= 500 || result.error.code === 'unreadable_answer') {
+            return checkApproval(revision);
+        }
+
+        approving.value = false;
         saveErrors.value = result.error.errors;
+        notice.value = { kind: 'error', message: `Onay verilmedi: ${result.error.message}` };
+        return false;
+    }
+
+    async function checkApproval(revision: number): Promise<boolean> {
+        approvalInDoubt = revision;
+        notice.value = { kind: 'info', message: 'Onay isteğinin cevabı alınamadı; sonucu sunucudan soruluyor…' };
+
+        for (let check = 0; check < APPROVAL_CHECKS && approvalInDoubt === revision; check++) {
+            if (check > 0) {
+                await new Promise((resolve) => setTimeout(resolve, APPROVAL_CHECK_MS));
+            }
+            const ticket = order.issue();
+            const latest = await api<Campaign>('GET', `/api/campaigns/${id}`);
+            if (latest.ok) {
+                take(ticket, latest.data);
+            }
+        }
+
+        approving.value = false;
+        if (approvalInDoubt !== revision) {
+            return campaign.value !== null && approvalOutcome(campaign.value, revision) === 'approved';
+        }
         notice.value = {
-            kind: result.status === 409 ? 'warning' : 'error',
-            message: `Onay verilmedi: ${result.error.message}`,
+            kind: 'info',
+            message:
+                'Onayın sonucu henüz belli değil: kampanya şu an onaylı görünmüyor, ama istek sunucuda hâlâ işleniyor ' +
+                'olabilir. Sayfayı biraz sonra yenileyin ya da yeniden onaylayın; kampanya iki kez onaylanmaz.',
         };
+        return false;
+    }
+
+    /** Tells the outcome of the approval in doubt, once the campaign `latest` shows it. */
+    function settleDoubt(latest: Campaign, revision: number): void {
+        const outcome = approvalOutcome(latest, revision);
+        if (outcome === 'unknown') {
+            return;
+        }
+        approvalInDoubt = null;
+        notice.value =
+            outcome === 'approved'
+                ? { kind: 'success', message: `Revizyon ${revision} onaylandı.` }
+                : {
+                      kind: 'warning',
+                      message:
+                          outcome === 'approved_other'
+                              ? `Onay verilmedi: kampanya bu arada revizyon ${latest.approved_revision} ile onaylandı.`
+                              : `Onay verilmedi: bu arada revizyon ${latest.revision.number} kaydedildi; onay yalnızca son revizyona verilir.`,
+                  };
     }
 
     /** The marketer has looked at the changes and the current audience; approvals now name the current one. */

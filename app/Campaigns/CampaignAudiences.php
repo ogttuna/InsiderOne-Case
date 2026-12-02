@@ -17,10 +17,15 @@ final readonly class CampaignAudiences
     public function __construct(private AudienceMembers $members) {}
 
     /**
-     * Everyone the campaign's rule matches now, computed from current data.
+     * The audience the campaign is reviewed with: for a draft, everyone the rule matches now; for an approved
+     * campaign, the approved audience as stored, so its preview shows what is sent.
      */
     public function now(Campaign $campaign): AudienceState
     {
+        if ($campaign->isApproved() && $campaign->approvedAudience !== null) {
+            return $campaign->approvedAudience->state();
+        }
+
         return $this->members->state($campaign->segmentRule());
     }
 

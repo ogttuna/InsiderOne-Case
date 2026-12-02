@@ -87,12 +87,50 @@ services:
             start_interval: 2s
         restart: unless-stopped
 
+    # Queue workers (DECISIONS.md §17-§19): several processes share the per-channel rate limit. --timeout must stay
+    # below the queue's retry_after (config/queue.php), so a job is handed to another worker only after the first
+    # one has really stopped.
     queue:
         <<: *php
-        command: ["php", "artisan", "queue:work", "--sleep=1"]
+        command: ["php", "artisan", "queue:work", "database", "--sleep=1", "--timeout=20"]
+        deploy:
+            replicas: ${QUEUE_WORKERS:-4}
         depends_on:
             app:
                 condition: service_healthy
+            mock-provider:
+                condition: service_healthy
+        restart: unless-stopped
+
+    # Mock SMS / email provider (DECISIONS.md §17): a separate HTTP service the app reaches only over HTTP, as it
+    # would a real provider. Accepted messages are kept in its own volume. http://localhost:8090/v1/messages lists
+    # what arrived; failures are switched on with PROVIDER_* variables or PUT /_control (docker/mock-provider).
+    mock-provider:
+        <<: *node
+        init: true
+        command: ["node", "docker/mock-provider/server.mjs"]
+        # Root inside the container only, so it can write its fresh named volume.
+        user: "0:0"
+        environment:
+            PROVIDER_DB: /data/provider.sqlite
+            PROVIDER_RATE_LIMITED_RATE: ${PROVIDER_RATE_LIMITED_RATE:-0}
+            PROVIDER_RETRY_AFTER_SECONDS: ${PROVIDER_RETRY_AFTER_SECONDS:-1}
+            PROVIDER_FAIL_RATE: ${PROVIDER_FAIL_RATE:-0}
+            PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-0}
+            PROVIDER_LOSE_RATE: ${PROVIDER_LOSE_RATE:-0}
+            PROVIDER_REJECT_RATE: ${PROVIDER_REJECT_RATE:-0}
+        volumes:
+            - .:/var/www/html
+            - provider-data:/data
+        ports:
+            - "127.0.0.1:${PROVIDER_PORT:-8090}:8090"
+        healthcheck:
+            test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+            interval: 5s
+            timeout: 3s
+            retries: 10
+            start_period: 30s
+            start_interval: 1s
         restart: unless-stopped
 
     # Local stand-in for the Claude API: the mock LLM the app reaches through the official SDK (DECISIONS.md §15).
@@ -115,3 +153,4 @@ services:
 
 volumes:
     db-data:
+    provider-data:

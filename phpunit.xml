@@ -34,6 +34,7 @@
         <env name="ANTHROPIC_API_KEY" value="" force="true"/>
         <!-- No test may reach the fake Claude service either: tests fake the SDK transport. -->
         <env name="ANTHROPIC_FAKE_BASE_URL" value="http://fake-anthropic.invalid" force="true"/>
+        <env name="PROVIDER_URL" value="http://mock-provider.invalid" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

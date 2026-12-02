@@ -18,6 +18,7 @@ komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) ça
 | Dosya                                    | Kapsadığı aşamalar ([PLAN.md](../docs/PLAN.md))                                                     |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `01-kurulum-ve-altyapi-deneyleri.txt`    | Aşama 0–3: proje iskeleti, gereksinim/plan/kabul belgeleri, atomik kuyruk ve worker çökmesi deneyi, streaming deneyi |
+| `02-gonderim-ikinci-tur-dogrulama.txt`   | Aşama 8, 10, 11 ikinci tur, oturumun son özetten sonraki kısmı: kararların belgelenmesi, yük deneyi 5–7, eski ekran koduyla onay testi, son `make check` ve `make e2e` |
 
 ## Eklemeden önce temizleyin
 

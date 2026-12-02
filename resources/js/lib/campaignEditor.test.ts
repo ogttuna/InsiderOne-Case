@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     adopt,
     approvalBlockers,
+    approvalOutcome,
     audienceChanged,
     hasConflict,
     isDirty,
@@ -129,5 +130,19 @@ describe('the campaign editor', () => {
             approval: { allowed: false, blockers: ['invalid_draft', 'no_reachable_recipients'] },
         });
         expect(approvalBlockers(state, unreachable, false)).toEqual(['invalid_draft', 'no_reachable_recipients']);
+    });
+});
+
+describe('approvalOutcome', () => {
+    it('tells an approval whose answer was lost only when the campaign shows it', () => {
+        // Approved with this revision: it went through.
+        expect(approvalOutcome(campaign(2, 'A', { status: 'approved', approved_revision: 2 }), 2)).toBe('approved');
+        // Approved with another one, or a newer revision saved: it did not, and never will.
+        expect(approvalOutcome(campaign(3, 'A', { status: 'approved', approved_revision: 3 }), 2)).toBe(
+            'approved_other',
+        );
+        expect(approvalOutcome(campaign(3, 'A'), 2)).toBe('not_approved');
+        // Still a draft at this revision: it may still be on its way, so nothing is known.
+        expect(approvalOutcome(campaign(2, 'A'), 2)).toBe('unknown');
     });
 });

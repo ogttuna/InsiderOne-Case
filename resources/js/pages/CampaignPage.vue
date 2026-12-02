@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue';
-import { onBeforeRouteLeave, RouterLink } from 'vue-router';
+import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router';
 import AudienceChangesPanel from '@/components/AudienceChangesPanel.vue';
 import { useCampaign } from '@/composables/useCampaign';
 import { BLOCKER_TEXT } from '@/lib/campaignEditor';
@@ -36,7 +36,15 @@ const {
     dispose,
 } = useCampaign(props.id);
 
+const router = useRouter();
 const approved = computed(() => campaign.value?.status === 'approved');
+
+/** An approval queues the messages; follow the delivery on its own screen. */
+async function approveAndFollow(): Promise<void> {
+    if (await approve()) {
+        await router.push({ name: 'delivery', params: { id: props.id } });
+    }
+}
 const readOnly = computed(() => approved.value || saving.value || approving.value);
 
 const counts = computed(() => {
@@ -141,6 +149,7 @@ onBeforeUnmount(() => {
                     class="rounded-md border p-3 text-sm"
                     :class="{
                         'border-green-300 bg-green-50 text-green-900': notice.kind === 'success',
+                        'border-sky-300 bg-sky-50 text-sky-900': notice.kind === 'info',
                         'border-amber-300 bg-amber-50 text-amber-900': notice.kind === 'warning',
                         'border-red-200 bg-red-50 text-red-900': notice.kind === 'error',
                     }"
@@ -195,7 +204,12 @@ onBeforeUnmount(() => {
                             <dd class="text-lg font-semibold" :data-testid="`count-${item.label}`">{{ item.value }}</dd>
                         </div>
                     </dl>
-                    <p class="text-xs text-stone-500">
+                    <p v-if="approved" class="text-xs text-stone-500">
+                        Onaylanan kitle, onay anında saklandığı haliyle gösteriliyor; önizleme de bu bilgileri kullanır.
+                        Gönderimde her mesaj için izin ve adres yeniden kontrol edilir. Referans tarihi:
+                        {{ campaign.audience.counts.reference_date }}.
+                    </p>
+                    <p v-else class="text-xs text-stone-500">
                         Kampanya kaydedildikten sonra kural değişmez; kitle her açılışta güncel veriyle hesaplanır.
                         İncelediğiniz kitle değişirse onay, değişiklikleri inceleyene kadar kapalı kalır. Referans
                         tarihi: {{ campaign.audience.counts.reference_date }}.
@@ -418,8 +432,15 @@ onBeforeUnmount(() => {
                         <p data-testid="approved" class="text-sm text-green-800">
                             Revizyon {{ campaign.approved_revision }} onaylandı ({{
                                 new Date(campaign.approved_at ?? '').toLocaleString('tr-TR')
-                            }}). Metinler artık değiştirilemez. Gönderim adımı henüz eklenmedi.
+                            }}). Metinler artık değiştirilemez; önizleme onaylanan kitleyle yapılır.
                         </p>
+                        <RouterLink
+                            :to="{ name: 'delivery', params: { id: campaign.id } }"
+                            data-testid="delivery-link"
+                            class="inline-block rounded-md bg-stone-900 px-4 py-2 text-sm font-medium text-white"
+                        >
+                            Gönderimi takip et →
+                        </RouterLink>
                         <p v-if="campaign.approved_audience" data-testid="approved-audience" class="text-sm">
                             Onaylanan kitle: {{ campaign.approved_audience.counts.matching }} kişi;
                             {{ campaign.approved_audience.counts.sms }} SMS,
@@ -433,7 +454,7 @@ onBeforeUnmount(() => {
                             data-testid="approve"
                             :disabled="blockers.length > 0"
                             class="rounded-md bg-green-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
-                            @click="approve"
+                            @click="approveAndFollow"
                         >
                             {{ approving ? 'Onaylanıyor…' : `Onayla (revizyon ${editor.baseRevision})` }}
                         </button>
@@ -450,7 +471,8 @@ onBeforeUnmount(() => {
                             Onay, son kaydedilen metne ve incelediğiniz kitleye verilir:
                             {{ campaign.audience.counts.matching }} kişi; {{ campaign.audience.counts.sms }} SMS,
                             {{ campaign.audience.counts.email }} e-posta alıcısı. Onay anında kitle farklıysa onay
-                            verilmez ve değişiklikler gösterilir.
+                            verilmez ve değişiklikler gösterilir. Onaylanınca mesajlar hemen kuyruğa alınır ve gönderim
+                            başlar.
                         </p>
                     </template>
                 </section>

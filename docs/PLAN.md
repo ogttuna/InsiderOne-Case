@@ -35,10 +35,10 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ✅    |
-| 8     | Gönderim, mock provider, canlı durum ve Playwright akışı               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 8     | Gönderim, mock provider, canlı durum ve Playwright akışı               | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 9     | Gerçek Claude entegrasyonu                                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
-| 10    | Sağlamlaştırma: provider hataları ve retry                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
-| 11    | Sağlamlaştırma: hız sınırı                                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
+| 10    | Sağlamlaştırma: provider hataları ve retry                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
+| 11    | Sağlamlaştırma: hız sınırı                                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
 | 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ⬜    |
 | 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | ⬜    |
@@ -474,7 +474,7 @@ bağlı olduğu için ACCEPTANCE'ta henüz ✅ değiller.
 
 **Kabul senaryoları:** AK-3, AK-4, AK-5, KT-3, KT-6, ON-1, ON-2, ON-3, ON-4, ON-5, ON-6, ON-8, ON-9, TK-9
 
-### Aşama 8 · Gönderim, mock provider, canlı durum ve Playwright akışı ⬜
+### Aşama 8 · Gönderim, mock provider, canlı durum ve Playwright akışı ✅
 
 **Amaç:** Onaylanan kampanyayı kuyruk üzerinden ayrı mock provider servisine göndermek ve durumu canlı göstermek.
 Akışın tamamını bir Playwright testiyle kanıtlamak. Bu aşamayla mock LLM ile uçtan uca kampanya tamamlanır.
@@ -491,17 +491,113 @@ Akışın tamamını bir Playwright testiyle kanıtlamak. Bu aşamayla mock LLM 
     → dashboard'un terminal duruma gelmesi → mock provider kaydının kontrolü.
 - Hariç: provider hataları, 429, gecikme, retry ve hız sınırı (Aşama 10–11).
 
-**Karara bağlanacaklar:** Ö-10, Ö-11, Ö-14, Ö-15 (Ö-09 Aşama 7'de karara bağlandı: gönderim onaylanan kitleye
-bağlanır)
+**Karara bağlanacaklar:** Ö-10, Ö-11, Ö-14, Ö-15 (karara bağlandı; DECISIONS §17). Ö-09 Aşama 7'de karara
+bağlandı: gönderim onaylanan kitleye bağlanır. Kullanıcı bu turda Aşama 8, 10 ve 11'i birlikte istedi.
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-02):
 
-- [ ] Feature testler şunları kapsıyor: onay ile işlerin birlikte oluşması, aynı işin iki kez çalışmasında tek
-      teslim, onaydan sonra izni geri çekilen kullanıcının atlanması, yinelenen onay isteğinin yeni gönderim
-      başlatmaması, önizlenen metnin gönderilenle aynı olması ve referans veri setinde 2 SMS ile 2 e-posta.
-- [ ] Playwright akışı geçiyor: mock provider tam olarak 2 SMS ve 2 e-posta almış; SMS'lerin metni düzenlenmiş
-      metnin kişiselleştirilmiş hali. Çalıştırma komutu ve sonucu kayda geçirildi.
-- [ ] Gönderim sırasında `app` ve `queue` yeniden başlatıldığında takip kaldığı yerden sürüyor.
+- [x] Feature testler (`DeliveryTest`, referans veri setinde; provider HTTP katmanında taklit edildi, işler
+      Laravel'in gerçek worker'ıyla çalıştı):
+      - Onay 4 mesaj ve 4 iş yazıyor: SMS K1 ve K2'ye, e-posta K1 ve K3'e; metinler onaylanan revizyonun kişiye
+        göre doldurulmuş hali. Sayılar onaylanan kitleninkine eşit.
+      - `jobs` tablosuna yazma veritabanında zorla hata verdirilince onay, mesaj ve iş kalmıyor (500).
+      - Yinelenen onay 409 `already_approved`, yeni mesaj ya da iş yok. `CampaignConcurrencyTest`: iki süreçten
+        aynı anda onayda tek onay, 4 mesaj, 4 iş.
+      - İşler yeniden kuyruğa konunca provider'a yeni çağrı gitmiyor. `sending`'de kalan mesaj aynı anahtarla
+        yeniden çağrılıyor ve provider'da yine tek kayıt var.
+      - Onaydan sonra: SMS izni geri çekilen (`consent_withdrawn`), e-postası silinen (`address_missing`),
+        e-postası değişen (`address_changed`) ve silinen kişi (`recipient_deleted`) atlanıyor; provider'a çağrı
+        yok. Kitleye sonradan uyan K5 eklenmiyor.
+      - Önizleme ile gönderilen aynı: onaydan sonra K2'nin adı değişse de önizleme ve provider "Mehmet" gösteriyor.
+      - Boş değer boş gidiyor; ham `{{first_name}}` ya da uydurma yedek yok.
+      - Gönderim eklenmeden önce onaylanmış kampanya `not_sent`; işi ve mesajı yok. Taslak `draft`.
+- [x] Playwright (`make e2e`; ayrı yığın, yalnızca referans veri seti), 2 test geçti (47,5 sn):
+      - Örnek brief, sahte Claude taslağı, SMS'i "E2E {{first_name}}: …" olarak düzenleyip kaydetme (revizyon 2),
+        Ayşe için önizleme, onay ve takip ekranına geçiş. Ekran `done`'a geldi ve polling durdu. Provider tam olarak
+        2 SMS (Ayşe ve Mehmet için düzenlenmiş metin) ve 2 e-posta (k1, k3) aldı; 4 farklı anahtar.
+      - Geç yanıt: ilk takip yanıtı ("gönderiliyor", 4 bekleyen) gönderim bitene kadar tutuldu, sonra teslim
+        edildi; ekran `done` ve 0 bekleyende kaldı.
+      - Sayfa yenilenince durum sunucudan geldi; provider'a yeni çağrı gitmedi. Onaylı kampanyanın sayfası
+        önizlemeyi onaylanan kitleyle gösterdi ve takip ekranına bağlantı verdi.
+      - İkinci test: provider her çağrıya 429 dönerken sayfa yenilendi (gönderim sürüyor, polling açık) ve sekme
+        kapatıldı. 429 kapatılınca gönderim sunucuda tamamlandı. Yeniden açılan sayfa `done` gösterdi; sonraki 3 sn'de
+        takip isteği gitmedi; her adres bir kez kabul edildi.
+- [x] Gönderim sırasında `app` ve `queue` yeniden başlatıldı (`tests/Experiments/delivery-load.sh`, Aşama 10
+      deneyi). Uygulama dönünce takip endpoint'i kaldığı yerden sürüyordu (ör. 1854/2242 ve 460/1987 sonuçlanmış,
+      `sending`), gönderim tamamlandı ve endpoint `done` gösterdi.
+- [x] Mevcut tarayıcı kontrolleri yeni akışa uyarlandı ve geçti: `campaign-check.mjs` 22/22 (onay artık takip
+      ekranını açıyor), `generation-check.mjs` 15/15. Üretim kontrolü kampanyaları liste uzunluğuyla saydığı için
+      kampanya sayısı 20'yi geçince yanlış sonuç veriyordu; numarayla sayacak şekilde düzeltildi.
+- [x] Geliştirme yığını (`make restart`): 6 eski onaylı kampanyanın hepsi `not_sent`, mesajı ve işi yok. Tarayıcı
+      kontrollerinin onayladığı 4 kampanya mock provider'a gitti (1.500 çağrı, 1.500 kabul); kontrolün sonunda sildiği
+      kendi deneme alıcılarının mesajları `skipped`. 3.000 alıcı ve 6.402 olay korunuyor.
+- [x] `make check` geçti: Pint, ESLint, Prettier, Larastan, vue-tsc, PHPUnit 142 test (1.289 doğrulama) ve Vitest
+      31 test (mock provider'ın kendi 4 testi dahil).
+
+**İkinci tur** (2026-12-02; kullanıcının soruları, kararlar DECISIONS §17–18). Bulunan her hata önce eski kodda kalan
+bir testle gösterildi, sonra düzeltildi:
+
+- [x] Uzun metin: 40 aile emojili konu (ekranda 40 karakter, 280 kod noktası) onayda 500 veriyordu, çünkü
+      `messages.subject` `varchar(255)` idi. Ekranda ham SQL hatası görünüyordu. Sütunlar yeni migration ile `text`
+      yapıldı. `DeliveryTest` eski şemada 500 aldı; düzeltmeyle konu ve 12.000 "ğ"li gövde provider'a aynen ulaştı.
+- [x] Mock provider gövdeyi 64 KB ile sınırlıyordu; kaçışlı JSON'da 12.000 "ğ" yaklaşık 72 KB eder. Vitest testi
+      eski kodda 400 aldı. Sınır artık 1 MiB ve bayt sayılıyor; iki parçaya bölünmüş "ğ" de bozulmuyor.
+- [x] Cevabı kaybolan onay: ekran, onay sunucuda geçmiş olsa da "Onay verilmedi" diyordu. Artık cevapsız (bağlantı
+      hatası ya da 5xx) onayda kampanyayı yeniden okuyor. Playwright'ta onay isteği sunucuya ulaştıktan sonra cevabı
+      düşürüldü: ekran takip ekranına geçti, tek onay. Eski `approve()` geri konup yalnızca bu test çalıştırılınca
+      test kaldı: ekran "Onay verilmedi: Sunucuya ulaşılamadı." yazdı ve onay düğmesi açık kaldı.
+- [x] `make e2e`, 3 test geçti (1,1 dk; belgeler güncellendikten sonraki son çalıştırma 51,9 sn): önceki iki akış (ikincisine cevabı kaybolan onay eklendi) ve uzun metinler.
+      Uzun metin testi düzeltmeden önceki çalıştırmada onayda kaldı; bu hata böyle bulundu.
+- [x] `make check` geçti: PHPUnit 152 test (1.361 doğrulama), Vitest 32 test, Pint, ESLint, Prettier, Larastan,
+      vue-tsc.
+- [x] Geliştirme yığını (`make restart`): yeni migration uygulandı (`messages.subject` artık `text`), worker'lar ve
+      mock provider yeni kodla çalışıyor. 3.000 alıcı, 6.402 olay, 35 kampanya ve 1.504 mesaj korunuyor.
+- Tarayıcı kontrolleri (`tests/Browser/*.mjs`) bu turda çalıştırılmadı. Geliştirme veritabanına ve provider'ına
+  yazıyorlar; kullanıcı testlerin geliştirme verisine dokunmamasını istedi.
+
+**Üçüncü tur** (2026-12-02; kullanıcının istekleri, kararlar DECISIONS §7 ve §17). Bulunan her hata önce eski kodda
+kalan bir testle gösterildi, sonra düzeltildi:
+
+- [x] Yanlış veritabanına yönlendiren eski ayarlar, geçici bir PostgreSQL sunucusunda (`wrong_target`,
+      `wrong_target_test`) denendi:
+      - Düzeltmeden önce, eski komutlarla: uçtan uca `app` servisi 17 tablo ve 6 alıcı yazdı, `queue` worker'ı
+        başladı. Eski `TestCase`, kalmış bir config cache'iyle `wrong_target_test`'te 17 tablo oluşturdu.
+      - Düzeltmeden sonra `tests/Experiments/wrong-database.sh`: 6 durumun hepsi yazmadan durdu. Durumlar: uçtan uca
+        `app` ve `queue`, ortam değişkenleriyle ve kalmış config cache'iyle; PHPUnit, `wrong_target`'a ve
+        `wrong_target_test`'e giden cache'le. Sonunda iki veritabanında da 0 tablo.
+      - Gerçek uçtan uca yığında koruma geçti: yük deneyinin kayıtlarında `app` ve `queue` her başlangıçta,
+        yeniden başlatmalar dahil 12 kez "isolated database confirmed" yazdı.
+- [x] Onay cevabı:
+      - `api.test.ts` (Vitest): gövdesi yarım kalan ve `data`sız 2xx eski kodda başarı sayıldı (4 testten 2'si
+        kaldı). Artık `unreadable_answer`.
+      - `approval-answer.spec.ts` (Playwright): eski ekranla 3 testin üçü de kaldı.
+        1. Yarım gövdeli 200'den sonra onaylanmış kampanyanın takip ekranına geçilmedi.
+        2. Kontrol ilk onaydan önce dönünce, onay sunucuda sürerken kırmızı bir hata gösterildi.
+        3. Kontroller bitip onay hâlâ belirsizken "Onay verilmedi: Sunucuya ulaşılamadı." yazdı.
+      - Şimdi üçü de geçiyor:
+        1. Ekran sunucuya soruyor ve takip ekranına geçiyor.
+        2. Mavi bilgi notu çıkıyor; kesin sonuç gösterilmiyor ve onay düğmesi kapalı. Tutulan istek sonra
+           geçince ekran takip ekranına geçiyor.
+        3. "Onayın sonucu henüz belli değil" yazıyor ve düğme açılıyor. Tutulan istek geçtikten sonra yeniden
+           onaylamak takip ekranını açıyor (sayfadan iki onay isteği çıktı).
+- [x] Tarayıcı senaryoları izole ortama taşındı (`tests/e2e/campaign.spec.ts`, 4 test):
+      - yenileme, düzenleme, önizleme ve geçersiz düzenleme;
+      - iki sekme ve çift tık;
+      - inceleme sonrası kitle değişikliği: izole veritabanına kendi alıcılarını yazar ve sonunda siler; yazmadan
+        önce sunucuyu `cluster_name` ile doğrular;
+      - başka origin.
+
+      Başka origin testinin ilk sürümünde saldırgan sayfa `page.route` ile verildi. Chrome bu sayfanın yerel adrese
+      isteklerini kendisi durdurdu (`ERR_FAILED`, `ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`); istekler uygulamaya
+      hiç ulaşmadı ve test kaldı. Sayfa artık gerçek bir yerel sunucudan geliyor: `localhost` ve `127.0.0.1`
+      üzerindeki başka bir porttan gelen 6 istek uygulamaya ulaştı ve hepsi 403 aldı. JSON `fetch`'i tarayıcı
+      durdurdu; kampanya değişmedi. `tests/Browser/campaign-check.mjs` silindi. `generation-check.mjs` duruyor;
+      geliştirme verisine yazdığı için çalıştırılmadı.
+- [x] `make check` geçti: Pint, ESLint, Prettier, Larastan, vue-tsc, PHPUnit 154 test (1.459 doğrulama), Vitest
+      37 test. İlk denemede Prettier iki test dosyasında, Larastan yeni testte 4 tip hatası buldu; düzeltildi.
+- [x] `make e2e`: 10 test geçti (1,5 dk): `approval-answer` 3, `campaign` 4, `delivery` 3.
+- [x] Geliştirme yığını (`make restart`): migration `2026_12_03_000003` uygulandı, worker'lar yeni kodla çalışıyor.
+      Öncesi ve sonrası aynı: 3.000 alıcı, 6.402 olay, 35 kampanya, 1.504 mesaj; `jobs` ve `failed_jobs` boş.
 
 **Kabul senaryoları:** AK-5, AK-6, AK-7, AK-8, GN-1, GN-2, GN-10, GN-11, GN-13, KT-1, KT-2, KT-3, KT-4, KT-5,
 KT-7, KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS-9
@@ -540,7 +636,7 @@ durumlarını ele almak.
 
 **Kabul senaryoları:** AK-1, AK-2, AI-1, AI-4, AI-7, AI-8, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15
 
-### Aşama 10 · Sağlamlaştırma: provider hataları ve retry ⬜
+### Aşama 10 · Sağlamlaştırma: provider hataları ve retry ✅
 
 **Amaç:** Hata, gecikme, 429 ve yanıt kaybı altında hiçbir mesajın kaybolmadığını ve hiçbir mesajın iki kez
 teslim edilmediğini göstermek.
@@ -551,31 +647,140 @@ teslim edilmediğini göstermek.
   aşımı; geçici ve kalıcı hata ayrımı; worker çökmesi provası.
 - Hariç: hız sınırı (Aşama 11).
 
-**Karara bağlanacaklar:** Ö-11 (provider tarafı), Ö-12, Ö-15
+**Karara bağlanacaklar:** Ö-11 (provider tarafı), Ö-12, Ö-15 (karara bağlandı; DECISIONS §17–18)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-02):
 
-- [ ] Feature testler: 5xx sonrası retry ile başarı, 4xx'te retry olmaması, 429'da bekleme, yanıt kaybında tek
-      teslim ve azami denemeden sonra "başarısız" durumu.
-- [ ] Hata oranı yüksek bir provider'la seed'in tamamına gönderim: mock provider kaydında her (kişi, mesaj) en
-      fazla bir kez yer alıyor ve sayımlar tutarlı. Sonuç kayda geçirildi.
-- [ ] Gönderim ortasında `docker compose restart queue`: gönderim tamamlanıyor, çift teslim yok.
+- [x] Feature testler (`DeliveryTest`):
+      - İki 503'ten sonra üçüncü denemede gönderildi; bekleme 1 sn, sonra 1–2 sn.
+      - 422 bir kez denendi ve hata nedeniyle `failed` oldu.
+      - 429 (`Retry-After: 3`): o kanalda 3 sn boyunca hiçbir çağrı yok, bekleme deneme sayılmadı; e-posta
+        sürdü.
+      - Yanıt kaybı: provider kaydetti ama yanıt gelmedi; durum sorgusu buldu, tek teslim.
+      - Yanıt gelmedi ve sorgu bulamadı: sonuç bilinmiyor kaldı, aynı anahtarla yeniden gönderildi.
+      - 6 denemenin hepsi yanıtsız ve sorgular 503: `unknown`; hepsi 503: `failed`.
+      - Yanıtsız çağrı sonradan vardığında (sorgu onu görmeden) ne sonraki 503'ler ne de 422 mesajı kesin
+        "başarısız" yapıyor: `unknown`, provider'da tek kayıt.
+      - Çağrı ortasında ölen çalışmadan sonra izin geri çekilince mesaj yeniden gönderilmiyor ve `unknown` kalıyor.
+      - Süresi dolan iş mesajı kapatıyor; sonra çalışan iş bir şey değiştirmiyor.
+      - Mutasyon kontrolü: düzeltme öncesi davranış geri konunca bu testlerden 3'ü kaldı.
+- [x] Mock provider testleri (Vitest, 4): bir anahtar bir kez kabul ediliyor, yeniden başlatmadan sonra da. Yanıt
+      kaybında sorgu ve yeniden gönderim tek kaydı buluyor. 429/503/422/400, farklı içerikle aynı anahtar ve kabul
+      edilmiş anahtarın reddedilmemesi doğrulandı.
+- [x] Deney: `tests/Experiments/delivery-load.sh`, 4 çalıştırma. Ayrı yığında demo verisinin tamamı, birlikte
+      herkesi kapsayan iki kampanya (4.229 mesaj: 1.963 SMS, 2.266 e-posta) ve 4 worker kullanıldı. Provider'da
+      %15 503, %0,5 429, %5 yanıt kaybı, %1 yavaş yanıt (5 sn) ve %0,5 ret açıktı. Onaydan hemen sonra 25 kişinin
+      SMS izni geri çekildi. Gönderim sürerken iki worker `SIGKILL` ile öldürülüp yeniden başlatıldı, sonra
+      `docker compose restart app queue` yapıldı.
+      - Her çalıştırmada her mesaj sonuçlandı (75–95 sn). Hiçbir kampanya aynı adrese aynı kanaldan iki kez
+        ulaşmadı. Provider'ın bilmediğimiz bir kaydı yoktu; her `sent` provider'da vardı ve metni ile adresi
+        onaylananla aynıydı. 25 SMS'in hepsi `skipped` oldu ve hiçbiri izin geri çekildikten sonra provider'a
+        ulaşmadı.
+      - 3. çalıştırma kaldı: 2 mesaj `failed` görünüyordu ama provider onları kabul etmişti. **Nedeni bulunamadı**,
+        çünkü yığın deneyin sonunda kayıtlarıyla silinmişti. Kodda bu sonuca götürebilecek iki yol düzeltildi
+        (DECISIONS §18), ama hatanın bunlardan geldiği kanıtlanmadı; çözüldü sayılmaz. Betik artık kayıtları saklıyor
+        (aşağıda, ikinci tur).
+      - 4. çalıştırma: 4.179 `sent`, 25 `failed` (provider'ın 25 reddi), 25 `skipped`, 0 `unknown`. Denemeler:
+        1×3.498, 2×584, 3×97, 4×20, 5×4, 6×1. Yanıtı kaybolan 222 çağrının hepsinin sonucu öğrenildi.
+- [x] Gönderim ortasında worker çökmesi ve `restart`: aynı deneyde gönderim tamamlandı, çift teslim yok.
+
+**İkinci tur** (2026-12-02; kullanıcının soruları, kararlar DECISIONS §18). Bulunan her hata önce eski kodda kalan bir
+testle gösterildi, sonra düzeltildi. Eski `MessageSender` ve `ProviderClient` geri konunca yeni testlerden 7'si kaldı.
+
+- [x] Altıncı denemede duran çalıştırma (`DeliveryTest`): eski kod 7. çağrıyı yapıyordu. Artık 7. çağrı yok, son
+      çağrının sonucu sorgulanıyor. Provider kaydetmişse `sent`, kaydetmemişse `unknown` (`failed` değil).
+- [x] Aynı mesaja iki çalıştırma:
+      - `DeliveryConcurrencyTest`: kendi oturumları olan iki süreç aynı anda aynı mesajı aldı. Eski kodda ikisi de
+        çağırdı. Artık tek çağrı yapılıyor; diğer süreç çağırmadan 30 sn sonra kontrol için dönüyor.
+      - `DeliveryTest`: çağrı sürerken gelen ikinci çalıştırma eski kodda ikinci çağrıyı yapıyordu, artık yapmıyor.
+- [x] Sonuç yazılırken veritabanı hatası (`DeliveryConcurrencyTest`, gerçek PostgreSQL hatası). Provider kabul etti
+      ama `sent` yazılamadı:
+      - Bir kerelik hatada mesaj 2. denemede aynı anahtarla `sent` oldu; provider'da tek kayıt var.
+      - Hata sürünce iş 3 hatadan sonra sonlandı. Mesaj `unknown` oldu: `failed` değil, `sending`'de takılı da değil.
+
+      Bu test eski kodda da geçti; bu durum zaten doğru işliyordu. Test düzeneğinin worker'ına cache verilmediği
+      için `maxExceptions` testlerde hiç devreye girmiyordu; düzeltildi.
+- [x] Beklerken geri çekilen izin (`DeliveryTest`): hız sınırı slotu beklenirken geri çekilen izin eski kodda çağrıyı
+      durdurmuyordu; artık izin çağrıdan hemen önce okunuyor. Aynı testte 429 beklemesi sırasında geri çekilen izin de
+      ikinci çağrıyı durduruyor. Bu kısım eski kodda ayrıca denenmedi.
+- [x] `Retry-After` (`DeliveryTest`): 600 sn eski kodda 300 sn'ye kısalıyordu; durum sorgusunun 429'u (7 sn) yok
+      sayılıp 1 sn sonra çağrı yapılıyordu. Artık her iki kanalda da sonraki her çağrı istenen sürenin tamamı
+      dolduktan sonra yapılıyor. Mesajın 60 dakikalık süre sınırını aşan bir bekleme (7.200 sn) mesajı hemen
+      `failed` yapıyor ve nedenini yazıyor; o kanala daha erken çağrı yok.
+- [x] Boş 200 (`DeliveryTest`): eski kod "gönderildi" sayıyordu ve provider'da kayıt yoktu. Artık belirsiz sayılıyor;
+      durum sorgulanıyor, mesaj aynı anahtarla yeniden gönderilince provider'ın kimliğiyle `sent` oluyor.
+- [x] Deney kayıtları: `delivery-load.sh` artık her çalıştırmada kendi çıktısını, `messages`, `jobs`, `failed_jobs`
+      tablolarını, provider'ın deposunu (kabul edilen mesajlar ve gelen her çağrı) ve app / worker / provider
+      loglarını `storage/experiments/delivery-load/<zaman>/` altında saklıyor (git dışında, çalıştırma başına
+      yaklaşık 9 MB).
+- [x] Deney, değişikliklerden sonra 3 çalıştırma (5–7), aynı ayarlarla. Her biri bütün kontrollerden geçti:
+      - 5: 103,9 sn; 4.184 `sent`, 20 `failed`, 25 `skipped`, 0 `unknown`; en çok 6 deneme.
+      - 6: 87,9 sn; 4.179 `sent`, 25 `failed`, 25 `skipped`, 0 `unknown`; en çok 5 deneme.
+      - 7: 96,9 sn; 4.184 `sent`, 20 `failed`, 25 `skipped`, 0 `unknown`; en çok 5 deneme.
+
+      Provider'da `failed` ya da `skipped` görünen hiçbir mesaj yok. 3. çalıştırmadaki hata tekrar görülmedi; bu,
+      nedeninin bulunduğu anlamına gelmez. Kayıtlar: `20261202T135823Z`, `20261202T140018Z`, `20261202T140157Z`.
+
+**Üçüncü tur** (2026-12-02; kullanıcının istekleri, kararlar DECISIONS §18). Bulunan hata önce eski kodda kalan bir
+testle gösterildi, sonra düzeltildi:
+
+- [x] Sonuç yazılırken veritabanı hatası, işi sonlandıran yazım dahil (`DeliveryConcurrencyTest`, gerçek
+      PostgreSQL tetikleyicisi): K1'in ilk `sent` yazımı bir kez, K2'nin `sent`, `unknown` ve `failed` yazımları
+      sürekli hata verdi.
+      - Eski kodda iş sonlanıp kuyruktan silindi; K2 işi olmadan açık kaldı ve test kaldı.
+      - Şimdi 40 tur boyunca (her turda saat 31 sn ileri) açık her mesajın kuyrukta işi vardı. Sonunda K2, son
+        denemesinde `sending`'deydi ve kuyruktaki tek işti.
+      - Tetikleyici kaldırılınca K1 iki çağrıyla, K2 altıncı denemeyle provider'ın kimliğini alarak `sent` oldu.
+        Provider 4 mesajı birer kez kabul etti; `jobs` ve `failed_jobs` boş.
+- [x] Süre sınırı artık mesajda (`DeliveryTest`, yeni test): onaydan 61 dakika sonra çalışan iş çağrı yapmadan
+      kapattı. K1 `failed`; çağrının ortasında kalmış K2 `unknown` ("Gönderim süresi doldu."). Provider'a çağrı
+      yok, kuyruk boş.
+- [x] Deney, 8. çalıştırma (`delivery-load.sh`, aynı ayarlar, yeni yığın korumasıyla). Bütün kontroller geçti:
+      - 117,0 sn; 4.179 `sent`, 25 `failed`, 25 `skipped`, 0 `unknown`.
+      - Denemeler: 1×3.454, 2×628, 3×96, 4×22, 5×2, 6×2. Kayıt: `20261202T154215Z`.
+      - Süre 5–7. çalıştırmalardan (87,9–103,9 sn) uzun. Provider kayıtlarında 0,9 sn'den uzun boşlukların toplamı
+        artmadı (SMS 39,6 sn, e-posta 53,3 sn; 5–7'de 43,4–48,4 ve 44,4–63,4 sn). Nedeni araştırılmadı; tek
+        çalıştırma.
+- 3. çalıştırmanın nedeni hâlâ bilinmiyor; madde açık (DECISIONS §18).
 
 **Kabul senaryoları:** GN-2, GN-4, GN-5, GN-6, GN-7, GN-8, GN-9
 
-### Aşama 11 · Sağlamlaştırma: hız sınırı ⬜
+### Aşama 11 · Sağlamlaştırma: hız sınırı ✅
 
 **Amaç:** Kanal başına saniyede 100 mesaj üst sınırının hiçbir koşulda aşılmadığını göstermek.
 
 **Kapsam:** Hız sınırlayıcı, birden fazla worker ve eşzamanlı kampanyalar altında çalışması ve ölçüm.
 
-**Karara bağlanacaklar:** Ö-13
+**Karara bağlanacaklar:** Ö-13 (karara bağlandı; DECISIONS §19)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-02):
 
-- [ ] Birim test: hız sınırlayıcı, zamanı kontrol edilen bir ortamda doğru davranıyor.
-- [ ] Ölçüm: iki kampanya eşzamanlı gönderilirken mock provider zaman damgalarına göre her kanalda herhangi bir
-      1 saniyelik pencerede en fazla 100 mesaj gidiyor. Gözlenen en yüksek değer ve toplam süre kayda geçirildi.
+- [x] `ChannelRateLimiterTest` (zamanı kontrol edilen ortam): 300 çağrıda iki çağrı arası en az 10,5 ms; herhangi
+      1 sn'de en çok 96, herhangi 1,05 sn'de en çok 100 çağrı. Kanallar birbirini beklemiyor. 1 sn'den uzak zaman
+      alınmıyor, iş kuyruğa geri dönüyor. 429 bütün kanalı istenen süre durduruyor; kısa bir bekleme uzununu
+      kısaltmıyor.
+- [x] `ChannelRateLimiterRaceTest`: kendi veritabanı oturumları olan 3 süreç, gerçek zamanda aynı anda 210 çağrı
+      zamanı aldı; herhangi 1 sn'de 100'ü geçmedi. İlk sürümde bu testte çağrılar beklenenden sık düştü; saat
+      kilitten sonra okununca düzeldi (DECISIONS §19).
+- [x] Ölçüm (`delivery-load.sh`, iki kampanya eşzamanlı, 4 worker, yeniden denemeler ve durum sorguları dahil,
+      provider'ın kendi zaman damgalarıyla): herhangi 1 sn'de en çok çağrı SMS 88 / 88 / 87 / 88, e-posta
+      95 / 96 / 96 / 93 (4 çalıştırma). Provider'ın kendi 100/sn sınırı hiçbir çağrıyı reddetmedi. Toplam süre
+      88,6 / 74,8 / 76,5 / 94,5 sn; bunun yaklaşık 30 sn'si öldürülen worker'ların işlerinin `retry_after`
+      beklemesidir. Geliştirme yığınındaki tarayıcı kontrollerinde en çok SMS 86, e-posta 96.
+- [x] İkinci tur (2026-12-02):
+      - `DeliveryRateTest`: sınır, provider'a giden çağrıların kendisinde, gerçek zamanda ve gerçek worker'la
+        ölçüldü. 160 mesajın her birinin yanıtı kayboldu; her mesaj bir çağrı ve bir durum sorgusu yaptı (320 çağrı).
+        Herhangi 1 sn'de en çok 100 çağrı. Durum sorgusu slot almayacak şekilde değiştirilince aynı test 192 ölçtü ve
+        kaldı.
+      - Deneyin 5–7. çalıştırmaları, provider'ın zaman damgalarıyla: herhangi 1 sn'de en çok SMS 89 / 93 /
+        84, e-posta 96 / 96 / 95. Provider'ın kendi sınırı hiçbir çağrıyı reddetmedi.
+- [x] Üçüncü tur (2026-12-02):
+      - `DeliveryConcurrencyTest`, kendi oturumları olan iki süreç aynı anda, saniyede 2 çağrı (slot aralığı
+        525 ms). Biri çağırıp 429 aldı (`Retry-After` 5), diğeri slotunu almış bekliyordu. Eski kodda provider 2 çağrı
+        aldı ve test kaldı; şimdi 1. Bekleyen worker çağırmadı: mesaj `queued`, deneme 0, sonraki deneme en erken
+        5 sn sonra.
+      - Deneyin 8. çalıştırması: herhangi 1 sn'de en çok SMS 71, e-posta 79. Provider'ın kendi sınırı hiçbir
+        çağrıyı reddetmedi.
 
 **Kabul senaryoları:** GN-3, GN-5, GN-12
 

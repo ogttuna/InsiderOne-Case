@@ -38,7 +38,8 @@ Hard limits (details in REQUIREMENTS):
   running the test or command, and record what was run, the date and the result. Write down partial work and
   anything not run as such.
 - Add a dependency only for a concrete need. Not yet added: Pinia, API versioning, axios (use `fetch`), Pest, Redis,
-  websockets. Playwright is planned for Stage 8. Vue Router was added in Stage 7 for campaign URLs.
+  websockets. Vue Router was added in Stage 7 for campaign URLs, Playwright in Stage 8 for the end-to-end flow, and
+  `postgres` (postgres.js) for end-to-end scenarios that change recipients in the isolated database.
 - **Writing DECISIONS.md.** Record only the reasons the user actually gave, or the brief's wording, and restate them
   more clearly without adding to them. If no reason was discussed, write "Konuşulmadı" and ask the user. Put your own
   inferences or suggestions under a separate "Claude'un notu" label. Never write as if alternatives were compared
@@ -90,12 +91,16 @@ Hard limits (details in REQUIREMENTS):
 - Atomic enqueue is verified (`QueueAtomicityTest`): a record and its job written on the default connection inside
   one transaction commit or roll back together. Keep `DB_QUEUE_CONNECTION` unset and `after_commit` false.
 - Tests never touch the network or the development database: `phpunit.xml` forces an empty `ANTHROPIC_API_KEY` and
-  the test database/role, and `tests/TestCase.php` refuses any database not ending in `_test`. Tests that commit
+  the test database/role, and `tests/TestCase.php` refuses to run unless Laravel is actually connected to exactly
+  that database and role (a `_test` database, a non-superuser role), so a stale config cache stops it too. Tests that commit
   real transactions use `DatabaseTruncation` and clean up after themselves. Races are tested for real with
   `Tests\Support\Race` (forked processes with their own sessions, released together). Scripts that run outside PHPUnit
   (`tests/Experiments/`) must apply the same guard themselves before their first write: pass every DB setting
   explicitly, ignore cached config (`APP_CONFIG_CACHE`), and verify the actual database and role (see
-  `worker-crash.sh`).
+  `worker-crash.sh`). The isolated e2e stack's database server is marked with `cluster_name=campaign-composer-e2e`;
+  its services start only after `docker/e2e/assert-isolated-database.php` confirms that server, database and role,
+  and anything else that writes there (`tests/e2e/isolated-database.ts`, `delivery-load.sh`) checks the same first
+  (DECISIONS §7; tried by `tests/Experiments/wrong-database.sh`).
 
 - Streams to the browser are NDJSON, one event per line. `POST /api/generations` sends `audience`, `delta` (with
   `field`), then exactly one terminal event: `done` or `error` (with `code`). Only `done` is success, and it is sent
@@ -121,12 +126,31 @@ Hard limits (details in REQUIREMENTS):
   (`CampaignAudiences`); the approved one is `campaigns.approved_audience_id`, and sending must use it (Ö-09). A field
   that starts to affect messages must join the hash. The screen never marks a changed audience as reviewed by
   itself.
+- Sending (DECISIONS.md §17–§19): `DeliveryScheduler` writes one `messages` row per person and channel, with the
+  approved text filled in, and queues its `SendMessage` job on the `database` connection, inside the approval
+  transaction; nothing else creates messages. A message changes only through `MessageSender`, with conditional
+  updates, so a final status (`sent`, `failed`, `skipped`, `unknown`) never changes. An attempt is claimed by its
+  number: one call at a time per message, at most `max_attempts` calls, and a last attempt that stopped is looked up,
+  never repeated. Consent and address are rechecked right before every call, after any wait; every provider call
+  (status lookups too) takes a slot from `ChannelRateLimiter` and carries the message's idempotency key. A
+  Retry-After is never shortened, also from a lookup, and pauses the whole channel (`paused_until_us`): a worker
+  that slept until its slot rechecks it and does not call. A 2xx without the provider's message id is not an
+  acceptance. `SendMessage` never gives up (`$tries = 0`): it leaves the queue only once its message is final, so a
+  result the database could not record is retried until it can be; the 60-minute delivery deadline is checked by
+  `MessageSender`. A message whose outcome is unknown is never shown as `failed`.
+  Message columns that hold texts or names are `text`: a subject of 80 characters can be far more than 255 code
+  points. `ProviderClient` is the only class that talks to the provider. Campaigns approved
+  before Stage 8 have no messages and are never sent.
+- An approved campaign is shown, previewed and checked with its stored approved audience (`CampaignAudiences::now`);
+  audience changes are reported only for drafts.
 - Only the app's own pages may change anything through the API: `App\Http\Middleware\SameOriginApi` checks the
   host, `Sec-Fetch-Site` / `Origin` and a JSON body (trusted origins: `config('app.trusted_origins')`). Ports are
   bound to `127.0.0.1`. There is no sign-in.
 - Until Stage 9 nothing calls the real Claude API: the app reaches the local fake Claude service
   (`docker/fake-anthropic`, part of the stack) through the official SDK, and tests fake the SDK's transport
-  (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fake service at an unresolvable host).
+  (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fake service at an unresolvable host). Tests fake the
+  provider the same way (`Tests\Support\FakeProvider`, `PROVIDER_URL` unresolvable) and run delivery jobs with
+  Laravel's real worker (`Tests\Support\RunsQueue`, with `queue:work`'s defaults: one try, a cache).
 
 **Frontend**
 
@@ -138,29 +162,42 @@ Hard limits (details in REQUIREMENTS):
 - The campaign editor keeps the revision it started from and the audience version it reviewed apart from the latest
   ones the server reports (`lib/campaignEditor.ts`): unsaved texts never silently move onto a revision saved
   elsewhere, and a changed audience is shown as a difference the user reviews. Approval is disabled while anything
-  is unsaved, conflicting, unreviewed or in progress.
+  is unsaved, conflicting, unreviewed or in progress. An approval whose answer is unclear (no answer, 5xx, or a 2xx
+  whose body is not whole JSON with `data`: `api()` reports `unreadable_answer`) re-reads the campaign. While the
+  outcome is unknown, the screen shows neither success nor refusal (an `info` notice), even after its checks end.
 - Frontend unit tests use Vitest (`resources/js/**/*.test.ts`).
-- The delivery dashboard polls every 1–2 s and stops once delivery reaches a terminal state.
+- Answers that update what a screen shows go through `lib/responseOrder.ts`: a late answer never takes the screen
+  back to an earlier state.
+- The delivery dashboard (`/campaigns/{id}/delivery`) polls every 1.5 s and stops once delivery reaches a terminal
+  state.
 
-**Pending, do not implement before deciding:** consent check at send time (Ö-14), duplicate-send guard (Ö-11), retry and rate-limit design (Ö-12,
-Ö-13) and mock provider details (Ö-15). The full list is in REQUIREMENTS under "Açık öneriler".
+**Pending, do not implement before deciding:** the open proposals in REQUIREMENTS under "Açık öneriler", e.g.
+metrics and health (Ö-16, Ö-17) and the real Claude integration (Stage 9).
 
 ## Commands (all run in Docker)
 
 - `make up`, `down`, `destroy`, `restart`, `logs`, `shell`
 - `make test`: PHPUnit against the PostgreSQL database `campaign_composer_test`, then Vitest.
-- `node tests/Browser/generation-check.mjs` and `node tests/Browser/campaign-check.mjs`: headless Chrome checks of the
-  generation and campaign review screens (need `make up`).
+- `node tests/Browser/generation-check.mjs`: headless Chrome check of the generation screen. It writes to the
+  development database (campaigns). The user wants tests to leave development data alone: don't run it unless
+  asked; `make e2e` covers generation on isolated data.
+- `make e2e`: the Playwright tests (`tests/e2e/`: delivery, campaign review incl. two tabs, audience change and other
+  origins, unclear approval answers) on an isolated stack (`compose.e2e.yaml`, project `campaign-composer-e2e`, own
+  volumes, removed afterwards). `tests/Experiments/delivery-load.sh`: the load, failure and crash experiment on the
+  same isolated stack; each run keeps its records in `storage/experiments/` (not in git).
+  `tests/Experiments/wrong-database.sh`: tries stale settings against a temporary database server; the e2e services
+  and PHPUnit must stop before writing.
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.
 - `make vite`: Vite dev server with HMR (`up` serves a static build instead).
 - One-off commands: `docker compose exec app php artisan …` and `docker compose run --rm --no-deps assets npm …`
 
 ## Gotchas
 
-- The queue worker and the fake Claude service do not reload code, so run `make restart` after changing jobs or
-  `docker/fake-anthropic`.
+- The queue workers, the mock provider and the fake Claude service do not reload code, so run `make restart` after
+  changing jobs, delivery code, `docker/mock-provider` or `docker/fake-anthropic`.
 - `queue:work` defaults to `--tries=1`: a job whose worker died is failed, not retried (Stage 2 experiment). Set
-  tries explicitly for jobs that must survive a crash, and keep `retry_after` above the job's longest runtime.
+  tries explicitly for jobs that must survive a crash (`SendMessage` sets `$tries = 0`), and keep `retry_after`
+  (30 s) above the worker's `--timeout` (20 s) and the job's longest runtime.
 - `artisan serve` runs with `--no-reload`, which PHP_CLI_SERVER_WORKERS requires. Restart after editing `.env`.
 - `artisan serve` handles at most 5 requests at once (master + 4 workers, measured in Stage 3). Each open stream
   holds one of them.

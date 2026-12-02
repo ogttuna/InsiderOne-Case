@@ -63,6 +63,9 @@ try {
     const { evaluate } = page;
     const state = () => evaluate('window.__timeline.at(-1)');
     const campaigns = () => evaluate(`fetch('/api/campaigns').then((r) => r.json()).then((b) => b.data)`);
+    // The list holds the latest 20 only: count what is newer than a known id instead of the list's length.
+    const latestId = async () => (await campaigns())[0]?.id ?? 0;
+    const newerThan = async (id) => (await campaigns()).filter((campaign) => campaign.id > id);
 
     async function open() {
         await page.navigate(baseUrl, '[data-testid=generate]');
@@ -82,7 +85,7 @@ try {
     // example
     console.log(`example   ${baseUrl}`);
     await open();
-    const before = (await campaigns()).length;
+    const before = await latestId();
     await evaluate(generate(EXAMPLE));
     await waitFor(ended);
     let timeline = await evaluate('window.__timeline');
@@ -107,7 +110,7 @@ try {
         'SMS text is visible before the answer is complete',
     );
     check(
-        done?.path === `/campaigns/${latest.id}` && (await campaigns()).length === before + 1,
+        done?.path === `/campaigns/${latest.id}` && (await newerThan(before)).length === 1,
         'the finished draft is saved as one new campaign and its page opens',
     );
     check(counts.join('/') === '258/244/171/204', 'counts match the audience endpoint (258 / 244 / 171 / 204)');
@@ -143,7 +146,7 @@ try {
     // newer-wins
     console.log('newer-wins');
     await open();
-    const beforeRace = (await campaigns()).length;
+    const beforeRace = await latestId();
     await evaluate(generate(EXAMPLE));
     await waitFor((s) => s.sms.length > 20);
     await evaluate(generate(ANKARA));
@@ -154,10 +157,10 @@ try {
         `    second generation clicked at ~${afterSecond[0]?.ms} ms while the first was streaming; ` +
             `final summary "${end.summary.replace(/\s+/g, ' ')}"`,
     );
-    const afterRace = await campaigns();
+    const afterRace = await newerThan(beforeRace);
     check(saved(end) && end.summary.includes('Ankara'), 'the second generation completes and is shown');
     check(
-        afterRace.length === beforeRace + 1 && afterRace[0].brief === ANKARA,
+        afterRace.length === 1 && afterRace[0].brief === ANKARA,
         'only the second generation was saved (the first was cut off before it finished)',
     );
     check(

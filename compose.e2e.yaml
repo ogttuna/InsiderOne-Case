@@ -1,0 +1,74 @@
+# Isolated stack for the Playwright flow (`make e2e`, DECISIONS.md §17) and the delivery experiment. Its own project
+# name, so its own database and provider volumes: the development data is never touched. No ports on the host. The
+# app seeds only the reference dataset (docs/ACCEPTANCE.md), unless E2E_SEEDER names another seeder.
+#
+# Guard (DECISIONS.md §17): where Laravel connects is set here in full, so nothing in .env or a leftover config cache
+# can redirect it. The stack's own database server is marked (cluster_name), and before the migrations, the seed and
+# every worker start, docker/e2e/assert-isolated-database.php checks that Laravel really is connected to that server
+# and database. Otherwise the service stops before it has written anything.
+name: campaign-composer-e2e
+
+x-e2e-database: &e2e-database
+    APP_CONFIG_CACHE: /tmp/e2e-ignores-config-cache.php
+    DB_CONNECTION: pgsql
+    DB_URL: ""
+    DB_HOST: db
+    DB_PORT: "5432"
+    DB_DATABASE: campaign_composer_e2e
+    DB_USERNAME: campaign_composer_e2e
+    DB_PASSWORD: e2e
+    E2E_DB_CLUSTER: campaign-composer-e2e
+
+services:
+    db:
+        command: ["postgres", "-c", "cluster_name=campaign-composer-e2e"]
+        environment:
+            POSTGRES_DB: campaign_composer_e2e
+            POSTGRES_USER: campaign_composer_e2e
+            POSTGRES_PASSWORD: e2e
+        ports: !reset []
+
+    app:
+        ports: !reset []
+        command:
+            - sh
+            - -c
+            - |
+                set -e
+                php docker/e2e/assert-isolated-database.php
+                php artisan migrate --force --no-interaction
+                php artisan db:seed --class="$${E2E_SEEDER}" --force --no-interaction
+                exec php artisan serve --host=0.0.0.0 --port=8000 --no-reload
+        environment:
+            <<: *e2e-database
+            E2E_SEEDER: ${E2E_SEEDER:-ReferenceAudienceSeeder}
+
+    queue:
+        command:
+            - sh
+            - -c
+            - |
+                set -e
+                php docker/e2e/assert-isolated-database.php
+                exec php artisan queue:work database --sleep=1 --timeout=20
+        environment:
+            <<: *e2e-database
+
+    mock-provider:
+        ports: !reset []
+
+    # Runs the browser inside the app's network namespace, so the app is http://localhost:8000 as in development.
+    playwright:
+        image: mcr.microsoft.com/playwright:v1.65.2-noble
+        profiles: ["e2e"]
+        working_dir: /var/www/html
+        user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+        network_mode: service:app
+        environment:
+            <<: *e2e-database
+            HOME: /tmp
+            E2E_BASE_URL: http://localhost:8000
+            E2E_PROVIDER_URL: http://mock-provider:8090
+        volumes:
+            - .:/var/www/html
+        command: ["npx", "playwright", "test"]

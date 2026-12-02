@@ -2,6 +2,7 @@ import type { Campaign } from '@/types/campaign';
 
 export interface ApiError {
     message: string;
+    /** The server's code, or `unreadable_answer` when a success status came with a body that is not whole. */
     code?: string;
     /** Validation errors keyed by field path, e.g. `sms.text`. */
     errors: Record<string, string[]>;
@@ -13,7 +14,8 @@ export type ApiResponse<T> = { ok: true; status: number; data: T } | { ok: false
 
 /**
  * JSON request to the app's own API. Resolves with the data or with a readable error; rejects only when the
- * request was aborted, so a superseded request can be ignored by its caller.
+ * request was aborted, so a superseded request can be ignored by its caller. A success status whose body cannot be
+ * read whole is not a success: the request's outcome is unknown (status 0 means no answer at all).
  */
 export async function api<T>(
     method: 'GET' | 'POST',
@@ -40,13 +42,29 @@ export async function api<T>(
     }
 
     let json: Record<string, unknown> = {};
+    let whole = false;
     try {
-        json = (await response.json()) as Record<string, unknown>;
+        const parsed: unknown = await response.json();
+        if (typeof parsed === 'object' && parsed !== null) {
+            json = parsed as Record<string, unknown>;
+            whole = true;
+        }
     } catch {
-        // Not JSON: handled below by the status code.
+        // Not JSON, or cut off: handled below.
     }
 
     if (response.ok) {
+        if (!whole || !('data' in json)) {
+            return {
+                ok: false,
+                status: response.status,
+                error: {
+                    message: 'Sunucunun cevabı eksik geldi; isteğin sonucu bilinmiyor.',
+                    code: 'unreadable_answer',
+                    errors: {},
+                },
+            };
+        }
         return { ok: true, status: response.status, data: json.data as T };
     }
 

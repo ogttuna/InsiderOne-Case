@@ -4,10 +4,13 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–7 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming deneyleri,
-> alıcı verisi ve seed, kitle kuralı ve sayımı, mock LLM ile kitle ve içerik üretimi, taslağın kaydı, düzenlenmesi,
-> önizlenmesi ve incelenen kitleye bağlı onayı. Gönderim henüz yok: onay kitleyi saklar ama şimdilik hiçbir şey
-> göndermez. Aşamalar ve kanıtları için
+> **Durum:** Aşama 0–8, 10 ve 11 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming
+> deneyleri, alıcı verisi ve seed, kitle kuralı ve sayımı, mock LLM ile kitle ve içerik üretimi, taslağın kaydı,
+> düzenlenmesi, önizlenmesi ve incelenen kitleye bağlı onayı; onaylanan mesajların kuyruk üzerinden mock
+> provider'a gönderimi ve canlı takibi, yeniden deneme ve kanal başına hız sınırı. Aşama 8, 10 ve 11'in üçüncü
+> doğrulama turu (test ortamı korumaları, belirsiz onay cevabı, 429 ve veritabanı hatası) 2026-12-02'de bitti;
+> yük deneyinin 3. çalıştırmasındaki hatanın nedeni hâlâ bilinmiyor. Gerçek Claude entegrasyonu (Aşama 9) henüz
+> yok; içerik sahte Claude servisiyle üretilir. Aşamalar ve kanıtları için
 > [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
@@ -31,8 +34,12 @@ docker compose up       # ya da arka planda: make up
 
 Uygulama <http://localhost:8000> adresinde açılır; yalnızca bu makineden erişilir (port `127.0.0.1`'e bağlı) ve API
 başka sitelerden gelen yazma isteklerini reddeder ([DECISIONS.md](DECISIONS.md) §16). İlk açılışta şunlar otomatik yapılır: Composer bağımlılıkları,
-`npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi. Mock provider
-(Aşama 8) henüz eklenmedi.
+`npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi.
+
+Onaylanan kampanyanın mesajları mock provider'a gider; gönderim `/campaigns/{id}/delivery` ekranında izlenir.
+Provider'ın aldıkları <http://localhost:8090/v1/messages> adresinde (`?campaign_id=` ile süzülür), çağrı
+istatistikleri <http://localhost:8090/_stats> adresinde görünür. Provider hataları `PROVIDER_*` ortam
+değişkenleriyle ya da `PUT /_control` ile açılır (`docker/mock-provider/provider.mjs`).
 
 ## Mock LLM ve örnek brief'ler
 
@@ -77,11 +84,12 @@ Ayrıntılar [DECISIONS.md](DECISIONS.md) §12'de.
 | `make up`      | Yığını derleyip arka planda başlatır ve sağlıklı olmasını bekler      |
 | `make down`    | Yığını durdurur (`make destroy` veritabanı volume'unu da siler)       |
 | `make test`    | PHPUnit (ayrı PostgreSQL test veritabanında) ve Vitest testleri       |
+| `make e2e`     | Playwright akışı; ayrı ve geçici bir yığında, yalnızca referans veri setiyle |
 | `make lint`    | Pint, ESLint ve Prettier kontrolü (`make format` düzeltir)            |
 | `make analyse` | Larastan (level 8) ve `vue-tsc` tip kontrolü                          |
 | `make check`   | Tüm kalite kapıları: lint, analyse ve test                            |
 | `make vite`    | Static build yerine HMR'lı Vite dev server (<http://localhost:5173>)  |
-| `make restart` | Web sunucusunu, queue worker'ı ve sahte Claude servisini yeniden başlatır |
+| `make restart` | Web sunucusunu, queue worker'larını, mock provider'ı ve sahte Claude servisini yeniden başlatır |
 | `make shell`   | `app` konteynerinde shell açar                                        |
 
 ## Mimari özeti
@@ -101,9 +109,9 @@ Servisler:
 | Servis          | Rol                                                                                                   |
 | --------------- | ----------------------------------------------------------------------------------------------------- |
 | `app`           | Laravel 13 / PHP 8.4. `/api/*` altındaki JSON API'yi ve Vue SPA'yı **aynı origin'den** sunar          |
-| `queue`         | Aynı kod ve imajla çalışan Laravel database queue worker'ı (`php artisan queue:work`)                 |
+| `queue`         | Aynı kod ve imajla çalışan database queue worker'ları (varsayılan 4 kopya, `QUEUE_WORKERS`)           |
 | `fake-anthropic` | Sahte Claude servisi (mock LLM). Gerçek Messages API'nin biçiminde yanıt verir; SDK üzerinden çağrılır |
-| `mock-provider` | Henüz yok (Aşama 8). Gerçek bir SMS/e-posta sağlayıcısını taklit eden ayrı HTTP servisi               |
+| `mock-provider` | SMS / e-posta sağlayıcısını taklit eden ayrı HTTP servisi (Node, kalıcı SQLite kaydı); port 8090      |
 | `db`            | PostgreSQL 18. Uygulama verisi, kuyruk tabloları ve ayrı test veritabanı (`campaign_composer_test`)   |
 | `assets`        | Tek seferlik iş: `npm ci` ve `vite build` çalıştırıp çıkar. Laravel `public/build` dizinini sunar     |
 | `vite`          | Yalnızca `make vite` ile açılır. HMR'lı geliştirme sunucusu                                           |
@@ -117,7 +125,8 @@ Servisler:
 | `GET /api/campaigns`, `GET /api/campaigns/{id}` | Son kampanyalar; bir kampanyanın son revizyonu, kitlesi ve kitle sürümü, kontrolleri, onaylanabilirliği ve önizleme için örnek kişiler. `?audience_since=` ile incelenen sürümden bu yana kitlede ne değiştiği |
 | `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409) |
 | `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle doldurur; metin kaydetmez |
-| `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16'da |
+| `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Aynı transaction'da mesajları ve kuyruk işlerini yazar. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16–17'de |
+| `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, sorunlular önce mesajlar ([DECISIONS.md](DECISIONS.md) §17) |
 
 ### Dizin yapısı (özet)
 
@@ -127,39 +136,54 @@ resources/js/        Vue 3 + TypeScript SPA (giriş noktası: app.ts)
 resources/views/     SPA'nın HTML kabuğu (app.blade.php)
 routes/api.php       JSON API
 routes/web.php       SPA catch-all rotası (/api ve /up hariç)
-docker/              PHP imajı, entrypoint, PostgreSQL init script'leri ve sahte Claude servisi
+docker/              PHP imajı, entrypoint, PostgreSQL init script'leri, sahte Claude servisi ve mock provider
 docs/                Gereksinimler, plan ve kabul kriterleri
-tests/               PHPUnit testleri (Feature / Unit), ortak test örnekleri (Fixtures), tarayıcı kontrolü
+tests/               PHPUnit testleri (Feature / Unit), ortak test örnekleri (Fixtures), tarayıcı kontrolü,
+                     Playwright akışı (e2e) ve deneyler
 ai-sessions/         Claude oturum export'ları
 ```
 
 ## Test ve kalite
 
 - `make test`, ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) ve geliştirme veritabanına
-  bağlanamayan bir test rolüyle çalışır. Ağa çıkmaz: Claude yerine SDK'nın HTTP katmanında hazır yanıtlar
+  bağlanamayan bir test rolüyle çalışır. Laravel başka bir veritabanına bağlanmışsa (örneğin kalmış bir config
+  cache'iyle) testler hiçbir şey yazmadan durur. Ağa çıkmaz: Claude yerine SDK'nın HTTP katmanında hazır yanıtlar
   kullanılır. Frontend testleri Vitest ile aynı komutta çalışır.
 - Eşzamanlılık testi (`CampaignConcurrencyTest`): iki ayrı süreç aynı kampanyayı aynı anda onaylar ya da kaydeder;
   yalnızca biri geçmelidir.
 - Kitle değişikliği testi (`CampaignAudienceTest`): sayılar aynı kalırken kişiler değişse de, izin, adres ya da ad
   değişse de onay reddedilir; güncel kitle incelenince onay geçer.
-- Tarayıcı kontrolleri (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
-  - `node tests/Browser/generation-check.mjs`: üretim akışı.
-  - `node tests/Browser/campaign-check.mjs`: yenileme, düzenleme, önizleme, iki sekme, çift tık, inceleme sonrası
-    değişen kitle ve başka origin'lerden onay denemesi. Kitle senaryosu kendi eklediği iki deneme alıcısını
-    değiştirir ve sonunda siler.
+- Gönderim testleri (`DeliveryTest`, `DeliveryConcurrencyTest`, `DeliveryRateTest`, `ChannelRateLimiterTest`,
+  `ChannelRateLimiterRaceTest`): provider HTTP katmanında taklit edilir, işler Laravel'in gerçek worker'ıyla
+  çalışır. Kapsam [DECISIONS.md](DECISIONS.md)
+  §17–19 ve [docs/PLAN.md](docs/PLAN.md) Aşama 8, 10, 11'de.
+- `node tests/Browser/generation-check.mjs` (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
+  üretim akışının tarayıcı kontrolü. **Geliştirme verisine yazar** (kampanya oluşturur). Kullanıcı testlerin
+  geliştirme verisine dokunmamasını istediği için çalıştırılmıyor; ana akış `make e2e` ile ayrı veride sınanıyor.
+- `make e2e`: Playwright testleri (10 test):
+  - `delivery.spec.ts`: örnek brief, SMS'i düzenleme, onay, takip ekranı ve provider'a ulaşan 2 SMS ile 2 e-posta;
+    cevabı kaybolan onay, gönderim sırasında yenileme ve kapanan sekme; 40 aile emojili konu ve 12.000 "ğ"li gövde.
+  - `campaign.spec.ts`: yenileme, düzenleme, önizleme, geçersiz düzenleme; iki sekme ve çift tık; inceleme sonrası
+    değişen kitle; başka origin'lerden onay ve düzenleme denemesi.
+  - `approval-answer.spec.ts`: gövdesi yarım kalan 200; ilk onay sürerken dönen kontrol; kontrollerden sonra da
+    belirsiz kalan onay.
 
-  Uçtan uca Playwright akışı Aşama 8'de eklenecek.
+  Ortam: ayrı bir Docker projesinde (`campaign-composer-e2e`, kendi volume'leri, host'a port açmadan) çalışır
+  ve sonunda silinir; geliştirme verisine dokunmaz. Servisleri, bağlandıkları veritabanının bu ortamınki
+  olduğunu doğrulamadan başlamaz. Kitle senaryosu bu veritabanına kendi alıcılarını yazar ve sonunda siler.
 
 ## Deneyler
 
-Mimarinin iki varsayımı, üzerine özellik yazılmadan önce denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2 ve
-3'te.
+Mimarinin iki varsayımı, üzerine özellik yazılmadan önce denendi; gönderim hattı da yük, hata ve çökme altında
+denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10 ve 11'de.
 
 | Deney                                   | Nasıl çalıştırılır                                                                                                                              |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Atomik kuyruk                           | `make test` (`QueueAtomicityTest`)                                                                                                              |
 | Worker çökmesi (SIGKILL)                | `tests/Experiments/worker-crash.sh [tries]`                                                                                                     |
 | Streaming (sahte Claude servisi ile)    | Deney sayfası Aşama 6'da gerçek üretim ekranı gelince kaldırıldı; sonuçları PLAN Aşama 3'te                                                     |
+| Gönderim: yük, hata, çökme, hız sınırı  | `tests/Experiments/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tamamı, iki kampanya; kayıtları `storage/experiments/`'te kalır)    |
+| Yanlış veritabanına giden eski ayarlar  | `tests/Experiments/wrong-database.sh` (geçici bir veritabanı sunucusunda; uçtan uca servisler ve testler yazmadan durmalı)                       |
 
 ## Durum
 

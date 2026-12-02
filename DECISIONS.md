@@ -140,7 +140,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Ek karar (Claude, Aşama 2):** Testler geliştirme veritabanına üç katmanla kapatıldı:
   - Yalnızca test veritabanına bağlanabilen bir test rolü (`docker/postgres/initdb`).
   - `phpunit.xml`'de zorlanan test veritabanı ve rolü.
-  - `_test` ile bitmeyen bir veritabanında testi başlatmayan `TestCase` kontrolü.
+  - `TestCase` kontrolü (üçüncü turda sıkılaştırıldı, aşağıda).
   Gerçek transaction'ları commit eden testler `DatabaseTruncation` kullanır ve arkalarında satır bırakmaz.
   PHPUnit dışında çalışan deney script'leri (`tests/Experiments/`) aynı korumayı kendileri uygular. Veritabanı
   ayarları açıkça verilir ve cache'lenmiş config yok sayılır. Laravel ile `psql`'in gerçekte bağlandığı veritabanı ve
@@ -148,10 +148,39 @@ Tüm kararlar 2026-12-01 tarihlidir.
   yazmadan durur.
 - **Gerekçe (ek karar):** Kullanıcının "testlerin geliştirme veritabanına dokunamayacağını güvenceye al" isteği ve
   deney script'inin de bu korumadan geçmesi isteği.
+- **Karar (kullanıcı, üçüncü tur, 2026-12-02):**
+  - Eski ayarlar testleri yanlış veritabanına yönlendiriyorsa migration, seed, worker ve testler başlamadan durur.
+  - Yanlış ayar denemesi geçici bir veritabanında yapılır.
+  - İki sekme, kitle değişikliği ve başka origin senaryoları geliştirme verisine yazan tarayıcı kontrolünden izole
+    uçtan uca ortama taşınır.
+- **Gerekçe:** Kullanıcının sözü; ayrıca gerekçe konuşulmadı. Testlerin geliştirme verisine dokunmaması kullanıcının
+  ikinci turdaki isteğidir (§17).
+- **Ek kararlar (Claude, üçüncü tur).** Ayrıntıları ayrıca konuşulmadı.
+  - **PHPUnit.** `TestCase`, Laravel'in gerçekte bağlandığı veritabanını ve rolü `phpunit.xml`'deki değerlerle
+    birebir karşılaştırır. Veritabanının adı `_test` ile bitmeli, rol superuser olmamalıdır. Kontrol, uygulama
+    oluşturulur oluşturulmaz, migration ve truncate'ten önce yapılır. Önceki sürüm yalnızca `_test` sonekine
+    bakıyordu.
+  - **Uçtan uca ortam.** Veritabanı sunucusu `cluster_name=campaign-composer-e2e` ile başlar. Veritabanı ayarları
+    servislere açıkça verilir ve cache'lenmiş config yok sayılır. `docker/e2e/assert-isolated-database.php`,
+    migration, seed ve sunucudan önce, ayrıca her kuyruk worker'ından önce çalışır. Laravel'in gerçekte bağlandığı
+    sunucu, veritabanı ve rol beklenenle aynı değilse hiçbir şey başlamadan durur. Veritabanına yazan uçtan uca
+    test (`tests/e2e/isolated-database.ts`) ve yük deneyi aynı kontrolü yazmadan önce kendileri yapar.
+  - **Deneme.** `tests/Experiments/wrong-database.sh` geçici bir PostgreSQL sunucusu açar ve oraya yönlendiren eski
+    ayarları dener: ortam değişkenleri ve kalmış bir config cache'i (uçtan uca `app` ve `queue`), test
+    veritabanına benzeyen ama `phpunit.xml`'dekinden farklı bir veritabanı (PHPUnit). Sonunda geçici sunucuda tek
+    tablo olmamalıdır.
+  - **Tarayıcı senaryoları.** `tests/e2e/campaign.spec.ts` (Playwright). Kitle değişikliği senaryosu kendi
+    alıcılarını izole veritabanına yazar ve sonunda siler; bunun için `postgres` (postgres.js) geliştirme
+    bağımlılığı eklendi. Başka origin senaryosundaki saldırgan sayfa gerçek bir yerel sunucudan gelir: Chrome,
+    `page.route` ile verilen sayfanın yerel adrese isteklerini kendi yerel ağ kontrolüyle durdurduğu için o
+    istekler uygulamaya hiç ulaşmıyordu. `tests/Browser/campaign-check.mjs` silindi.
+- **Claude'un notu:** Eski komutlarla aynı deneme, düzeltmeden önce geçici sunucuda yapıldı: uçtan uca `app`
+  17 tablo ve 6 alıcı yazdı, `queue` worker'ı çalıştı. Eski `TestCase`, adı `_test` ile biten yanlış veritabanında
+  17 tablo oluşturdu (PLAN Aşama 8, üçüncü tur).
 - **Claude'un notu:** PostgreSQL, testlerin üretimdeki veritabanıyla aynı SQL davranışını görmesi için seçildi.
 - **Durum:** Test veritabanı, test rolü, key zorlaması ve deney script'inin koruması uygulandı, doğrulandı (AL-5,
-  `TestDatabaseTest`, PLAN Aşama 2 kanıtı). Playwright: seçildi, Aşama 8'de eklenecek. Mock LLM'in bağlanacağı
-  katman açık (Ö-24).
+  `TestDatabaseTest`, PLAN Aşama 2 kanıtı). Playwright Aşama 8'de eklendi (§17). Üçüncü turdaki korumalar
+  uygulandı, doğrulandı (PLAN Aşama 8, üçüncü tur, 2026-12-02).
 
 ## 8. Claude entegrasyonu (T-05)
 
@@ -413,8 +442,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     ayrı bir kampanyadır (ON-8).
   - **Endpoint'ler:**
     - `GET /api/campaigns`: son 20 kampanya.
-    - `GET /api/campaigns/{id}[?audience_since=v]`: son revizyon, kitle, sürümü ve sayıları (her açılışta güncel
-      veriyle), son revizyonun kontrolleri, onaylanabilirlik, önizleme için kitleden 10 kişi (ulaşılabilirler önce)
+    - `GET /api/campaigns/{id}[?audience_since=v]`: son revizyon, kitle, sürümü ve sayıları (taslakta her açılışta
+      güncel veriyle; onaylı kampanyada saklanan onaylı kitle, §17), son revizyonun kontrolleri, onaylanabilirlik, önizleme için kitleden 10 kişi (ulaşılabilirler önce)
       ve onaylıysa onaylanan kitlenin sayıları. `audience_since` ekranın incelediği sürümdür; kitle o sürümden
       farklıysa `audience.changes` neyin değiştiğini verir.
     - `POST /api/campaigns/{id}/revisions` `{base_revision, sms, email}`: düzenlemeyi `base_revision + 1` olarak
@@ -495,8 +524,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     etkilemediği için dahil değil. Mesajı etkileyen yeni bir alan eklenirse sürüme de eklenmeli.
   - Gösterilen her kitle hali saklandığı için kampanya okuma isteği de yazma yapabilir. Kayıt yalnızca yeni bir
     hal görüldüğünde olur. Veri sık değişirse tablo büyür; temizlik eklenmedi.
-  - Saklanan onaylı kitle onay anındaki halidir. Gönderim anında iznin yeniden kontrol edilip edilmeyeceği Ö-14'tür
-    (Aşama 8).
+  - Saklanan onaylı kitle onay anındaki halidir. Gönderim anındaki izin kontrolü §17'de.
   - `Origin` ya da `Sec-Fetch-Site` göndermeyen istemciler (curl, testler) kabul edilir. Bunlar tarayıcı değildir;
     bir ziyaretçinin tarayıcısı üzerinden istek taşıyamazlar.
   - İstemci bağlantıyı `done`'dan hemen önce keserse, sunucuda kimsenin görmediği bir taslak kampanya kalabilir.
@@ -504,7 +532,255 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Bulunan hata: adresi olmayan bir kişide ulaşılabilirlik ifadesi `false` yerine `NULL` veriyordu ve azalan
     sıralamada `NULL` başa geçiyordu. Önizleme listesinde ulaşılamayan kişi ilk sıraya çıkıyordu; düzeltildi.
     Sayımlar etkilenmiyordu (`filter` içinde `NULL` sayılmaz).
-- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 7 kanıtı). Onayın gönderimi başlatması Aşama 8'de.
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 7 kanıtı). Onayın gönderimi başlatması Aşama 8'de eklendi (§17).
+
+## 17. Gönderim, mock provider ve canlı takip (Aşama 8; Ö-10, Ö-11, Ö-14, Ö-15)
+
+- **Karar (kullanıcı):**
+  - Onaylanan mesajlar mock SMS / e-posta servisine gider; sonuçlar ekrandan takip edilir.
+  - Onay, mesaj kayıtları ve kuyruk işleri birlikte kaydedilir; bir hata olursa hepsi geri alınır.
+  - Onaylanan metin ve kitle korunur. Onaylı kampanyanın önizlemesi saklanan bilgileri kullanır.
+  - Her gönderimde izin kontrol edilir (Ö-14). İzin kaldırılmışsa ya da adres değişmişse o kanal atlanır. Yeni
+    alıcı eklenmez.
+  - Eski deneme kampanyaları otomatik gönderilmez.
+  - Mock servis kabul ettiği mesajları kalıcı saklar; aynı iş tekrar çalışsa ya da sistem yeniden başlasa da aynı
+    mesajı iki kez kabul etmez (Ö-11).
+  - Takip ekranı yenilenince kaldığı yerden devam eder. Geç gelen eski yanıtlar ekrandaki yeni durumu değiştirmez.
+  - Tarayıcıdan metin değiştirilip onaylanınca doğru metnin ulaştığı gösterilir (referans veri setinde 2 SMS,
+    2 e-posta).
+  - İkinci tur (2026-12-02):
+    - Onay verilmiş ama cevabı ekrana ulaşmamışsa ekran kampanyayı yeniden sorar.
+    - Ekranda kabul edilen metin gönderimde patlamaz. Denenen uç durum: 40 aile emojili konu ve 12.000 "ğ"li gövde.
+    - Testler geliştirme verisine dokunmaz.
+  - Üçüncü tur (2026-12-02): Onay cevabında iki durum daha ele alınır: 200 gelir ama JSON yarım kalır; kontrol
+    sorgusu döner ama ilk onay isteği sunucuda hâlâ sürer. Sonuç belirsizken ekran kesin başarı ya da kesin
+    başarısızlık göstermez.
+- **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi. Mock servisin kalıcı saklamasının gerekçesi
+  kullanıcının sözüyle: aynı iş tekrar çalışsa ya da sistem yeniden başlasa da aynı mesaj iki kez kabul edilmemiş
+  olsun. Diğerleri için ayrıca gerekçe konuşulmadı. İzin şartı R-04'ten, çift gönderim yasağı R-11 ve T-15'ten gelir.
+- **Ek kararlar (Claude, Aşama 8).** Plan uygulamadan önce kullanıcıya sunuldu; ayrıntıları ayrıca konuşulmadı.
+  - **Gönderim birimi (Ö-10).** Mesaj başına bir `messages` satırı ve bir `SendMessage` kuyruk işi. Satır onayda
+    yazılır: kişi, kanal, adres, alıcı adı ve onaylanan revizyonun o kişinin onaylanan değerleriyle doldurulmuş
+    metni. Doldurma önizlemedeki `MessageTemplate::render` ile yapılır. `(campaign_id, recipient_id, channel)`
+    benzersizdir. Her mesajın kendi `idempotency_key`'i (UUID) vardır ve her çağrıda gider.
+  - **Atomik onay.** Satırlar ve işler onay transaction'ında yazılır. İşler database kuyruğuna aynı bağlantıdan
+    gider (§3). Transaction dışından çağrılırsa `DeliveryScheduler` hata verir.
+  - **Durumlar.** `queued`, `sending`, `retrying`; sonuçlananlar `sent`, `failed`, `skipped`, `unknown`. Her
+    güncelleme "henüz sonuçlanmadıysa" koşuluyla yapılır. Bu yüzden geç kalan ya da tekrar çalışan bir iş,
+    sonuçlanmış mesajı değiştiremez.
+  - **Her denemede kontrol (Ö-14).** Kişinin güncel verisi her çağrıdan hemen önce okunur
+    (`AudienceCounter::SMS_REACHABLE` / `EMAIL_REACHABLE`). Bu okuma hız sınırı ya da 429 beklemesinden sonra
+    yapılır; beklerken geri çekilen izin de çağrıyı durdurur. Atlama nedenleri şunlardır: `consent_withdrawn`,
+    `address_missing`, `address_changed` (onaylanan adresten farklı) ve `recipient_deleted`. Atlanan mesaj
+    "başarısız" sayılmaz (GN-13).
+  - **Mock provider (Ö-15).** `docker/mock-provider`: Node 24 ve yerleşik `node:sqlite`, bağımlılık yok.
+    - Kanal başına endpoint: `POST /v1/sms`, `POST /v1/email`, `Idempotency-Key` başlığıyla.
+    - Anahtarla durum sorgusu: `GET /v1/{kanal}/{anahtar}`.
+    - Gövde en çok 1 MiB olabilir; bayt sayılır ve parçalar birleştikten sonra çözülür. Uygulama metin başına
+      20.000 karaktere izin verir; JSON'da kaçışlı yazılınca bu alan başına en çok 240 KB eder.
+    - Kabul edilen mesaj, yanıttan önce diske yazılır (WAL, `synchronous=FULL`) ve `provider-data` volume'ünde
+      durur. Aynı anahtar yine gelirse ilk kabul döner (`duplicate: true`), rastgele ret ya da gecikme uygulanmaz;
+      farklı içerikle gelirse 422.
+    - Hata modları ortam değişkenleriyle ya da `PUT /_control` ile açılır: 429 (`Retry-After`), 503, yavaş yanıt,
+      kabul edip yanıtı kaybetme ve 422 ret.
+    - Kendi sınırı vardır: bir kanalda 1 saniyede 100'den fazla çağrı gelirse fazlasına 429 döner.
+    - Her çağrı zaman damgasıyla kaydedilir. `/v1/messages` gelenleri listeler; `/_stats` kanal başına herhangi bir
+      1 saniyelik pencerede gelen en çok çağrıyı verir.
+  - **Mesajdaki metinler.** Konu, alıcı adı ve provider'ın mesaj kimliği `text` sütunlarda tutulur; kısaltılmaz.
+  - **Cevabı belirsiz onay.** Onay isteği cevapsız kalır (bağlantı kopar), 5xx döner ya da 2xx cevabın gövdesi
+    eksik gelirse (JSON yarım ya da `data` yok; `lib/api.ts` bunu başarı saymaz, `unreadable_answer`) sonuç
+    bilinmiyor sayılır. Ekran bunu mavi bir bilgi notuyla söyler ve kampanyayı 1,5 sn arayla en çok 6 kez yeniden
+    okur; bu sırada onay düğmesi kapalıdır.
+    - Kampanya bu revizyonla onaylanmışsa onay başarılı sayılır ve takip ekranı açılır.
+    - Başka bir revizyonla onaylanmışsa ya da daha yeni bir revizyon kaydedilmişse onay verilmemiştir; neden
+      söylenir.
+    - Hâlâ taslaksa ve son revizyon aynıysa sonuç bilinmiyor olarak kalır: ilk istek sunucuda sürüyor olabilir.
+      Ekran "Onayın sonucu henüz belli değil" der, onay düğmesini yeniden açar ve kampanyanın iki kez
+      onaylanmayacağını söyler. Sonradan gelen bir okuma ya da yeniden onaylamanın 409'u kampanyayı bu revizyonla
+      onaylı gösterirse başarı olarak ele alınır.
+  - **Eski kampanyalar.** Gönderim eklenmeden önce onaylanmış kampanyalar için geriye dönük mesaj oluşturulmaz.
+    Takip ekranı bunlarda "gönderilmedi" gösterir.
+  - **Onaylı kampanyanın ekranı.** Onaydan sonra kampanya okuma ve önizleme, canlı veri yerine saklanan onaylı
+    kitleyi kullanır. Kitle değişikliği farkı yalnızca taslakta gösterilir.
+  - **Takip.**
+    - `GET /api/campaigns/{id}/delivery` şunları verir: durum (`draft`, `not_sent`, `sending`, `done`), kanal ve
+      durum bazında sayılar, deneme ve yeniden denenen sayısı ve en çok 50 mesaj (sorunlular önce). Her istekte
+      mesajlardan hesaplanır; bu yüzden sayfa yenilenince kaldığı yerden sürer.
+    - `/campaigns/{id}/delivery` ekranı 1,5 sn'de bir sorar ve `sending` dışındaki her durumda durur. Başarılı
+      onay ekranı buraya götürür.
+  - **Geç yanıtlar.** Ekran şu yanıtları göstermez (`lib/responseOrder.ts`):
+    - ekrandakinden daha geri bir durumu anlatan yanıtlar: kampanyada onay ve revizyon numarası, takipte
+      sonuçlanan mesaj sayısı;
+    - aynı ilerlemedeyken ekrandakinden önce sorulmuş yanıtlar.
+  - **Worker'lar.** 4 kopya (`QUEUE_WORKERS`). Komut `queue:work database --timeout=20`; `retry_after` 30 sn.
+  - **Uçtan uca ortam.** `compose.e2e.yaml` ve `make e2e`.
+    - Ayrı proje adı kullanır: kendi veritabanı ve provider volume'ü vardır, host'a port açılmaz. Servisleri,
+      veritabanının gerçekten bu ortamınki olduğunu doğrulamadan başlamaz (§7).
+    - Yalnızca referans veri setiyle çalışır. Playwright konteyneri uygulamanın ağını paylaşır.
+    - Bitince volume'leriyle silinir; geliştirme verisi etkilenmez.
+- **Claude'un notu:**
+  - İzin, çağrıdan hemen önce kontrol edilir. Kontrol ile çağrı arasında (birkaç milisaniye) ya da çağrı yoldayken
+    geri çekilen izin o çağrıyı durduramaz.
+  - İkinci turda bulunan hatalar. Her biri önce eski kodda kalan bir testle gösterildi, sonra düzeltildi:
+    - `messages.subject` `varchar(255)` idi. 40 aile emojisi ekranda 40 karakterdir ama 280 kod noktasıdır, bu
+      sütuna sığmaz. Onay 500 ile geri alınıyor, ekranda ham SQL hatası görünüyordu. Sütunlar yeni bir migration
+      ile `text` yapıldı.
+    - Mock provider gövdeyi 64 KB ile sınırlıyordu. 12.000 "ğ" JSON'da kaçışlı yazılınca yaklaşık 72 KB eder; mesaj
+      400 alıp "başarısız" olurdu.
+    - Cevabı kaybolan onayda ekran, kampanya onaylanmış olsa bile "Onay verilmedi" diyordu.
+  - Üçüncü turda bulunan hatalar. Her biri önce eski kodda kalan bir testle gösterildi, sonra düzeltildi
+    (`api.test.ts`, `tests/e2e/approval-answer.spec.ts`):
+    - Gövdesi yarım kalan bir 200 başarı sayılıyordu. Uçtan uca testte eski ekran, onaylanmış kampanyanın takip
+      ekranına geçmedi (test zaman aşımına uğradı).
+    - Kontrol sorgusu ilk onaydan önce dönünce ekran, onay hâlâ işlenirken kırmızı bir hata gösteriyordu.
+    - Kontroller bittiğinde onay hâlâ belirsizse ekran "Onay verilmedi" diyordu.
+  - Onaylı kampanyanın önizlemesi saklanan kitleyle yapılır. Gönderimde atlanacak kişi (izni sonradan kalkan)
+    önizlemede hâlâ görünür; atlama takip ekranında görünür.
+  - Uçtan uca test, geç yanıtı gerçekten üretir: ilk takip yanıtı ("gönderiliyor", 4 bekleyen) gönderim bitene
+    kadar tutulur ve sonra teslim edilir.
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 8 kanıtı, 2026-12-02).
+
+## 18. Yeniden deneme, zaman aşımı ve yanıt kaybı (Aşama 10; Ö-12)
+
+- **Karar (kullanıcı):** Geçici hatalarda sınırlı sayıda yeniden denenir. 429 gelirse istenen süre beklenir. Yanıt
+  kaybolursa mesajın kabul edilip edilmediğine bakılır; sonuç bilinmiyorsa ekranda belirtilir.
+  - İkinci tur (2026-12-02):
+    - Aynı mesaj iki worker'a düşse, worker altıncı denemede kapansa ya da iş biterken veritabanı hata verse de
+      gitmiş mesaj başarısız görünmez, mesaj beklemede takılı kalmaz ve 6 deneme aşılmaz.
+    - Sağlayıcının bekle dediği süre kısaltılmaz; durum sorgusunda da.
+    - Boş bir 200 cevabı başarılı sayılmaz.
+  - Üçüncü tur (2026-12-02):
+    - İş kuyruktan silindikten sonra sonuç yazılırken veritabanı hata verirse mesaj takılı kalmaz; veritabanı
+      düzelince toparlanır. Bu, çalışan işlere dokunmadan ve çift gönderim yapmadan olur.
+    - Sonucu öğrenilemeyen mesaj başarısız gösterilmez. Testte yalnızca `sent` yazımı değil, işi sonlandıran yazım
+      da bozulur.
+- **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi; ayrıca gerekçe konuşulmadı. Şartname retry
+  ayrıntılarını adaya bırakır (U-06).
+- **Ek kararlar (Claude, Aşama 10).** Ayrıntıları ayrıca konuşulmadı.
+  - **Zaman aşımı.** Bağlantı için 1 sn, istek için 3 sn. Yavaş provider worker'ı süresiz bekletmez (GN-6).
+  - **Sınıflandırma.**
+    - Provider'ın mesaj kimliğini taşıyan 2xx: gönderildi. Kimliksiz 2xx (boş ya da bozuk gövde) kabulü
+      kanıtlamaz; yanıtsız çağrı gibi ele alınır ve durumu sorgulanır.
+    - 429: hız sınırı.
+    - 5xx ve 408: geçici hata.
+    - Diğer 4xx: kalıcı hata; yeniden denenmez (GN-8).
+    - Yanıt yok (zaman aşımı, kopan bağlantı): belirsiz.
+  - **Bekleme.** Geçici hatada üstel bekleme: 1, 2, 4, 8, 16 sn (en çok 30), her biri %50–100 arasında rastgele.
+    En çok 6 deneme; sonra mesaj `failed` olur. 429 da bir deneme sayılır.
+  - **429.** `Retry-After` kadar beklenir (saniye ya da HTTP tarihi; yoksa 1 sn). Süre kısaltılmaz. Yalnızca
+    mikro saniye hesabı taşmasın diye bir yılla sınırlanır; ilk sürümdeki 300 sn üst sınırı kaldırıldı. Durum
+    sorgusuna gelen 429 da aynı şekilde işlenir. Bekleme bütün kanalı kapsar: süre dolana kadar hiçbir worker o
+    kanalda çağrı yapmaz (§19). Erken dönen bir iş de mesajın bir sonraki deneme zamanından önce çağrı yapmaz.
+  - **Süre sınırı.** Bir mesaj, satırı yazıldıktan (onaydan) 60 dakika sonra hâlâ açıksa, o andan sonra başlayan
+    ilk çalıştırma çağrı yapmadan onu kapatır ("Gönderim süresi doldu."). Bekleme bu sınırdan sonra bitecekse
+    mesaj beklemez, hemen kapatılır ve nedeni yazılır. Kapatılan mesaj `failed` olur; önceki bir çağrı yanıtsız
+    kaldıysa ya da çağrının ortasında kalmışsa `unknown`.
+  - **Bir mesaja aynı anda tek çağrı.** Her deneme numarasıyla alınır: "deneme sayısı hâlâ N ise N+1 yap"
+    koşullu güncellemesi. İki çalıştırma aynı anda gelirse yalnızca biri alır; diğeri çağrı yapmaz ve `retry_after`
+    sonra kontrol için geri döner. `sending` durumundaki bir mesaj, son değişikliğinin üzerinden `retry_after`
+    (30 sn) geçmeden başka bir çalıştırma tarafından çağrılmaz. Worker'ın zaman aşımı (20 sn) canlı bir
+    çalıştırmayı bundan önce durdurur. Bir mesaja en çok 6 çağrı yapılır.
+  - **Son denemede duran çalıştırma.** Altıncı çağrının ortasında worker ölürse ya da sonuç yazılamazsa yedinci
+    çağrı yapılmaz; altıncının sonucu durum sorgusuyla öğrenilir. Bulunursa `sent`, bulunamazsa `unknown`.
+  - **Kim yazar.** Kabulü öğrenen her çalıştırma `sent` yazar. Diğer sonuçları yalnızca en son denemenin
+    çalıştırması yazar; böylece eski bir çalıştırmanın cevabı, yolda olan yeni bir çağrının sonucunu ezemez.
+  - **Veritabanı hatası.** Sonuç yazılırken veritabanı hata verirse iş 5, 15, 30 sn, sonra 30 sn'de bir yeniden
+    çalışır; sayı sınırı yoktur. Mesaj `sending`'de kaldığı için sonraki çalıştırma aynı anahtarla yeniden çağırır
+    (son denemedeyse durumu sorgular) ve provider ilk kabulü döner. Bu, işi sonlandıran yazım (`sent`, `failed`,
+    `unknown`) için de geçerlidir: o da hata verirse iş kuyrukta kalır. Kuyruk kaydı yazım başarılı olduktan sonra
+    silinir; silme hata verirse iş `retry_after` sonra yeniden çalışır ve sonuçlanmış mesajı görüp çıkar. Böylece
+    açık her mesajın bir işi vardır; açık mesajları arayıp çalışan işlere dokunacak ayrı bir düzenek gerekmez.
+  - **Yanıt kaybı.** Yanıt alınamazsa aynı anahtarla durum sorgulanır. Mesaj bulunursa `sent` olur. Bulunamazsa
+    bu kanıt sayılmaz, çünkü yanıtsız çağrı provider'da hâlâ işleniyor olabilir. Mesaj "sonucu bilinmiyor" diye
+    işaretlenir ve aynı anahtarla yeniden denenir. Provider bir anahtarı bir kez kabul ettiği için bu tekrar her
+    zaman güvenlidir.
+  - **Kesin "başarısız" ve "atlandı".** Bu iki durum, provider'ın mesajı hiç almadığını söyler. Bir çağrı yanıtsız
+    kaldıysa ya da çağrı ortasında worker öldüyse bu artık söylenemez. Sonraki bir çağrı kabulü öğrenmezse mesaj
+    `unknown` olur. Bu, denemeler bittiğinde, kalıcı bir ret (4xx) geldiğinde ve izin kontrolü kanalı atladığında
+    da geçerlidir; atlama nedeni yine kaydedilir. Takip ekranı `unknown` mesajlar için ayrıca uyarır: ulaşmış
+    olabilirler; ikinci kez gönderme riski alınmadı.
+  - **İşin sınırları.** Deneme sayısı (en çok 6 çağrı) ve süre sınırı mesajda tutulur. İşin kendi deneme ya da süre
+    sınırı yoktur (`$tries = 0`): mesaj sonuçlanmadan kuyruktan çıkmaz. İş yine de dışarıdan sonlandırılırsa
+    (örneğin elle) `failed()` mesajı kapatır: çağrının ortasında kalmışsa `unknown`, değilse `failed`.
+  - **Worker çökmesi.** İş `retry_after` (30 sn) sonra başka bir worker'a geçer. Mesaj `sending`'de kalmışsa
+    sonucu bilinmiyor diye işaretlenir ve aynı anahtarla yeniden çağrılır.
+- **Claude'un notu:**
+  - `queue:work` varsayılanı `--tries=1`'dir (§3); `SendMessage`'ın `$tries = 0` değeri bunu geçersiz kılar. Hız
+    sınırı yüzünden kuyruğa geri dönmek mesajın denemesinden düşmez.
+  - Sınırsız tekrarın bedeli: her çalıştırmada aynı istisnayı atan bir kod hatası, işi 30 sn'de bir yeniden
+    çalıştırır. Hata süre sınırı kontrolünden sonraysa mesaj 60 dakikada kapatılır ve iş biter. Kontrolden önceyse
+    ya da kapatma yazımının kendisindeyse iş kuyrukta dönmeye devam eder. Bunu görünür kılan bir metrik ya da alarm
+    yok (Ö-16, Ö-17 açık).
+  - Deneylerde yanıtı kaybolan çağrıların hiçbiri `unknown` kalmadı: sonucu durum sorgusu ya da aynı anahtarla
+    yeniden gönderim öğrendi (PLAN Aşama 10). `unknown` yolu feature testinde doğrulandı.
+  - **Çözülmedi: deneyin 3. çalıştırması.** O çalıştırmada 2 mesaj "başarısız" görünürken provider onları kabul
+    etmişti. Çift gönderim olmamıştı; yanlış olan rapordu. Nedeni bulunamadı, çünkü yığın deneyin sonunda
+    kayıtlarıyla silinmişti. Kodda bu sonuca götürebilecek iki yol bulundu ve düzeltildi:
+    - İlk sürüm, durum sorgusundaki 404'ü "kesin gitmedi" sayıyordu. Oysa yavaş bir çağrı sorgu sırasında hâlâ
+      işleniyor olabilir.
+    - Kalıcı ret, önceki belirsiz denemeye bakmadan mesajı "başarısız" yapıyordu. Mock provider da kabul ettiği
+      anahtarı rastgele reddedebiliyordu.
+
+    3. çalıştırmadaki hatanın bu yollardan geldiği kanıtlanmadı. Sonraki çalıştırmalarda (5–8) tekrar görülmemesi
+    de bunu kanıtlamaz. Üçüncü turda da neden bulunamadı; madde açık kalır. Deney artık her çalıştırmanın
+    kayıtlarını saklıyor (PLAN Aşama 10).
+  - İkinci turda bulunan hatalar. Her biri önce eski kodda kalan bir testle gösterildi, sonra düzeltildi:
+    - Altıncı denemede ölen worker'dan sonra yedinci çağrı yapılıyordu.
+    - Aynı mesaja aynı anda iki çalıştırma gelince ikisi de çağrı yapıyordu. Deneme sayısı da eksik sayılıyordu.
+    - Hız sınırı slotu beklenirken geri çekilen izin çağrıyı durdurmuyordu.
+    - `Retry-After` 300 sn ile kısaltılıyordu. Durum sorgusunun 429'u ise yok sayılıyordu.
+    - Boş bir 200 "gönderildi" sayılıyordu.
+  - Test düzeneği: `RunsQueue`, Laravel'in gerçek worker'ını `queue:work`'ün varsayılanlarıyla (tek deneme, cache)
+    çalıştırır. İkinci turda cache eksikti; bu yüzden o zamanki `maxExceptions` sınırı testlerde hiç devreye
+    girmemişti.
+  - Üçüncü turda bulunan hata. Önce eski kodda kalan bir testle gösterildi, sonra düzeltildi
+    (`DeliveryConcurrencyTest`): iş sonlanınca (`maxExceptions` ya da süre sınırı) kuyruk kaydı siliniyordu. Testte
+    bir veritabanı tetikleyicisi, sonuç yazımını ve işi sonlandıran yazımı birlikte bozdu: eski kodda bir mesaj
+    işi olmadan açık kaldı. İkinci turdaki "kalan risk" notu bu durumdu. Düzeltmeden sonra iş, veritabanı düzelene
+    kadar kuyrukta kaldı; sonra mesaj `sent` oldu, provider'da tek kabul ve en çok 6 çağrıyla.
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 10 kanıtı, 2026-12-02).
+
+## 19. Hız sınırı (Aşama 11; Ö-13)
+
+- **Karar (kullanıcı):** Yeniden denemeler dahil bütün kampanyalar ve worker'lar aynı kanal sınırını paylaşır.
+  Kanal başına saniyede en çok 100 çağrı yapılır.
+  - Üçüncü tur (2026-12-02): Bir worker sırasını alıp beklerken başka bir worker 429 alırsa, bekleyen worker erken
+    göndermez. Bu, iki worker aynı anda çalıştırılarak gösterilir.
+- **Gerekçe:** Sınır şartnamedendir (R-10). Sınırın kanal başına toplam olmasına kullanıcı karar verdi (U-07);
+  ayrıca gerekçe konuşulmadı. Üçüncü turdaki madde kullanıcının sözüdür; ayrıca gerekçe konuşulmadı.
+- **Ek kararlar (Claude, Aşama 11).** Ayrıntıları ayrıca konuşulmadı.
+  - **Çağrı takvimi.** Veritabanında kanal başına tek satır bir sonraki boş çağrı zamanını tutar
+    (`channel_rate_limits`). Worker sırayla şunları yapar:
+    1. satırı kilitler;
+    2. saati, kilidi aldıktan sonra okur;
+    3. sıradaki zamanı alır ve sonrakini (1000 ms + 50 ms pay) / 100 = 10,5 ms ileri yazar;
+    4. kilidi bırakır ve o ana kadar bekler.
+
+    Böylece herhangi bir 1 saniyede en çok 96, herhangi bir 1,05 saniyede en çok 100 çağrı başlar. 50 ms'lik pay,
+    zamanın alınmasıyla çağrının provider'a varması arasındaki gecikme içindir.
+  - **Uzak zaman.** Sıradaki zaman 1 sn'den uzaksa alınmaz. İş o süre sonra kuyruğa geri döner; bu bir deneme
+    sayılmaz ve worker boşuna beklemez.
+  - **Kapsam.** Durum sorguları da çağrıdır ve aynı sınırdan geçer. 429, durum sorgusundan gelse de kanalın
+    sıradaki zamanını `Retry-After` kadar ileri iter.
+  - **429 sırasında beklenen slot (üçüncü tur).** 429, kanal satırına ayrıca bir duraklama bitişi yazar
+    (`paused_until_us`; mevcut değerden erkene çekilmez). Slotunu daha önce almış ve beklemekte olan bir worker,
+    beklemesi bitince bu değere bakar. Duraklama sürüyorsa slot geçersiz sayılır: çağrı yapılmaz, deneme sayılmaz
+    ve iş kalan süre sonra kuyruğa döner.
+  - Redis eklenmedi (§3).
+- **Claude'un notu:**
+  - Sınır, çağrı başlangıcına uygulanır. Ölçüm ise provider'ın gördüğü varış zamanlarıyla yapılır; ikisi arasındaki
+    fark 50 ms'lik payı aşarsa provider 1 saniyede 100'den fazla çağrı görebilir. Deneylerde görmedi (PLAN Aşama 11).
+  - Tek satır bir darboğazdır: kanal başına 100/sn için yeterlidir, çok daha yüksek hızlar için değil.
+  - Üçüncü turda bulunan hata. Önce eski kodda kalan bir testle gösterildi, sonra düzeltildi
+    (`DeliveryConcurrencyTest`, kendi oturumları olan iki süreç aynı anda): slotunu alıp bekleyen worker, diğerinin
+    çağrısı 429 aldıktan sonra da çağrı yapıyordu. Eski kodda provider 2 çağrı aldı, düzeltmeden sonra 1. Bekleyen
+    worker çağrı yapmadan, `Retry-After` dolduktan sonraya döndü.
+  - Duraklama kontrolü çağrıdan hemen öncedir. Kontrolle çağrı arasındaki birkaç milisaniyede gelen 429 o çağrıyı
+    durduramaz.
+  - İlk sürüm saati kilidi almadan önce okuyordu. Kilidi bekleyen bir worker bayat saatle hesap yapınca iki çağrı
+    10,5 ms'den yakın düşebilir. Çok süreçli testte toplam süre beklenenden kısa çıktı; saat kilitten sonra
+    okununca düzeldi.
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 11 kanıtı, 2026-12-02).
 
 ## Gerekçesi netleştirilecekler
 

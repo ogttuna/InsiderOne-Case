@@ -12,6 +12,12 @@ export const router = createRouter({
             component: () => import('@/pages/CampaignPage.vue'),
             props: (route) => ({ id: Number(route.params.id) }),
         },
+        {
+            path: '/campaigns/:id(\\d+)/delivery',
+            name: 'delivery',
+            component: () => import('@/pages/DeliveryPage.vue'),
+            props: (route) => ({ id: Number(route.params.id) }),
+        },
         { path: '/:pathMatch(.*)*', redirect: '/' },
     ],
 });

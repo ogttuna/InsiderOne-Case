@@ -84,6 +84,22 @@ export function reviewAudience(state: EditorState, latest: Campaign): EditorStat
  * Why the revision on screen cannot be approved right now; empty when it can. The server's reasons are about the
  * latest saved revision; the others are about the screen.
  */
+/**
+ * What the campaign as the server now has it says about an approval of `revision` whose answer was lost:
+ * - `approved`: it went through;
+ * - `approved_other`, `not_approved`: it did not and never will (an approved campaign is not approved again, and
+ *   only the latest revision of a draft can be approved);
+ * - `unknown`: still a draft at that revision. The approval may still be on its way or being processed.
+ */
+export type ApprovalOutcome = 'approved' | 'approved_other' | 'not_approved' | 'unknown';
+
+export function approvalOutcome(latest: Campaign, revision: number): ApprovalOutcome {
+    if (latest.status === 'approved') {
+        return latest.approved_revision === revision ? 'approved' : 'approved_other';
+    }
+    return latest.revision.number === revision ? 'unknown' : 'not_approved';
+}
+
 export function approvalBlockers(state: EditorState, latest: Campaign, busy: boolean): Blocker[] {
     const blockers: Blocker[] = [...latest.approval.blockers];
     if (latest.status !== 'approved') {

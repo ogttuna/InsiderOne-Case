@@ -35,7 +35,7 @@ final readonly class CampaignDetails
         $counts = $audience->counts();
         $check = $this->checker->check($revision->draft(), $audience);
         $blockers = CampaignReview::blockers($campaign, $counts, $check);
-        $changes = $audienceSince === null || $audienceSince === $audience->version
+        $changes = $audienceSince === null || $audienceSince === $audience->version || $campaign->isApproved()
             ? null
             : $this->audiences->changesSince($campaign, $audienceSince, $audience);
 

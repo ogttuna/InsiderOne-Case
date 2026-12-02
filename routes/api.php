@@ -3,6 +3,7 @@
 use App\Http\Controllers\AudienceCountController;
 use App\Http\Controllers\CampaignApprovalController;
 use App\Http\Controllers\CampaignController;
+use App\Http\Controllers\CampaignDeliveryController;
 use App\Http\Controllers\CampaignPreviewController;
 use App\Http\Controllers\CampaignRevisionController;
 use App\Http\Controllers\GenerationController;
@@ -23,4 +24,6 @@ Route::whereNumber('campaign')->group(function (): void {
     Route::post('campaigns/{campaign}/revisions', CampaignRevisionController::class);
     Route::post('campaigns/{campaign}/preview', CampaignPreviewController::class);
     Route::post('campaigns/{campaign}/approval', CampaignApprovalController::class);
+    // Live delivery state of an approved campaign (DECISIONS.md §17).
+    Route::get('campaigns/{campaign}/delivery', CampaignDeliveryController::class);
 });

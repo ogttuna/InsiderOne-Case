@@ -4,6 +4,7 @@ namespace App\Campaigns;
 
 use App\Audience\AudienceCount;
 use App\Audience\SegmentRule;
+use App\Delivery\DeliveryScheduler;
 use App\Enums\CampaignStatus;
 use App\Enums\RevisionSource;
 use App\Generation\Draft;
@@ -21,7 +22,8 @@ use Illuminate\Support\Facades\DB;
  * - An approval names the revision and the audience state (`audience_version`) the marketer reviewed. It goes
  *   through only for the latest saved revision of a draft campaign, only if the audience is still exactly the
  *   reviewed one (the same people, channels, addresses and message values), the texts still pass the checks and
- *   someone can be reached. The approved audience is stored person by person; sending will use it.
+ *   someone can be reached. The approved audience is stored person by person, and in the same transaction one
+ *   message per person and channel is written and queued (DeliveryScheduler): all of it, or nothing.
  *
  * Edits and approvals lock the campaign row first, so two requests for the same campaign run one after the other:
  * of two simultaneous approvals exactly one succeeds, and of two simultaneous edits on the same revision exactly
@@ -38,6 +40,7 @@ final readonly class CampaignReview
     public function __construct(
         private DraftChecker $checker,
         private CampaignAudiences $audiences,
+        private DeliveryScheduler $scheduler,
     ) {}
 
     public function create(string $brief, SegmentRule $rule, Draft $draft): Campaign
@@ -117,7 +120,8 @@ final readonly class CampaignReview
                 throw CampaignRejected::audienceChanged($campaign, $audienceVersion);
             }
 
-            $check = $this->checker->check($campaign->currentRevision()->draft(), $audience);
+            $draft = $campaign->currentRevision()->draft();
+            $check = $this->checker->check($draft, $audience);
             $blockers = self::blockers($campaign, $audience->counts(), $check);
 
             if (in_array(self::BLOCKED_INVALID, $blockers, true)) {
@@ -133,6 +137,7 @@ final readonly class CampaignReview
             $campaign->approved_audience_id = $this->audiences->record($campaign, $audience);
             $campaign->approved_at = now()->toImmutable();
             $campaign->save();
+            $this->scheduler->schedule($campaign, $audience, $draft);
 
             return $campaign;
         });

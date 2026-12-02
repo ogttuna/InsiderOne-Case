@@ -64,11 +64,13 @@ class CampaignAudienceTest extends TestCase
         ], $stored->members));
 
         // Later changes never touch the approved audience (KT-3): K1 withdraws SMS consent, K2 gives email consent.
+        // The approved campaign keeps showing the stored audience, and no changes are offered for review: sending
+        // checks consent again for every message instead (DECISIONS.md §17).
         DB::table('recipients')->where('external_ref', 'ref-K1')->update(['sms_consent' => false]);
         DB::table('recipients')->where('external_ref', 'ref-K2')->update(['email_consent' => true]);
-        $after = $this->getJson($this->url())->assertOk()->json('data');
-        $this->assertNotSame($reviewed, $after['audience']['version']);
-        $this->assertSame($reviewed, $after['approved_audience']['version']);
+        $after = $this->getJson($this->url().'?audience_since='.$reviewed)->assertOk()->json('data');
+        $this->assertSame([$reviewed, $reviewed], [$after['audience']['version'], $after['approved_audience']['version']]);
+        $this->assertNull($after['audience']['changes']);
         $this->assertSame($stored->members, CampaignAudience::query()->findOrFail($stored->id)->members);
     }
 

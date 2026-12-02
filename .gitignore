@@ -20,6 +20,8 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/e2e
+/storage/experiments
 /vendor
 _ide_helper.php
 Homestead.json
