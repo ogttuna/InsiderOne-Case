@@ -4,9 +4,11 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–6 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming deneyleri,
-> alıcı verisi ve seed, kitle kuralı ve sayımı, mock LLM ile kitle ve içerik üretimi. Taslağın kaydı, onayı ve
-> gönderimi henüz yok. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> **Durum:** Aşama 0–7 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming deneyleri,
+> alıcı verisi ve seed, kitle kuralı ve sayımı, mock LLM ile kitle ve içerik üretimi, taslağın kaydı, düzenlenmesi,
+> önizlenmesi ve incelenen kitleye bağlı onayı. Gönderim henüz yok: onay kitleyi saklar ama şimdilik hiçbir şey
+> göndermez. Aşamalar ve kanıtları için
+> [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 
@@ -27,7 +29,8 @@ cp .env.example .env    # isteğe bağlı: ANTHROPIC_API_KEY değerini girin
 docker compose up       # ya da arka planda: make up
 ```
 
-Uygulama <http://localhost:8000> adresinde açılır. İlk açılışta şunlar otomatik yapılır: Composer bağımlılıkları,
+Uygulama <http://localhost:8000> adresinde açılır; yalnızca bu makineden erişilir (port `127.0.0.1`'e bağlı) ve API
+başka sitelerden gelen yazma isteklerini reddeder ([DECISIONS.md](DECISIONS.md) §16). İlk açılışta şunlar otomatik yapılır: Composer bağımlılıkları,
 `npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi. Mock provider
 (Aşama 8) henüz eklenmedi.
 
@@ -88,7 +91,8 @@ Mimari kararlar [DECISIONS.md](DECISIONS.md) §1'de. Hedeflenen akış (ayrınt�
 ```
 brief ─► Claude: segment kuralı (JSON) ─► backend doğrulaması ─► kitle sayıları
       ─► Claude: SMS / e-posta taslakları (JSON, stream) ─► backend doğrulaması
-      ─► önizleme / düzenleme ─► insan onayı
+      ─► kampanya olarak kayıt (revizyon 1) ─► önizleme / düzenleme (yeni revizyonlar)
+      ─► insan onayı (incelenen revizyon ve kitle; onaylanan kitle saklanır)
       ─► kuyruk ─► mock provider ─► canlı takip (dashboard polling)
 ```
 
@@ -109,7 +113,11 @@ Servisler:
 | Endpoint                   | Ne yapar                                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `POST /api/audience/count` | Kuralın eşleşen, ulaşılabilir, SMS ve e-posta sayılarını ve demo referans tarihini döndürür. Kural biçimi [DECISIONS.md](DECISIONS.md) §13'te. |
-| `POST /api/generations`    | Brief'ten kitle ve taslak üretir; NDJSON akışı (`audience`, `delta`, `done` ya da `error`). Ayrıntı [DECISIONS.md](DECISIONS.md) §15'te. |
+| `POST /api/generations`    | Brief'ten kitle ve taslak üretir; NDJSON akışı (`audience`, `delta`, `done` ya da `error`). Tamamlanan taslak kampanya olarak kaydedilir. Ayrıntı [DECISIONS.md](DECISIONS.md) §15–16'da. |
+| `GET /api/campaigns`, `GET /api/campaigns/{id}` | Son kampanyalar; bir kampanyanın son revizyonu, kitlesi ve kitle sürümü, kontrolleri, onaylanabilirliği ve önizleme için örnek kişiler. `?audience_since=` ile incelenen sürümden bu yana kitlede ne değiştiği |
+| `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409) |
+| `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle doldurur; metin kaydetmez |
+| `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16'da |
 
 ### Dizin yapısı (özet)
 
@@ -130,8 +138,17 @@ ai-sessions/         Claude oturum export'ları
 - `make test`, ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) ve geliştirme veritabanına
   bağlanamayan bir test rolüyle çalışır. Ağa çıkmaz: Claude yerine SDK'nın HTTP katmanında hazır yanıtlar
   kullanılır. Frontend testleri Vitest ile aynı komutta çalışır.
-- Tarayıcı kontrolü (`make up` açıkken): `node tests/Browser/generation-check.mjs` (makinede Node 24 ve Google
-  Chrome gerekir). Uçtan uca Playwright akışı Aşama 8'de eklenecek.
+- Eşzamanlılık testi (`CampaignConcurrencyTest`): iki ayrı süreç aynı kampanyayı aynı anda onaylar ya da kaydeder;
+  yalnızca biri geçmelidir.
+- Kitle değişikliği testi (`CampaignAudienceTest`): sayılar aynı kalırken kişiler değişse de, izin, adres ya da ad
+  değişse de onay reddedilir; güncel kitle incelenince onay geçer.
+- Tarayıcı kontrolleri (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
+  - `node tests/Browser/generation-check.mjs`: üretim akışı.
+  - `node tests/Browser/campaign-check.mjs`: yenileme, düzenleme, önizleme, iki sekme, çift tık, inceleme sonrası
+    değişen kitle ve başka origin'lerden onay denemesi. Kitle senaryosu kendi eklediği iki deneme alıcısını
+    değiştirir ve sonunda siler.
+
+  Uçtan uca Playwright akışı Aşama 8'de eklenecek.
 
 ## Deneyler
 

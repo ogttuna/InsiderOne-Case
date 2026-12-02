@@ -70,8 +70,9 @@ services:
         environment:
             # Several workers, so a long-running stream does not block other requests.
             PHP_CLI_SERVER_WORKERS: "4"
+        # Reachable only from this machine (DECISIONS.md §16).
         ports:
-            - "${APP_PORT:-8000}:8000"
+            - "127.0.0.1:${APP_PORT:-8000}:8000"
         depends_on:
             db:
                 condition: service_healthy
@@ -110,7 +111,7 @@ services:
         init: true
         command: ["node_modules/.bin/vite", "--host", "0.0.0.0"]
         ports:
-            - "${VITE_PORT:-5173}:5173"
+            - "127.0.0.1:${VITE_PORT:-5173}:5173"
 
 volumes:
     db-data:

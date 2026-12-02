@@ -55,6 +55,24 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+    | Browser origins the JSON API accepts (App\Http\Middleware\SameOriginApi, DECISIONS.md §16): APP_URL's
+    | origin, plus localhost and 127.0.0.1 on the same port. Other origins cannot change anything through the API,
+    | and requests addressed to any other host are refused.
+    */
+
+    'trusted_origins' => (static function (string $url): array {
+        $parts = parse_url($url);
+        $scheme = $parts['scheme'] ?? 'http';
+        $port = isset($parts['port']) ? ':'.$parts['port'] : '';
+
+        return array_values(array_unique([
+            $scheme.'://'.($parts['host'] ?? 'localhost').$port,
+            "{$scheme}://localhost{$port}",
+            "{$scheme}://127.0.0.1{$port}",
+        ]));
+    })((string) env('APP_URL', 'http://localhost')),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------

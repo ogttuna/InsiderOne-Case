@@ -33,8 +33,8 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 3     | Deney: gerçek streaming                                                | B · Erken deneyler                     | ✅    |
 | 4     | Veri modeli, seed ve referans veri seti                                | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 5     | Kitle: segment kuralı ve kişi sayısı                                   | C · Mock LLM ile uçtan uca kampanya    | ✅    |
-| 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
-| 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
+| 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ✅    |
+| 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 8     | Gönderim, mock provider, canlı durum ve Playwright akışı               | C · Mock LLM ile uçtan uca kampanya    | ⬜    |
 | 9     | Gerçek Claude entegrasyonu                                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
 | 10    | Sağlamlaştırma: provider hataları ve retry                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
@@ -373,7 +373,7 @@ kısımları sonraki aşamalara bağlı olduğu için ACCEPTANCE'ta henüz ✅ d
 
 **Kabul senaryoları:** AK-1, AK-2, AI-1, AI-2, AI-3, AI-5, AI-6, AI-8, AI-9, AI-15, KT-5, ON-8, TK-3, TK-8
 
-### Aşama 7 · Önizleme, düzenleme ve onay ⬜
+### Aşama 7 · Önizleme, düzenleme ve onay ✅
 
 **Amaç:** Üretilen taslağı kampanya olarak kaydetmek, düzenletmek ve belirli bir revizyonu onaylatmak.
 
@@ -381,18 +381,98 @@ kısımları sonraki aşamalara bağlı olduğu için ACCEPTANCE'ta henüz ✅ d
 
 - Dahil: kampanya ve revizyon kaydı; oluşturma, düzenleme ve onay endpoint'leri; sunucu tarafı doğrulama; eski
   revizyonla ve iki kez onaya karşı koruma; kişiselleştirilmiş önizleme; önizleme, düzenleme ve onay için minimal
-  arayüz.
+  arayüz. Kullanıcının bu aşamada eklediği: erişimin localhost'la sınırlanması ve başka sitelerden gelen kayıt ve
+  onay isteklerinin reddedilmesi; onayın incelenen kitle haline bağlanması ve onaylanan kitlenin saklanması
+  (DECISIONS §16).
 - Hariç: gönderim. Gönderim işlerinin onayla birlikte oluşturulması Aşama 8'de eklenir.
 
-**Karara bağlanacaklar:** Ö-06 (önizleme), Ö-08, Ö-18, Ö-20, Ö-28 (karakter sayaçları)
+**Karara bağlanacaklar:** Ö-06 (önizleme), Ö-08, Ö-09 (Aşama 8'den öne alındı), Ö-18, Ö-20, Ö-28 (karakter
+sayaçları) (karara bağlandı; DECISIONS §16)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-02):
 
-- [ ] Feature testler şunları kapsıyor: düzenleme doğrulaması, eski revizyonla onayın reddi, eşzamanlı iki
-      onaydan yalnızca birinin geçmesi, onaydan sonra düzenlemenin reddi ve boş kitleyle onayın reddi.
-- [ ] Tarayıcıda manuel akış: üret, önizle, düzenle ve onayla.
+- [x] Feature testler (`CampaignReviewTest`, referans veri setinde):
+      - Düzenleme: geçerli düzenleme 2. revizyon olur, 1. revizyon değişmez; metin NFC'ye çevrilerek saklanır.
+        Değişmeyen metin yeni revizyon oluşturmaz.
+      - Düzenleme doğrulaması: SMS iki alıcıdan birinde 161 karakter ("1 / 2 alıcıda"), konu 81, tanımsız
+        değişken, boş metin, eksik alan. Hepsi alan bazında 422; yeni revizyon yok.
+      - Eski revizyon üzerinde kayıt 409 (`stale_revision`) ve yanıtta güncel revizyon. Eski revizyonla onay 409,
+        kampanya taslak kalıyor.
+      - Onay yalnızca bir kez: ikinci istek 409 (`already_approved`), onay zamanı değişmiyor. Onaydan sonra
+        düzenleme 409.
+      - Boş kitle (kimse eşleşmiyor) ve izinlerin hepsi geri çekilmiş kitle onaylanamıyor (422
+        `no_reachable_recipients`). Kayıttan sonra veri değişip SMS 168 karaktere çıkınca onay 422
+        (`invalid_draft`).
+      - Önizleme: kaydedilmemiş metin seçilen kişinin değerleriyle dolduruluyor ("Selam Mehmet Demir 👋", 20
+        karakter); boş değer boş kalıyor ve eksik değer olarak sayılıyor; kitle dışından kişi 422; önizleme hiçbir
+        şey kaydetmiyor.
+      - `GenerationEndpointTest`: başarılı üretim kampanyayı 1. revizyon olarak kaydediyor. Desteklenmeyen,
+        geçersiz, yarım ve ulaşılamayan üretimlerin hiçbiri kampanya oluşturmuyor.
+- [x] Kitle değişikliği (`CampaignAudienceTest`, referans veri setinde):
+      - K1 kitleden çıkıp aynı kanallara sahip yeni bir kişi girince bütün sayılar aynı kaldı. Eski kitle
+        sürümüyle onay 409 (`audience_changed`) döndü; fark girenleri ve çıkanları doğru gösterdi. Yanıttaki
+        güncel sürümle onay geçti ve saklanan kitlede yeni kişi var, K1 yok.
+      - SMS izninin geri çekilmesi, e-posta izninin verilmesi, telefonun değişmesi ya da silinmesi, e-posta
+        adresinin, adın ya da soyadın değişmesi ve ulaşılamayan kişiye telefon eklenmesi: her biri 409 ve
+        değişen alanlar doğru.
+      - İzinsiz kanalın adresinin değişmesi, kitle dışındaki kişinin değişmesi ve kuralı etkilemeyen yeni bir olay
+        sürümü değiştirmedi; onay geçti.
+      - Onaylanan kitle kişi kişi saklandı: kanal, adres ve değerler; kullanılmayan adres tutulmuyor. Onaydan sonra
+        verilen ya da geri çekilen izin saklanan kitleyi değiştirmedi.
+      - `audience_since` ile fark alınıyor. Önizleme kitle sürümünü bildiriyor. `audience_version`'sız onay 422.
+      - Sürüm geçici olarak yalnızca sayılardan hesaplatılınca 5 test başarısız oldu: aynı sayıda farklı kişi ve
+        sayıyı değiştirmeyen dört bilgi değişikliği.
+- [x] Eşzamanlılık (`CampaignConcurrencyTest`, `tests/Support/Race.php`): iki ayrı süreç, kendi veritabanı
+      oturumlarıyla, aynı kampanya satırında aynı anda bekletilip birlikte bırakıldı. İki onaydan biri 200, diğeri
+      409 (`already_approved`). Aynı revizyon üzerindeki iki kayıttan biri 201, diğeri 409 (`stale_revision`);
+      toplam 2 revizyon. Satır kilidi geçici olarak kaldırılınca iki test de başarısız oldu: iki onay da 200 döndü,
+      ikinci kayıt benzersiz kısıta takılıp 500 verdi.
+- [x] Başka sitelerden gelen istekler (`SameOriginApiTest`): başka origin, aynı makinede başka port, `Origin:
+      null`, yalnızca `Sec-Fetch-Site: cross-site`, HTML formu, `text/plain` içinde JSON ve yabancı host adı (DNS
+      rebinding) reddediliyor; kampanya taslak kalıyor. Uygulamanın kendi sayfası onaylayabiliyor.
+- [x] Vitest (`campaignEditor.test.ts`): kaydedilmemiş metin başka sekmenin yeni revizyonuna sessizce taşınmıyor ve
+      çakışma olarak görünüyor; onaylı kampanyaya geçiliyor; onay engelleri. Düzenleyici her zaman son revizyona
+      geçecek şekilde ya da "kaydedilmemiş değişiklik" engeli kaldırılarak bozulunca testler başarısız oldu.
+      Kitle değişince onay "kitle değişti" engeliyle kapanıyor ve inceleme sonrası açılıyor. Kayıt, geri alma ve
+      yeni revizyona geçiş kitleyi kendiliğinden incelenmiş saymıyor.
+- [x] `make check` yeşil: 123 PHPUnit testi (740 doğrulama) ve 23 Vitest testi; Pint, ESLint, Prettier, Larastan
+      ve vue-tsc temiz.
+- [x] Testlerin yakaladığı hata: telefonu olmayan kişide ulaşılabilirlik `NULL` olduğu için önizleme listesinde
+      ulaşılamayan kişi başa geçiyordu; düzeltildi.
+- [x] Tarayıcıda manuel akış (headless Chrome 157, canlı uygulama ve sahte Claude servisi):
+      - `node tests/Browser/campaign-check.mjs`, 22 kontrolün hepsi geçti:
+        - Üretilen kampanya yenilemeden sonra aynı metinlerle açılıyor.
+        - Kaydedilmemiş düzenleme onayı kapatıyor. Önizleme kaydedilmemiş metni seçilen kişinin değerleriyle
+          gösteriyor ("Merhaba Ümran, İstanbul için %30 indirim seni bekliyor!"); başka kişi seçilince önizleme
+          değişiyor.
+        - 160'ı aşan SMS yazarken işaretleniyor ("en fazla 166 karakter oluyor (sınır 160); 171 / 171 alıcıda")
+          ve sunucu kaydetmiyor. Geçerli düzenleme 2. revizyon oluyor ve onaylanabiliyor.
+        - İki sekme: A revizyon 3'ü kaydettikten sonra B'nin revizyon 2 için onayı reddedildi ve B revizyon 3'ü
+          gösterdi. B'nin revizyon 3 üzerindeki kaydı A'nın revizyon 4'ünü ezmedi; B kendi metnini korudu, çakışmayı
+          gördü ve güncel hali yükledi.
+        - Çift tık tek onay isteği gönderdi; revizyon 4 onaylandı ve metinler kilitlendi. B'nin ikinci onayı "zaten
+          onaylandı" ile reddedildi.
+        - Kitle: senaryo kendi eklediği iki deneme alıcısıyla çalıştı ve sonunda onları sildi. Sayfa açıkken biri
+          kitleden çıktı, aynı kanallara sahip diğeri girdi; sayılar aynı kaldı (259 / 245 / 172 / 205). Onay
+          reddedildi ve panel girenle çıkanı gösterdi; onay "inceledim" denene kadar kapalı kaldı. Ardından giren
+          kişinin adı değişti; başka bir önizleme kişisi seçilince panel onay denenmeden "Ad İkinci → İkincisi"
+          değişikliğiyle yeniden açıldı. İncelemeden sonra onay geçti. Saklanan 259 kişilik kitlede yeni ad var,
+          çıkan kişi ve eski ad yok.
+        - Başka origin'lerden (`localhost` başka port ve `127.0.0.1`) form, `no-cors` fetch ve JSON fetch ile onay ve
+          düzenleme denendi. İstekler geçerli bir kitle sürümü taşıyordu. Her origin'den 4 istek uygulamaya ulaştı
+          ve reddedildi; JSON fetch preflight'ta kaldı. Kampanya taslak, revizyon 1. Betik, log satırlarını
+          yazılmadan saymaması için birkaç saniye bekleyecek şekilde düzeltildi.
+      - `node tests/Browser/generation-check.mjs` yeni akışa uyarlandı, 15 kontrolün hepsi geçti. Tamamlanan
+        üretim tek bir yeni kampanya olarak kaydediliyor ve sayfası açılıyor. Kesik üretim kaydedilmiyor. Art arda
+        iki üretimde yalnızca ikincisi kaydediliyor.
+- [x] Canlı uygulama: Docker portu yalnızca `127.0.0.1:8000`'de dinliyor. Mevcut veri korunarak iki migration
+      çalıştı (3.000 alıcı ve 6.402 olay önce ve sonra aynı; deneme alıcılarından kalan yok). `curl` ile başka origin'den onay 403, form ile onay
+      415 döndü; kampanya taslak kaldı.
 
-**Kabul senaryoları:** AK-3, AK-4, AK-5, KT-6, ON-1, ON-2, ON-3, ON-4, ON-5, ON-6, ON-8, TK-9
+Kabul senaryolarından AK-5, KT-3, ON-3, ON-6 ve TK-9'un bu aşamadaki kısmı doğrulandı. Kalan kısımları Aşama 8 ve 13'e
+bağlı olduğu için ACCEPTANCE'ta henüz ✅ değiller.
+
+**Kabul senaryoları:** AK-3, AK-4, AK-5, KT-3, KT-6, ON-1, ON-2, ON-3, ON-4, ON-5, ON-6, ON-8, ON-9, TK-9
 
 ### Aşama 8 · Gönderim, mock provider, canlı durum ve Playwright akışı ⬜
 
@@ -411,7 +491,8 @@ Akışın tamamını bir Playwright testiyle kanıtlamak. Bu aşamayla mock LLM 
     → dashboard'un terminal duruma gelmesi → mock provider kaydının kontrolü.
 - Hariç: provider hataları, 429, gecikme, retry ve hız sınırı (Aşama 10–11).
 
-**Karara bağlanacaklar:** Ö-09, Ö-10, Ö-11, Ö-14, Ö-15
+**Karara bağlanacaklar:** Ö-10, Ö-11, Ö-14, Ö-15 (Ö-09 Aşama 7'de karara bağlandı: gönderim onaylanan kitleye
+bağlanır)
 
 **Tamamlanma kanıtı:**
 
@@ -526,12 +607,12 @@ kanal bazında ayrıntı eklemek.
 **Kapsam:**
 
 - Yükleniyor, boş ve hata durumları.
-- Sayfa yenileme ve derin linkler (gerekirse Vue Router).
+- Sayfa yenileme ve derin linkler (Vue Router ve kampanya adresi Aşama 7'de eklendi).
 - Polling sırasındaki ağ hataları.
-- Karakter sayaçları ve kaydedilmemiş değişiklik uyarısı.
+- Karakter sayaçları ve kaydedilmemiş değişiklik uyarısı (ilk hali Aşama 7'de).
 - Erişilebilirlik, farklı ekran boyutları ve görsel tasarım.
 
-**Karara bağlanacaklar:** Ö-20, Ö-28 (Ö-26 Aşama 6'da karara bağlandı)
+**Karara bağlanacaklar:** Ö-28'in kalanı (Ö-26 Aşama 6'da, Ö-20 Aşama 7'de karara bağlandı)
 
 **Tamamlanma kanıtı:**
 

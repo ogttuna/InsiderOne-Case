@@ -3,7 +3,9 @@
 namespace App\Generation;
 
 use App\Audience\AudienceCounter;
+use App\Audience\AudienceMembers;
 use App\Audience\SegmentRule;
+use App\Campaigns\CampaignReview;
 use Generator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -14,7 +16,8 @@ use Illuminate\Validation\ValidationException;
  * 1. Ask the model for the audience rule and validate it. If the brief is unsupported or the rule is invalid, stop:
  *    no content call is made.
  * 2. Count the audience and send it (`audience`).
- * 3. Stream the drafts (`delta`), then check them strictly and send `done`, or `error`.
+ * 3. Stream the drafts (`delta`), then check them strictly, save them as a new campaign and send `done` with its id;
+ *    or send `error`, and save nothing.
  *
  * Only `done` means success; every other ending is a final `error` event.
  */
@@ -24,6 +27,8 @@ final readonly class CampaignGenerator
         private Claude $claude,
         private AudienceCounter $counter,
         private DraftChecker $checker,
+        private AudienceMembers $members,
+        private CampaignReview $review,
     ) {}
 
     /**
@@ -53,13 +58,21 @@ final readonly class CampaignGenerator
             }
 
             $draft = Draft::fromModelText($text);
-            $check = $this->checker->check($draft, $rule);
+            $check = $this->checker->check($draft, $this->members->state($rule));
 
-            if ($check->problems !== []) {
-                throw GenerationFailed::invalidOutput('content', $check->problems);
+            if (! $check->isValid()) {
+                throw GenerationFailed::invalidOutput('content', $check->labelledProblems());
             }
 
-            yield ['type' => 'done', 'draft' => $draft->toArray(), 'checks' => $check->toArray()];
+            // Only a finished, checked draft is saved; it becomes revision 1 of a new campaign (DECISIONS.md §16).
+            $campaign = $this->review->create($brief, $rule, $draft);
+
+            yield [
+                'type' => 'done',
+                'campaign' => ['id' => $campaign->id, 'revision' => $campaign->current_revision],
+                'draft' => $draft->toArray(),
+                'checks' => $check->toArray(),
+            ];
         } catch (GenerationFailed $failure) {
             yield $failure->toEvent();
         }

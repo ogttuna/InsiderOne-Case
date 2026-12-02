@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import {
+    adopt,
+    approvalBlockers,
+    audienceChanged,
+    hasConflict,
+    isDirty,
+    receive,
+    reviewAudience,
+    type EditorState,
+} from '@/lib/campaignEditor';
+import type { Campaign, Texts } from '@/types/campaign';
+
+const texts = (sms: string): Texts => ({ sms: { text: sms }, email: { subject: 'Konu', body: 'Gövde' } });
+
+function campaign(revision: number, sms: string, overrides: Partial<Campaign> = {}): Campaign {
+    return {
+        id: 1,
+        brief: 'Brief',
+        status: 'draft',
+        revision: { number: revision, source: 'edited', created_at: '', ...texts(sms) },
+        approved_revision: null,
+        approved_at: null,
+        approved_audience: null,
+        audience: {
+            rule: {},
+            summary: [],
+            version: 'kitle-1',
+            counts: { matching: 4, reachable: 3, sms: 2, email: 2, reference_date: '' },
+            changes: null,
+        },
+        checks: {
+            problems: [],
+            lengths: {
+                sms: { limit: 160, longest: 0, over: 0, recipients: 2 },
+                email_subject: { limit: 80, longest: 0, over: 0, recipients: 2 },
+            },
+            missing_values: [],
+        },
+        approval: { allowed: true, blockers: [] },
+        samples: [],
+        created_at: '',
+        updated_at: '',
+        ...overrides,
+    };
+}
+
+function editing(state: EditorState, sms: string): EditorState {
+    return { ...state, texts: texts(sms) };
+}
+
+describe('the campaign editor', () => {
+    it('follows newer revisions while nothing is edited', () => {
+        const state = receive(receive(null, campaign(1, 'Bir')), campaign(2, 'İki'));
+
+        expect([state.baseRevision, state.texts.sms.text, isDirty(state)]).toEqual([2, 'İki', false]);
+    });
+
+    it('keeps unsaved texts on their base when another tab saves a newer revision, and shows it as a conflict', () => {
+        const mine = editing(receive(null, campaign(1, 'Bir')), 'Benim metnim');
+        const latest = campaign(2, 'Öteki sekme');
+
+        const state = receive(mine, latest);
+
+        expect([state.baseRevision, state.texts.sms.text]).toEqual([1, 'Benim metnim']);
+        expect(hasConflict(state, latest)).toBe(true);
+        expect(approvalBlockers(state, latest, false)).toEqual(['conflict', 'unsaved_changes']);
+    });
+
+    it('moves to an approved campaign even with unsaved texts, which can no longer be saved', () => {
+        const mine = editing(receive(null, campaign(1, 'Bir')), 'Benim metnim');
+        const latest = campaign(1, 'Bir', {
+            status: 'approved',
+            approved_revision: 1,
+            approval: { allowed: false, blockers: ['already_approved'] },
+        });
+
+        const state = receive(mine, latest);
+
+        expect([state.texts.sms.text, isDirty(state)]).toEqual(['Bir', false]);
+        expect(approvalBlockers(state, latest, false)).toEqual(['already_approved']);
+    });
+
+    it('counts a text typed back to its saved form, or written in another Unicode form, as unchanged', () => {
+        const state = receive(null, campaign(1, 'şimdi'));
+
+        expect(isDirty(editing(state, 'şimdi!'))).toBe(true);
+        expect(isDirty(editing(state, 'şimdi'))).toBe(false);
+    });
+
+    it('blocks approval when the audience changed since it was reviewed, until the new one is reviewed', () => {
+        const first = campaign(1, 'Bir');
+        const state = receive(null, first);
+        // Same counts, different people: only the version tells.
+        const changed = campaign(1, 'Bir', { audience: { ...first.audience, version: 'kitle-2' } });
+
+        const after = receive(state, changed);
+
+        expect(after.reviewedAudience).toBe('kitle-1');
+        expect(approvalBlockers(after, changed, false)).toEqual(['audience_changed']);
+
+        const reviewed = reviewAudience(after, changed);
+        expect(reviewed.reviewedAudience).toBe('kitle-2');
+        expect(approvalBlockers(reviewed, changed, false)).toEqual([]);
+    });
+
+    it('never marks an audience as reviewed by itself: not when saving, discarding or following a new revision', () => {
+        const state = receive(null, campaign(1, 'Bir'));
+        const later = campaign(2, 'İki', {
+            audience: { ...campaign(2, 'İki').audience, version: 'kitle-2' },
+        });
+
+        expect(adopt(state, later).reviewedAudience).toBe('kitle-1');
+        expect(receive(state, later).reviewedAudience).toBe('kitle-1');
+        expect(audienceChanged(receive(state, later), later)).toBe(true);
+        // Once approved there is nothing left to review.
+        expect(audienceChanged(state, { ...later, status: 'approved' })).toBe(false);
+    });
+
+    it('allows approval only for the saved latest revision with nothing in progress', () => {
+        const latest = campaign(1, 'Bir');
+        const state = receive(null, latest);
+
+        expect(approvalBlockers(state, latest, false)).toEqual([]);
+        expect(approvalBlockers(state, latest, true)).toEqual(['busy']);
+        expect(approvalBlockers(editing(state, 'Değişti'), latest, false)).toEqual(['unsaved_changes']);
+
+        const unreachable = campaign(1, 'Bir', {
+            approval: { allowed: false, blockers: ['invalid_draft', 'no_reachable_recipients'] },
+        });
+        expect(approvalBlockers(state, unreachable, false)).toEqual(['invalid_draft', 'no_reachable_recipients']);
+    });
+});

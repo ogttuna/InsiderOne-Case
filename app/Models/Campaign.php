@@ -1,0 +1,87 @@
+<?php
+
+namespace App\Models;
+
+use App\Audience\SegmentRule;
+use App\Enums\CampaignStatus;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * A campaign under review: the brief, the audience rule it was generated with, its numbered revisions and, once
+ * approved, the audience state the approval was given for. Changed only through App\Campaigns\CampaignReview
+ * (DECISIONS.md §16).
+ *
+ * @property int $id
+ * @property string $brief
+ * @property array<string, mixed> $rule
+ * @property CampaignStatus $status
+ * @property int $current_revision
+ * @property int|null $approved_revision
+ * @property int|null $approved_audience_id
+ * @property-read CampaignAudience|null $approvedAudience
+ * @property CarbonImmutable|null $approved_at
+ * @property CarbonImmutable $created_at
+ * @property CarbonImmutable $updated_at
+ */
+class Campaign extends Model
+{
+    protected $fillable = ['brief', 'rule', 'status', 'current_revision'];
+
+    /**
+     * @return HasMany<CampaignRevision, $this>
+     */
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(CampaignRevision::class);
+    }
+
+    /**
+     * The audience, person by person, that the approval was given for; sending uses it.
+     *
+     * @return BelongsTo<CampaignAudience, $this>
+     */
+    public function approvedAudience(): BelongsTo
+    {
+        return $this->belongsTo(CampaignAudience::class, 'approved_audience_id');
+    }
+
+    public function revision(int $number): CampaignRevision
+    {
+        return $this->revisions()->where('number', $number)->firstOrFail();
+    }
+
+    public function currentRevision(): CampaignRevision
+    {
+        return $this->revision($this->current_revision);
+    }
+
+    /**
+     * The stored rule, validated again on the way out like any other rule input.
+     */
+    public function segmentRule(): SegmentRule
+    {
+        return SegmentRule::fromArray($this->rule);
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->status === CampaignStatus::Approved;
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'rule' => 'array',
+            'status' => CampaignStatus::class,
+            'current_revision' => 'integer',
+            'approved_revision' => 'integer',
+            'approved_audience_id' => 'integer',
+            'approved_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
+        ];
+    }
+}

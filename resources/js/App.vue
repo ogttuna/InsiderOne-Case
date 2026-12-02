@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import CampaignComposer from '@/components/CampaignComposer.vue';
-
-// No router yet (T-09): there is a single screen for now.
+import { RouterView } from 'vue-router';
 </script>
 
 <template>
-    <CampaignComposer />
+    <!-- Keyed by path, so opening another campaign starts with a fresh screen state. -->
+    <RouterView :key="$route.fullPath" />
 </template>

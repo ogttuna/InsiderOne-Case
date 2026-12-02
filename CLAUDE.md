@@ -37,8 +37,8 @@ Hard limits (details in REQUIREMENTS):
 - **Evidence or it didn't happen.** Tick a PLAN evidence item or mark an ACCEPTANCE scenario ✅ only after actually
   running the test or command, and record what was run, the date and the result. Write down partial work and
   anything not run as such.
-- Add a dependency only for a concrete need. Not yet added: Pinia, API versioning, Vue Router (add it when screens
-  need URLs), axios (use `fetch`), Pest, Redis, websockets. Playwright is planned for Stage 8.
+- Add a dependency only for a concrete need. Not yet added: Pinia, API versioning, axios (use `fetch`), Pest, Redis,
+  websockets. Playwright is planned for Stage 8. Vue Router was added in Stage 7 for campaign URLs.
 - **Writing DECISIONS.md.** Record only the reasons the user actually gave, or the brief's wording, and restate them
   more clearly without adding to them. If no reason was discussed, write "Konuşulmadı" and ask the user. Put your own
   inferences or suggestions under a separate "Claude'un notu" label. Never write as if alternatives were compared
@@ -91,14 +91,16 @@ Hard limits (details in REQUIREMENTS):
   one transaction commit or roll back together. Keep `DB_QUEUE_CONNECTION` unset and `after_commit` false.
 - Tests never touch the network or the development database: `phpunit.xml` forces an empty `ANTHROPIC_API_KEY` and
   the test database/role, and `tests/TestCase.php` refuses any database not ending in `_test`. Tests that commit
-  real transactions use `DatabaseTruncation` and clean up after themselves. Scripts that run outside PHPUnit
+  real transactions use `DatabaseTruncation` and clean up after themselves. Races are tested for real with
+  `Tests\Support\Race` (forked processes with their own sessions, released together). Scripts that run outside PHPUnit
   (`tests/Experiments/`) must apply the same guard themselves before their first write: pass every DB setting
   explicitly, ignore cached config (`APP_CONFIG_CACHE`), and verify the actual database and role (see
   `worker-crash.sh`).
 
 - Streams to the browser are NDJSON, one event per line. `POST /api/generations` sends `audience`, `delta` (with
   `field`), then exactly one terminal event: `done` or `error` (with `code`). Only `done` is success, and it is sent
-  only after the SDK delivered `message_stop` with `end_turn` and the backend's checks passed. Flush each line with
+  only after the SDK delivered `message_stop` with `end_turn` and the backend's checks passed; the draft is then
+  saved as revision 1 of a new campaign, whose id `done` carries. A failed generation saves nothing. Flush each line with
   `ob_flush()` (when a buffer is active) and `flush()`.
 - Generation is two model calls (DECISIONS §15): the audience rule (not streamed) is validated and counted first;
   the content call is made only for a valid, supported rule. Model output is parsed strictly (`ModelJson`,
@@ -107,6 +109,21 @@ Hard limits (details in REQUIREMENTS):
   both are tested against `tests/Fixtures/text-length.json`. Limits are checked after each reachable recipient's
   values are filled in (`DraftChecker`); variables are only `{{first_name}}`, `{{last_name}}`, `{{city}}`
   (`MessageTemplate`), and a blank value is reported, never replaced by a fallback.
+- Campaigns change only through `App\Campaigns\CampaignReview` (DECISIONS §16): every edit names its
+  `base_revision` and becomes a new, immutable revision; an approval names the revision and the reviewed
+  `audience_version`, and passes only for the latest revision of a draft, when the audience is still exactly that
+  version, the texts pass `DraftChecker` and someone is reachable. Both lock the campaign row first
+  (`lockForUpdate`). The audience rule never changes after the campaign is saved. Refusals are `CampaignRejected`
+  (409 / 422) and carry the current campaign. Model drafts, edits, previews and approvals all use the same
+  `DraftChecker`, checked against an `AudienceState`.
+- An audience version (`App\Audience\AudienceState`) hashes every member's id, channel reachability, used address,
+  first/last name and city: counts are never enough. Every state shown is recorded in `campaign_audiences`
+  (`CampaignAudiences`); the approved one is `campaigns.approved_audience_id`, and sending must use it (Ö-09). A field
+  that starts to affect messages must join the hash. The screen never marks a changed audience as reviewed by
+  itself.
+- Only the app's own pages may change anything through the API: `App\Http\Middleware\SameOriginApi` checks the
+  host, `Sec-Fetch-Site` / `Origin` and a JSON body (trusted origins: `config('app.trusted_origins')`). Ports are
+  bound to `127.0.0.1`. There is no sign-in.
 - Until Stage 9 nothing calls the real Claude API: the app reaches the local fake Claude service
   (`docker/fake-anthropic`, part of the stack) through the official SDK, and tests fake the SDK's transport
   (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fake service at an unresolvable host).
@@ -117,17 +134,23 @@ Hard limits (details in REQUIREMENTS):
 - Use native `fetch`; streams are read with `ReadableStream` (see `composables/useNdjsonStream.ts`). A body that
   ends without `done` is a failure, never a success. Only the latest run is listened to: a new run aborts the
   previous request and ignores whatever it still delivers.
+- Screens have URLs (Vue Router, `resources/js/router.ts`); a saved campaign lives at `/campaigns/{id}`.
+- The campaign editor keeps the revision it started from and the audience version it reviewed apart from the latest
+  ones the server reports (`lib/campaignEditor.ts`): unsaved texts never silently move onto a revision saved
+  elsewhere, and a changed audience is shown as a difference the user reviews. Approval is disabled while anything
+  is unsaved, conflicting, unreviewed or in progress.
 - Frontend unit tests use Vitest (`resources/js/**/*.test.ts`).
 - The delivery dashboard polls every 1–2 s and stops once delivery reaches a terminal state.
 
-**Pending, do not implement before deciding:** duplicate-send guard (Ö-11), retry and rate-limit design (Ö-12,
+**Pending, do not implement before deciding:** consent check at send time (Ö-14), duplicate-send guard (Ö-11), retry and rate-limit design (Ö-12,
 Ö-13) and mock provider details (Ö-15). The full list is in REQUIREMENTS under "Açık öneriler".
 
 ## Commands (all run in Docker)
 
 - `make up`, `down`, `destroy`, `restart`, `logs`, `shell`
 - `make test`: PHPUnit against the PostgreSQL database `campaign_composer_test`, then Vitest.
-- `node tests/Browser/generation-check.mjs`: headless Chrome check of the generation screen (needs `make up`).
+- `node tests/Browser/generation-check.mjs` and `node tests/Browser/campaign-check.mjs`: headless Chrome checks of the
+  generation and campaign review screens (need `make up`).
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.
 - `make vite`: Vite dev server with HMR (`up` serves a static build instead).
 - One-off commands: `docker compose exec app php artisan …` and `docker compose run --rm --no-deps assets npm …`

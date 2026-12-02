@@ -1,0 +1,17 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import HomePage from '@/pages/HomePage.vue';
+
+// Screens with their own URL, so a saved campaign survives a reload and can be opened in a second tab (Ö-20).
+export const router = createRouter({
+    history: createWebHistory(),
+    routes: [
+        { path: '/', name: 'home', component: HomePage },
+        {
+            path: '/campaigns/:id(\\d+)',
+            name: 'campaign',
+            component: () => import('@/pages/CampaignPage.vue'),
+            props: (route) => ({ id: Number(route.params.id) }),
+        },
+        { path: '/:pathMatch(.*)*', redirect: '/' },
+    ],
+});

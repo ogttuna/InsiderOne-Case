@@ -79,7 +79,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Skeleton'daki kullanılmayan `concurrently` ve `@laravel/multiplex` kaldırıldı.
   - PHP testleri için skeleton'ın PHPUnit'i tutuldu, Pest eklenmedi.
 - **Claude'un notu:** `fetch`, stream okumak için gereken `ReadableStream`'i doğrudan sunar.
-- **Durum:** Geçerli. `fetch` ile stream okuma: seçildi, doğrulanacak (Aşama 3).
+- **Durum:** Geçerli. `fetch` ile stream okuma: seçildi, doğrulanacak (Aşama 3). Vue Router Aşama 7'de, kampanya
+  sayfasının adresi için eklendi (§16).
 
 ## 5. Stream ve canlı takip (T-06, T-07, T-17)
 
@@ -378,6 +379,132 @@ Tüm kararlar 2026-12-01 tarihlidir.
     etmek.
 - **Durum:** Mock LLM ile uygulandı, doğrulandı (PLAN Aşama 6 kanıtı). Gerçek Claude ile aynı akış: seçildi,
   doğrulanacak (Aşama 9).
+
+## 16. Kampanya kaydı, düzenleme, önizleme, onay ve erişim (Aşama 7; Ö-06, Ö-08, Ö-09, Ö-18, Ö-20, Ö-28)
+
+- **Karar (kullanıcı):**
+  - Taslak kaydedilir; sayfa yenilenince kaybolmaz.
+  - SMS ve e-posta düzenlenebilir ve örnek bir alıcıyla önizlenebilir.
+  - Onay, görülen kitleye ve son kaydedilmiş metne ait olur.
+  - Onay, ekranda incelenen alıcılara ve kanallarına bağlıdır. Arada alıcılar, kanal izinleri ya da önizlemeyi
+    etkileyen bilgiler değişirse onay sessizce verilmez; güncel hal gösterilir ve yeniden inceleme istenir.
+    Güncel kitle incelendikten sonra onay yeniden verilebilir.
+  - Onaylanan kitle saklanır; gönderim ona bağlanır (Ö-09).
+  - Yarım ya da geçersiz bir taslak, kaydedilmemiş değişiklik varken ve ulaşılabilir alıcı yokken onay verilmez.
+  - İki sekme birbirinin değişikliğini ezmez; benzer uç durumlara dikkat edilir.
+  - Uygulamaya localhost'tan erişilir; başka bir site kayıt ya da onay işlemi başlatamaz.
+- **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi ("sayfa yenilenince kaybolmasın", "iki sekme
+  birbirinin değişikliğini ezmesin", "başka site kayıt onay işlemi başlatamasın"); ayrıca bir gerekçe konuşulmadı.
+  Kitle için kullanıcının gerekçesi: yalnızca kişi sayısını karşılaştırmak yetmez, sayı aynı kalırken kişiler
+  değişmiş olabilir. Onaylanan kitlenin saklanması gönderimin ona bağlanması içindir. İnsan onayı R-08'den gelir
+  ("Claude önerir, son kararı insan verir").
+- **Ek kararlar (Claude, Aşama 7).** Kullanıcıya uygulamadan önce kısaca anlatıldı; ayrıntıları ayrıca
+  konuşulmadı.
+  - **Veri.**
+    - `campaigns`: brief, doğrulanmış kitle kuralı, durum (`draft` / `approved`), son revizyonun numarası,
+      onaylanan revizyon ve onay zamanı. Kural kampanya kaydedildikten sonra değişmez.
+    - `campaign_revisions`: her kayıt yeni bir revizyondur (SMS, konu, gövde; kaynak: `generated` ya da `edited`).
+      Revizyonlar değişmez; `(campaign_id, number)` benzersizdir.
+    - `campaign_audiences`: ekranda gösterilen her kitle hali, kişi kişi (aşağıda "Kitle sürümü"). Değişmez;
+      `(campaign_id, version)` benzersizdir. `campaigns.approved_audience_id` onaylanan hali gösterir.
+  - **Kayıt anı.** Üretim `done` ile bitince sunucu taslağı yeni bir kampanyanın 1. revizyonu olarak kaydeder;
+    `done` olayı kampanya numarasını taşır ve ekran `/campaigns/{id}` adresine geçer. Hatayla ya da yarıda biten
+    üretim hiçbir şey kaydetmez. Art arda iki üretimde ilki iptal edildiği için kaydedilmez; tamamlanan her üretim
+    ayrı bir kampanyadır (ON-8).
+  - **Endpoint'ler:**
+    - `GET /api/campaigns`: son 20 kampanya.
+    - `GET /api/campaigns/{id}[?audience_since=v]`: son revizyon, kitle, sürümü ve sayıları (her açılışta güncel
+      veriyle), son revizyonun kontrolleri, onaylanabilirlik, önizleme için kitleden 10 kişi (ulaşılabilirler önce)
+      ve onaylıysa onaylanan kitlenin sayıları. `audience_since` ekranın incelediği sürümdür; kitle o sürümden
+      farklıysa `audience.changes` neyin değiştiğini verir.
+    - `POST /api/campaigns/{id}/revisions` `{base_revision, sms, email}`: düzenlemeyi `base_revision + 1` olarak
+      kaydeder (201). Metin değişmediyse yeni revizyon oluşturmaz (200).
+    - `POST /api/campaigns/{id}/preview` `{recipient_id, sms, email}`: ekrandaki (kaydedilmemiş olabilecek) metni
+      kitlenin tamamına karşı kontrol eder ve seçilen kişinin değerleriyle doldurur. Metin kaydetmez. Yanıt
+      hesapladığı kitlenin sürümünü (`audience_version`) taşır.
+    - `POST /api/campaigns/{id}/approval` `{revision, audience_version}`: onay.
+
+    Reddedilen kayıt ve onay `{message, code, errors?, campaign}` döner. `campaign`, kampanyanın o anki hâlidir;
+    ekran bununla güncel hali gösterir. Kodlar:
+    - 409 `stale_revision`: istenen revizyon artık son revizyon değil.
+    - 409 `already_approved`: kampanya zaten onaylı.
+    - 409 `audience_changed`: kitle, onay isteğinin adını verdiği sürümden farklı. `campaign.audience.changes`
+      o sürümden bu yana neyin değiştiğini verir.
+    - 422 `invalid_draft`: taslak kontrolden geçmiyor; hatalar alan bazında (`sms.text`, `email.subject`,
+      `email.body`).
+    - 422 `no_reachable_recipients`: kitlede ulaşılabilen kimse yok.
+  - **Tek kontrol.** Modelin taslağı, her düzenleme, canlı önizleme ve onay aynı `DraftChecker` kontrolünden
+    geçer: boş metin, değişkenler ve değerler yerleşince 160 / 80. Boş metin kontrolü bu aşamada eklendi.
+  - **Onay şartları.** Hepsi aynı transaction'da, kampanya satırı kilitliyken kontrol edilir:
+    - kampanya taslak durumunda;
+    - istenen revizyon son kaydedilen revizyon;
+    - kitle, istenen sürümle birebir aynı;
+    - o revizyon bugünkü verilerle kontrolden geçiyor;
+    - kitlede SMS ya da e-postayla ulaşılabilen en az bir kişi var.
+
+    Kitle bir kez okunur; sürüm karşılaştırması, metin kontrolü ve saklanan kişiler aynı okumadan gelir. Onay
+    geçerse o kitle hali kampanyaya bağlanır.
+  - **Kitle sürümü.** Kural kampanya kaydedildikten sonra değişmez, ama kurala uyan kişiler ve bilgileri
+    değişebilir. Bu yüzden kitlenin o anki hali bir sürümle tanımlanır. Sürüm, kitledeki herkes için şu alanların
+    SHA-256 özetidir:
+    - kişi;
+    - SMS'le ve e-postayla ulaşılabilirlik (izin ve adres);
+    - ulaşılabilen kanalın adresi;
+    - ad, soyad ve şehir.
+
+    Ulaşılamayan kanalın adresi sürüme girmez, çünkü hiçbir şeyi değiştirmez. Kişiler değişirse sürüm de değişir,
+    sayılar aynı kalsa bile. Gösterilen her hal kişi kişi saklanır. Kitle değişince ekran, incelenen hal ile güncel
+    hal arasındaki farkı alır: girenler, çıkanlar ve bilgisi değişenler (alan bazında). Listelerde en çok 20'şer
+    kişi gösterilir, toplamlar her zaman verilir.
+  - **Eşzamanlılık.** Kayıt ve onay önce kampanya satırını kilitler (`SELECT … FOR UPDATE`). Aynı kampanyaya
+    gelen iki istek sırayla işlenir: iki onaydan biri geçer, aynı revizyon üzerindeki iki kayıttan biri kaydedilir.
+    `(campaign_id, number)` benzersiz kısıtı ikinci bir güvencedir.
+  - **Ekran.**
+    - Düzenleyicinin dayandığı revizyon, sunucunun bildirdiği son revizyondan ayrı tutulur. Başka bir sekmenin
+      kaydettiği revizyon, kaydedilmemiş değişikliklerin sessizce yeni tabanı olmaz. Çakışmada kullanıcı "güncel
+      hali yükle" ya da "benim metnimle devam et" seçer.
+    - Kaydedilmemiş değişiklik yoksa ekran son revizyona geçer.
+    - Sekme yeniden görünür olunca kampanya tekrar okunur.
+    - İncelenen kitle sürümü, sunucunun bildirdiği son sürümden ayrı tutulur. İlk açılışta gösterilen kitle
+      incelenmiş sayılır. Sonrasında ekran kitleyi kendiliğinden incelenmiş saymaz: kayıt, geri alma ya da yeni
+      revizyona geçiş bunu değiştirmez. Kitle değişince fark paneli açılır ve onay kapanır. Kullanıcı
+      "Değişiklikleri ve güncel kitleyi inceledim" deyince onay yeniden açılır.
+    - Ekran değişikliği üç yerden öğrenir: farklı sürüm bildiren önizleme, sekmeye dönüşte yapılan okuma ve
+      reddedilen onay.
+    - Onay düğmesi kapalıyken nedenleri listelenir: zaten onaylı, taslak geçersiz, ulaşılabilir alıcı yok, kitle
+      değişti, kaydedilmemiş değişiklik, çakışma, işlem sürüyor.
+    - Kaydedilmemiş değişiklikle sayfadan çıkarken tarayıcı uyarır.
+  - **Önizleme (Ö-06).** Metin sunucuda, gönderimde de kullanılacak `MessageTemplate::render` ile doldurulur.
+    Değeri boş bir değişken boş kalır. Önizlenen kişi kampanyanın kitlesinde olmalıdır.
+  - **Karakter sayaçları (Ö-28).** Şablon uzunluğu yazarken anında görünür. Değerler yerleşince en uzun hal ve
+    alan bazında hatalar önizlemeyle birlikte, 300 ms beklemeden sonra gelir.
+  - **Erişim (Ö-18).**
+    - Docker portu yalnızca `127.0.0.1`'e bağlanır (uygulama ve Vite).
+    - API'de `SameOriginApi` middleware'i:
+      - İstek güvenilen bir host'a gelmeli: `APP_URL`'in kendisi, ayrıca aynı portta `localhost` ve `127.0.0.1`.
+        Bu, DNS rebinding'e karşıdır.
+      - Yazma isteklerinde `Sec-Fetch-Site` yalnızca `same-origin` olabilir ve `Origin` güvenilen bir origin
+        olmalıdır. Başka bir porttaki localhost uygulaması da reddedilir.
+      - Gövde JSON olmalıdır. Düz bir HTML formu JSON gönderemez; JSON gönderen başka bir origin'in `fetch`
+        isteği CORS preflight'ına takılır ve uygulama CORS izni vermez (§1).
+    - Giriş yok: tek pazarlamacı varsayıldı ve kullanıcı erişimi localhost'la sınırladı.
+  - **Vue Router (Ö-20).** Kampanya sayfasının kendi adresi var: yenilenince ya da ikinci sekmede açılınca aynı
+    kampanya gelir. Ana sayfada son kampanyalar listelenir.
+- **Claude'un notu:**
+  - Kitle sürümüne yalnızca kanalı, adresi ya da mesaj metnini değiştiren alanlar girer. `locale` bugün mesajı
+    etkilemediği için dahil değil. Mesajı etkileyen yeni bir alan eklenirse sürüme de eklenmeli.
+  - Gösterilen her kitle hali saklandığı için kampanya okuma isteği de yazma yapabilir. Kayıt yalnızca yeni bir
+    hal görüldüğünde olur. Veri sık değişirse tablo büyür; temizlik eklenmedi.
+  - Saklanan onaylı kitle onay anındaki halidir. Gönderim anında iznin yeniden kontrol edilip edilmeyeceği Ö-14'tür
+    (Aşama 8).
+  - `Origin` ya da `Sec-Fetch-Site` göndermeyen istemciler (curl, testler) kabul edilir. Bunlar tarayıcı değildir;
+    bir ziyaretçinin tarayıcısı üzerinden istek taşıyamazlar.
+  - İstemci bağlantıyı `done`'dan hemen önce keserse, sunucuda kimsenin görmediği bir taslak kampanya kalabilir.
+    Yalnızca taslaktır, onaylanmamıştır ve listede görünür.
+  - Bulunan hata: adresi olmayan bir kişide ulaşılabilirlik ifadesi `false` yerine `NULL` veriyordu ve azalan
+    sıralamada `NULL` başa geçiyordu. Önizleme listesinde ulaşılamayan kişi ilk sıraya çıkıyordu; düzeltildi.
+    Sayımlar etkilenmiyordu (`filter` içinde `NULL` sayılmaz).
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 7 kanıtı). Onayın gönderimi başlatması Aşama 8'de.
 
 ## Gerekçesi netleştirilecekler
 

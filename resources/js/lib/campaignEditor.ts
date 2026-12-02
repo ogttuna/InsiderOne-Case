@@ -1,0 +1,104 @@
+import type { Campaign, ServerBlocker, Texts } from '@/types/campaign';
+
+/**
+ * What the editor is working on: the revision it started from, the texts on screen and the audience state the
+ * marketer has reviewed. Kept apart from the latest campaign the server reported, so that neither a newer revision
+ * saved elsewhere nor a changed audience silently becomes what an approval is given for (DECISIONS.md §16).
+ */
+export interface EditorState {
+    baseRevision: number;
+    baseTexts: Texts;
+    texts: Texts;
+    reviewedAudience: string;
+}
+
+export type Blocker = ServerBlocker | 'audience_changed' | 'unsaved_changes' | 'conflict' | 'busy';
+
+export const BLOCKER_TEXT: Record<Blocker, string> = {
+    already_approved: 'Kampanya zaten onaylandı.',
+    invalid_draft: 'Kaydedilmiş taslak kontrolden geçmiyor; hataları düzeltip kaydedin.',
+    no_reachable_recipients: 'Kitlede SMS ya da e-postayla ulaşılabilen kimse yok.',
+    audience_changed: 'Kitle, incelediğinizden bu yana değişti; değişiklikleri ve güncel kitleyi inceleyin.',
+    unsaved_changes: 'Kaydedilmemiş değişiklikler var; onay yalnızca kaydedilmiş metne verilir.',
+    conflict: 'Kampanya başka bir yerde güncellendi; önce güncel hali gözden geçirin.',
+    busy: 'Bir işlem sürüyor.',
+};
+
+export function copyTexts(texts: Texts): Texts {
+    return { sms: { text: texts.sms.text }, email: { subject: texts.email.subject, body: texts.email.body } };
+}
+
+export function sameTexts(a: Texts, b: Texts): boolean {
+    const norm = (value: string): string => value.normalize('NFC');
+    return (
+        norm(a.sms.text) === norm(b.sms.text) &&
+        norm(a.email.subject) === norm(b.email.subject) &&
+        norm(a.email.body) === norm(b.email.body)
+    );
+}
+
+export function isDirty(state: EditorState): boolean {
+    return !sameTexts(state.texts, state.baseTexts);
+}
+
+/**
+ * Moves the editor to the latest saved revision, dropping unsaved texts. The reviewed audience stays: only the
+ * marketer marks a new audience as reviewed. A first look at a campaign is the review of the audience it shows.
+ */
+export function adopt(state: EditorState | null, latest: Campaign): EditorState {
+    return {
+        baseRevision: latest.revision.number,
+        baseTexts: copyTexts(latest.revision),
+        texts: copyTexts(latest.revision),
+        reviewedAudience: state?.reviewedAudience ?? latest.audience.version,
+    };
+}
+
+/**
+ * Takes in the campaign as the server now reports it. Without unsaved changes the editor moves to the latest
+ * revision; with unsaved changes it keeps them on their original base, and the newer revision shows as a conflict.
+ * An approved campaign can no longer be edited, so the editor always moves to it.
+ */
+export function receive(state: EditorState | null, latest: Campaign): EditorState {
+    if (state === null || !isDirty(state) || latest.status === 'approved') {
+        return adopt(state, latest);
+    }
+    return state;
+}
+
+export function hasConflict(state: EditorState, latest: Campaign): boolean {
+    return state.baseRevision !== latest.revision.number;
+}
+
+/** The audience is no longer the one the marketer reviewed (people, channels, addresses or message values). */
+export function audienceChanged(state: EditorState, latest: Campaign): boolean {
+    return latest.status === 'draft' && state.reviewedAudience !== latest.audience.version;
+}
+
+/** The marketer has reviewed the audience as the server last reported it; approvals now name that one. */
+export function reviewAudience(state: EditorState, latest: Campaign): EditorState {
+    return { ...state, reviewedAudience: latest.audience.version };
+}
+
+/**
+ * Why the revision on screen cannot be approved right now; empty when it can. The server's reasons are about the
+ * latest saved revision; the others are about the screen.
+ */
+export function approvalBlockers(state: EditorState, latest: Campaign, busy: boolean): Blocker[] {
+    const blockers: Blocker[] = [...latest.approval.blockers];
+    if (latest.status !== 'approved') {
+        if (audienceChanged(state, latest)) {
+            blockers.push('audience_changed');
+        }
+        if (hasConflict(state, latest)) {
+            blockers.push('conflict');
+        }
+        if (isDirty(state)) {
+            blockers.push('unsaved_changes');
+        }
+        if (busy) {
+            blockers.push('busy');
+        }
+    }
+    return blockers;
+}

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { useCampaignGeneration, type LengthCheck } from '@/composables/useCampaignGeneration';
+import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { useCampaignGeneration } from '@/composables/useCampaignGeneration';
+import type { LengthCheck } from '@/types/campaign';
 import { textLength } from '@/lib/textLength';
 
 const BRIEF_MAX = 2000;
@@ -9,6 +11,14 @@ const SUBJECT_LIMIT = 80;
 
 const brief = ref('');
 const { phase, error, audience, texts, result, failure, generate, cancel } = useCampaignGeneration();
+const router = useRouter();
+
+// A finished draft is saved by the server as a new campaign; continue on its own page, which survives a reload.
+watch(result, (done) => {
+    if (done !== null) {
+        void router.push({ name: 'campaign', params: { id: done.campaign.id } });
+    }
+});
 
 const busy = computed(() => phase.value === 'segment' || phase.value === 'content');
 const hasDraftText = computed(() => Object.values(texts).some((text) => text !== ''));

@@ -2,16 +2,14 @@
 
 namespace App\Generation;
 
-use App\Audience\AudienceCounter;
-use App\Audience\SegmentRule;
-use App\Support\DemoReferenceDate;
+use App\Audience\AudienceState;
 use App\Support\TextLength;
-use Illuminate\Support\Facades\DB;
 
 /**
- * The backend's final check of a draft against its audience (DECISIONS.md §15):
+ * The backend's final check of a draft against its audience (DECISIONS.md §15, §16). The same check runs on the
+ * model's draft, on every edit, in the live preview and again at approval:
  *
- * - every variable is a supported one;
+ * - no text is blank, and every variable is a supported one;
  * - the SMS fits in 160 characters and the email subject in 80, measured after each reachable recipient's values
  *   are filled in;
  * - variables whose value is blank for some recipients are reported with a count. That is not an error, and no
@@ -23,40 +21,34 @@ final class DraftChecker
 
     public const int SUBJECT_LIMIT = 80;
 
-    private const array LABELS = ['sms.text' => 'SMS', 'email.subject' => 'E-posta konusu', 'email.body' => 'E-posta gövdesi'];
+    public const array LABELS = ['sms.text' => 'SMS', 'email.subject' => 'E-posta konusu', 'email.body' => 'E-posta gövdesi'];
 
-    public function check(Draft $draft, SegmentRule $rule): DraftCheck
+    public function check(Draft $draft, AudienceState $audience): DraftCheck
     {
         $problems = [];
 
         foreach ($draft->fields() as $field => $text) {
+            if (trim($text) === '') {
+                $problems[] = ['field' => $field, 'message' => 'boş olamaz.'];
+            }
+
             foreach (MessageTemplate::problems($text) as $problem) {
-                $problems[] = self::LABELS[$field].': '.$problem;
+                $problems[] = ['field' => $field, 'message' => $problem];
             }
         }
-
-        if ($problems !== []) {
-            return new DraftCheck($problems);
-        }
-
-        $recipients = $rule->applyTo(DB::table('recipients'), DemoReferenceDate::get())
-            ->select(['recipients.first_name', 'recipients.last_name', 'recipients.city'])
-            ->selectRaw(AudienceCounter::SMS_REACHABLE.' as sms_reachable')
-            ->selectRaw(AudienceCounter::EMAIL_REACHABLE.' as email_reachable')
-            ->get();
 
         /** @var list<array<string, string|null>> $sms */
         $sms = [];
         /** @var list<array<string, string|null>> $email */
         $email = [];
 
-        foreach ($recipients as $recipient) {
-            $values = ['first_name' => $recipient->first_name, 'last_name' => $recipient->last_name, 'city' => $recipient->city];
+        foreach ($audience->members as $member) {
+            $values = ['first_name' => $member['first_name'], 'last_name' => $member['last_name'], 'city' => $member['city']];
 
-            if ((bool) $recipient->sms_reachable) {
+            if ($member['sms_reachable']) {
                 $sms[] = $values;
             }
-            if ((bool) $recipient->email_reachable) {
+            if ($member['email_reachable']) {
                 $email[] = $values;
             }
         }
@@ -66,7 +58,7 @@ final class DraftChecker
 
         foreach (['sms.text' => $smsLength, 'email.subject' => $subjectLength] as $field => $length) {
             if ($length['longest'] > $length['limit']) {
-                $problems[] = self::overLimit(self::LABELS[$field], $length);
+                $problems[] = ['field' => $field, 'message' => self::overLimit($length)];
             }
         }
 
@@ -105,13 +97,13 @@ final class DraftChecker
     /**
      * @param  array{limit: int, longest: int, over: int, recipients: int}  $length
      */
-    private static function overLimit(string $label, array $length): string
+    private static function overLimit(array $length): string
     {
         if ($length['recipients'] === 0) {
-            return "{$label} {$length['longest']} karakter; sınır {$length['limit']}.";
+            return "{$length['longest']} karakter (sınır {$length['limit']}).";
         }
 
-        return "{$label}, değerler yerleşince en fazla {$length['longest']} karakter oluyor (sınır {$length['limit']}); "
+        return "değerler yerleşince en fazla {$length['longest']} karakter oluyor (sınır {$length['limit']}); "
             ."{$length['over']} / {$length['recipients']} alıcıda sınırı aşıyor.";
     }
 

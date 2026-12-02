@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Enums\RevisionSource;
+use App\Models\Campaign;
 use Carbon\CarbonImmutable;
 use Database\Seeders\ReferenceAudienceSeeder;
 use GuzzleHttp\Exception\ConnectException;
@@ -75,6 +77,13 @@ class GenerationEndpointTest extends TestCase
 
         $this->assertCount(2, $claude->requests);
         $this->assertStringContainsString(self::BRIEF, (string) json_encode($claude->requests[1], JSON_UNESCAPED_UNICODE));
+
+        // The checked draft is saved as revision 1 of a new campaign, with the validated rule.
+        $campaign = Campaign::query()->sole();
+        $this->assertSame(['id' => $campaign->id, 'revision' => 1], $done['campaign']);
+        $this->assertSame([self::BRIEF, ExampleBrief::rule(), 'draft'], [$campaign->brief, $campaign->rule, $campaign->status->value]);
+        $revision = $campaign->currentRevision();
+        $this->assertSame([1, RevisionSource::Generated, $draft], [$revision->number, $revision->source, $revision->draft()->toArray()]);
     }
 
     public function test_an_unsupported_request_stops_before_any_rule_audience_or_content(): void
@@ -90,6 +99,7 @@ class GenerationEndpointTest extends TestCase
         $this->assertSame('unsupported', $events[0]['code']);
         $this->assertSame([['request' => '30 yaş üstü', 'reason' => 'Yaş bilgisi tutulmuyor.']], $events[0]['unsupported']);
         $this->assertCount(1, $claude->requests, 'no content call is made');
+        $this->assertDatabaseEmpty('campaigns');
     }
 
     /**
@@ -106,6 +116,7 @@ class GenerationEndpointTest extends TestCase
         $this->assertSame(['error', 'invalid_output', 'segment'], [$events[0]['type'], $events[0]['code'], $events[0]['stage']]);
         $this->assertStringContainsString($problem, implode(' ', $events[0]['problems']));
         $this->assertCount(1, $claude->requests, 'no content call is made');
+        $this->assertDatabaseEmpty('campaigns');
     }
 
     /**
@@ -138,6 +149,7 @@ class GenerationEndpointTest extends TestCase
         $this->assertNotContains('done', array_column($events, 'type'));
         $this->assertSame(['error', 'invalid_output', 'content'], [$last['type'], $last['code'], $last['stage']]);
         $this->assertStringContainsString($problem, implode(' ', $last['problems']));
+        $this->assertDatabaseEmpty('campaigns');
     }
 
     /**
@@ -157,11 +169,11 @@ class GenerationEndpointTest extends TestCase
         $padding = str_repeat('ş', 147).'👨‍👩‍👧';
         yield 'SMS over 160 for one of two recipients' => [
             self::draft("{{first_name}} {{last_name}} {$padding}", 'Konu', 'Gövde'),
-            'SMS, değerler yerleşince en fazla 161 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.',
+            'SMS: değerler yerleşince en fazla 161 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.',
         ];
         yield 'subject over 80' => [
             self::draft('Merhaba', '{{city}} '.str_repeat('a', 72), 'Gövde'),
-            'E-posta konusu, değerler yerleşince en fazla 81 karakter oluyor (sınır 80); 2 / 2 alıcıda sınırı aşıyor.',
+            'E-posta konusu: değerler yerleşince en fazla 81 karakter oluyor (sınır 80); 2 / 2 alıcıda sınırı aşıyor.',
         ];
     }
 
@@ -202,6 +214,7 @@ class GenerationEndpointTest extends TestCase
         $this->assertContains('delta', $types);
         $this->assertNotContains('done', $types);
         $this->assertSame(['error', 'incomplete'], [self::last($events)['type'], self::last($events)['code']]);
+        $this->assertDatabaseEmpty('campaigns');
     }
 
     /**
@@ -223,6 +236,7 @@ class GenerationEndpointTest extends TestCase
             fn (array $event): array => [$event['type'], $event['code'], $event['stage']],
             $events,
         ));
+        $this->assertDatabaseEmpty('campaigns');
     }
 
     public function test_the_brief_is_validated(): void

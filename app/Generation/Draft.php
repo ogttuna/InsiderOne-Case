@@ -23,6 +23,18 @@ final readonly class Draft
     ) {}
 
     /**
+     * Texts from any other source (an edit, a preview request), stored in NFC like the model's.
+     */
+    public static function normalized(string $smsText, string $emailSubject, string $emailBody): self
+    {
+        return new self(
+            TextLength::normalize($smsText),
+            TextLength::normalize($emailSubject),
+            TextLength::normalize($emailBody),
+        );
+    }
+
+    /**
      * @throws GenerationFailed
      */
     public static function fromModelText(string $text): self
@@ -41,11 +53,7 @@ final readonly class Draft
 
             if ($smsOk && $emailOk && $problems === []) {
                 /** @var array{sms: array{text: string}, email: array{subject: string, body: string}} $data */
-                return new self(
-                    TextLength::normalize($data['sms']['text']),
-                    TextLength::normalize($data['email']['subject']),
-                    TextLength::normalize($data['email']['body']),
-                );
+                return self::normalized($data['sms']['text'], $data['email']['subject'], $data['email']['body']);
             }
         }
 

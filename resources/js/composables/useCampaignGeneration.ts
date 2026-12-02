@@ -1,28 +1,8 @@
 import { computed, reactive, ref } from 'vue';
 import { useNdjsonStream } from '@/composables/useNdjsonStream';
+import type { AudienceCounts, DraftChecks } from '@/types/campaign';
 
 export type DraftField = 'sms.text' | 'email.subject' | 'email.body';
-
-export interface AudienceCounts {
-    matching: number;
-    reachable: number;
-    sms: number;
-    email: number;
-    reference_date: string;
-}
-
-export interface LengthCheck {
-    limit: number;
-    longest: number;
-    over: number;
-    recipients: number;
-}
-
-export interface MissingValue {
-    channel: 'sms' | 'email';
-    field: string;
-    recipients: number;
-}
 
 export interface AudienceEvent {
     type: 'audience';
@@ -39,8 +19,10 @@ export interface DeltaEvent {
 
 export interface DoneEvent {
     type: 'done';
+    /** The campaign the checked draft was saved as (revision 1). */
+    campaign: { id: number; revision: number };
     draft: { sms: { text: string }; email: { subject: string; body: string } };
-    checks: { lengths: { sms: LengthCheck; email_subject: LengthCheck }; missing_values: MissingValue[] };
+    checks: DraftChecks;
 }
 
 export interface ErrorEvent {
