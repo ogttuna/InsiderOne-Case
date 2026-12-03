@@ -4,12 +4,15 @@ import { useRouter } from 'vue-router';
 import { useCampaignGeneration } from '@/composables/useCampaignGeneration';
 import type { LengthCheck } from '@/types/campaign';
 import { textLength } from '@/lib/textLength';
+import { claudeMode, claudeModeText } from '@/lib/claudeMode';
 
 const BRIEF_MAX = 2000;
 const SMS_LIMIT = 160;
 const SUBJECT_LIMIT = 80;
 
 const brief = ref('');
+const mode = claudeMode(document.querySelector<HTMLMetaElement>('meta[name="claude-mode"]'));
+const modeText = claudeModeText(mode);
 const { phase, error, audience, texts, result, failure, generate, cancel } = useCampaignGeneration();
 const router = useRouter();
 
@@ -122,8 +125,18 @@ function rendered(check: LengthCheck | undefined): string {
                         {{ statusText }}
                     </span>
                 </div>
-                <p class="text-xs text-stone-500">
-                    Şimdilik sahte model (mock) çalışıyor; yalnızca README'deki örnek brief'leri tanır.
+                <p
+                    class="flex items-center gap-2 text-xs text-stone-500"
+                    data-testid="claude-mode"
+                    :data-mode="mode.mode"
+                >
+                    <span
+                        class="rounded px-1.5 py-0.5 font-medium"
+                        :class="mode.mode === 'real' ? 'bg-sky-100 text-sky-900' : 'bg-amber-100 text-amber-900'"
+                    >
+                        {{ modeText.label }}
+                    </span>
+                    {{ modeText.detail }}
                 </p>
             </form>
 
@@ -134,9 +147,15 @@ function rendered(check: LengthCheck | undefined): string {
                 class="space-y-2 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-900"
             >
                 <p class="font-medium">{{ error }}</p>
-                <ul v-if="failure?.unsupported.length" class="list-disc space-y-1 pl-5">
+                <ul v-if="failure?.unsupported.length" class="list-disc space-y-1 pl-5" data-testid="unsupported">
                     <li v-for="item in failure.unsupported" :key="item.request">
-                        <span class="font-medium">“{{ item.request }}”</span>: {{ item.reason }}
+                        <span class="font-medium">Desteklenmiyor</span> (“{{ item.request }}”): {{ item.reason }}
+                    </li>
+                </ul>
+                <ul v-if="failure?.unclear.length" class="list-disc space-y-1 pl-5" data-testid="unclear">
+                    <li v-for="item in failure.unclear" :key="item.part + item.request">
+                        <span class="font-medium">{{ item.part === 'audience' ? 'Kitle' : 'Teklif' }} belirsiz</span>
+                        (“{{ item.request }}”): {{ item.missing }}
                     </li>
                 </ul>
                 <ul v-if="failure?.problems.length" class="list-disc space-y-1 pl-5">

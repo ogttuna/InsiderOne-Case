@@ -10,6 +10,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
@@ -42,7 +43,7 @@ class GenerationEndpointTest extends TestCase
             subject: '{{first_name}}, sepetin seni bekliyor',
             body: "Merhaba {{first_name}},\n\n{{city}} için %30 indirim.",
         );
-        $claude = (new FakeClaude(['status' => 'ok', 'rule' => ExampleBrief::rule()], $draft))->bind($this->app);
+        $claude = (new FakeClaude(ExampleBrief::answer(), $draft))->bind($this->app);
 
         $events = $this->events($this->generate());
 
@@ -86,18 +87,20 @@ class GenerationEndpointTest extends TestCase
         $this->assertSame([1, RevisionSource::Generated, $draft], [$revision->number, $revision->source, $revision->draft()->toArray()]);
     }
 
-    public function test_an_unsupported_request_stops_before_any_rule_audience_or_content(): void
+    public function test_an_unsupported_or_unclear_brief_stops_before_any_rule_audience_or_content(): void
     {
-        $claude = (new FakeClaude(['status' => 'unsupported', 'unsupported' => [
-            ['request' => '30 yaş üstü', 'reason' => 'Yaş bilgisi tutulmuyor.'],
-        ]]))->bind($this->app);
+        $unsupported = [['request' => '30 yaş üstü', 'reason' => 'Yaş bilgisi tutulmuyor.']];
+        $unclear = [['part' => 'offer', 'request' => 'yeni sezon', 'missing' => 'Ne duyurulduğu: indirim mi, ürün mü?']];
+        $claude = (new FakeClaude([
+            'status' => 'needs_changes', 'rule' => null, 'unsupported' => $unsupported, 'unclear' => $unclear,
+        ]))->bind($this->app);
 
         $events = $this->events($this->generate());
 
         $this->assertCount(1, $events);
-        $this->assertSame('error', $events[0]['type']);
-        $this->assertSame('unsupported', $events[0]['code']);
-        $this->assertSame([['request' => '30 yaş üstü', 'reason' => 'Yaş bilgisi tutulmuyor.']], $events[0]['unsupported']);
+        $this->assertSame(['error', 'needs_changes', 'segment'], [$events[0]['type'], $events[0]['code'], $events[0]['stage']]);
+        $this->assertSame([$unsupported, $unclear], [$events[0]['unsupported'], $events[0]['unclear']]);
+        $this->assertStringContainsString('desteklenmeyen ve belirsiz', $events[0]['message']);
         $this->assertCount(1, $claude->requests, 'no content call is made');
         $this->assertDatabaseEmpty('campaigns');
     }
@@ -126,12 +129,27 @@ class GenerationEndpointTest extends TestCase
     {
         $rule = ExampleBrief::rule();
         $rule['conditions'][] = ['type' => 'age', 'greater_than' => 30];
+        $problem = [['request' => 'x', 'reason' => 'y']];
 
-        yield 'rule with an unsupported condition' => [['status' => 'ok', 'rule' => $rule], 'rule.conditions.3.type'];
-        yield 'unsupported answer that also carries a rule' => [
-            ['status' => 'unsupported', 'unsupported' => [['request' => 'x', 'reason' => 'y']], 'rule' => ExampleBrief::rule()],
-            'beklenmeyen alanlar içeriyor: rule',
+        yield 'rule with an unsupported condition' => [ExampleBrief::answer($rule), 'rule.conditions.3.type'];
+        yield 'needs changes but also carries a rule' => [
+            [...ExampleBrief::answer(), 'status' => 'needs_changes', 'unsupported' => $problem],
+            '"needs_changes" yanıtında `rule` null olmalı',
         ];
+        yield 'needs changes without naming a problem' => [
+            ['status' => 'needs_changes', 'rule' => null, 'unsupported' => [], 'unclear' => []],
+            'en az bir sorun listelenmeli',
+        ];
+        yield 'ok, but a problem is listed: a condition would be dropped' => [
+            [...ExampleBrief::answer(), 'unsupported' => $problem],
+            '"ok" yanıtında `rule` dolu, `unsupported` ve `unclear` boş olmalı',
+        ];
+        yield 'unclear item about something else' => [
+            ['status' => 'needs_changes', 'rule' => null, 'unsupported' => [], 'unclear' => [['part' => 'tone', 'request' => 'x', 'missing' => 'y']]],
+            '`unclear.0.part` "audience" ya da "offer" olmalı',
+        ];
+        yield 'a field missing' => [['status' => 'ok', 'rule' => ExampleBrief::rule(), 'unsupported' => []], '`unclear` eksik'];
+        yield 'unknown status' => [[...ExampleBrief::answer(), 'status' => 'unsupported'], '`status` "ok" ya da "needs_changes" olmalı'];
         yield 'not JSON' => ['Tabii! İşte kural: {', 'geçerli bir JSON değil'];
     }
 
@@ -141,7 +159,7 @@ class GenerationEndpointTest extends TestCase
     #[DataProvider('invalidDrafts')]
     public function test_an_invalid_draft_ends_with_an_error_and_never_with_done(array|string $draft, string $problem): void
     {
-        (new FakeClaude(['status' => 'ok', 'rule' => ExampleBrief::rule()], $draft))->bind($this->app);
+        (new FakeClaude(ExampleBrief::answer(), $draft))->bind($this->app);
 
         $events = $this->events($this->generate());
         $last = self::last($events);
@@ -181,7 +199,7 @@ class GenerationEndpointTest extends TestCase
     {
         DB::table('recipients')->where('external_ref', 'ref-K1')->update(['first_name' => '  ']);
         (new FakeClaude(
-            ['status' => 'ok', 'rule' => ExampleBrief::rule()],
+            ExampleBrief::answer(),
             self::draft('Merhaba {{first_name}}!', '{{first_name}}, sepetin seni bekliyor', 'Merhaba {{last_name}}'),
         ))->bind($this->app);
 
@@ -203,7 +221,7 @@ class GenerationEndpointTest extends TestCase
     public function test_an_unfinished_draft_stream_ends_with_incomplete_even_after_text_was_shown(string $ending): void
     {
         (new FakeClaude(
-            ['status' => 'ok', 'rule' => ExampleBrief::rule()],
+            ExampleBrief::answer(),
             self::draft('Merhaba {{first_name}}!', 'Konu', 'Gövde'),
             $ending,
         ))->bind($this->app);
@@ -228,6 +246,7 @@ class GenerationEndpointTest extends TestCase
 
     public function test_an_unreachable_model_ends_with_unavailable(): void
     {
+        Sleep::fake();
         (new FakeClaude(new ConnectException('Connection refused', new Request('POST', 'http://fake-claude.test'))))->bind($this->app);
 
         $events = $this->events($this->generate());

@@ -96,7 +96,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Ek kararlar (Claude, Aşama 3):**
   - Her NDJSON satırı bir olaydır: `delta` (metin parçası), `done` (yanıt tamamlandı) ya da `error`. Bir yanıt ancak
     SDK `message_stop` olayını iletmişse `done` ile biter; başka her bitiş `error` olur. İstemci de `done` gelmeden
-    biten bir bağlantıyı başarısız sayar.
+    biten bir bağlantıyı başarısız sayar. Boş satır olay taşımaz ve okuyucular onu atlar; Aşama 9'dan beri model
+    çalışırken bağlantıyı yoklamak için yazılır (§20).
   - Sahte Claude servisi gerçek API'nin SSE olaylarını üretir. Aşama 6'da mock LLM olarak normal kuruluma alındı
     (§15).
   - Deney endpoint'i yalnızca `local` ve `testing` ortamlarında açıktı ve her zaman sahte servise bağlanıyordu.
@@ -184,13 +185,12 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
 ## 8. Claude entegrasyonu (T-05)
 
-- **Karar:** Resmî Anthropic PHP SDK (kullanıcı). Key ve model `config/services.php` üzerinden okunur; varsayılan
-  model `claude-opus-5-5` (Claude, kurulum sırasında).
+- **Karar:** Resmî Anthropic PHP SDK (kullanıcı). Key ve model `config/services.php` üzerinden okunur. Varsayılan
+  model kurulumda `claude-opus-5-5` idi (Claude); Aşama 9'da kullanıcı kararıyla `claude-sonnet-5-5` oldu (§20).
 - **Gerekçe:** Key'in `.env` içindeki `ANTHROPIC_API_KEY` değişkeninden okunması şartnamenin maddesidir (R-21). SDK
   ve model seçimi konuşulmadı.
-- **Claude'un notu:** `claude-opus-5-5` kurulum sırasındaki güncel Opus modeliydi. Model ayarları Ö-21'de
-  konuşulacak.
-- **Durum:** Kuruldu; henüz çağrı yapan kod yok. Seçildi, doğrulanacak (Aşama 9).
+- **Claude'un notu:** `claude-opus-5-5` kurulum sırasındaki güncel Opus modeliydi.
+- **Durum:** Uygulandı (§20).
 
 ## 9. Kod kalitesi araçları (T-13)
 
@@ -324,7 +324,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   soru-cevap akışı kurulmaz.
 - **Gerekçe:** "Kullanıcı isteğini düzenleyebilsin."
 - **Claude'un notu:** Kural tarafında desteklenmeyen bir koşul zaten reddediliyor (§13). Modelin desteklenmeyen
-  isteği nasıl bildirdiği §15'te. Belirsiz brief'te varsayımların gösterilmesi Ö-07'de açık kalıyor (Aşama 9).
+  isteği nasıl bildirdiği §15'te, Aşama 9'dan beri §20'de. Belirsiz brief kararı da §20'de.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 6 kanıtı: desteklenmeyen istekte kural, kitle ve içerik üretilmiyor).
   Gerçek Claude ile: seçildi, doğrulanacak (Aşama 9).
 
@@ -349,6 +349,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     örneklerde aynı sonucu verir; son kontrol backend'dedir.
   - **Yarım üretim ve eski yanıt:** Yarım ya da hatalı üretim başarılı görünmez. Yeni üretim başlatıldığında önceki
     üretimin yanıtı yenisini bozmaz.
+  - **Sayfadan ayrılma (2026-12-03):** Üretim sürerken sayfadan ayrılınca (ör. başka bir kampanya açılınca) devam
+    eden istek iptal edilir. Eski üretim yeni ekranı etkilemez; yarım kalan üretim kampanya olarak kaydedilmez.
   - **Dil (Ö-27):** Arayüz ve üretilen içerik şimdilik Türkçe.
   - **Vitest (Ö-26):** Frontend testleri için eklenir.
 - **Gerekçe:**
@@ -359,6 +361,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     değiştirilmemesi §14'ten.
   - Otomatik düzeltme turunun olmaması, boş değerde yedek metin kullanılmaması, dil ve Vitest için gerekçe
     konuşulmadı.
+  - Sayfadan ayrılma: kullanıcı, başka bir kampanyaya geçince üretimin arkada sürüp yeni taslak kaydettiğini fark
+    etti; ayrıca gerekçe konuşulmadı.
 - **Ek kararlar (Claude, Aşama 6):**
   - `POST /api/generations` (gövde `{"brief": …}`, en fazla 2.000 karakter) tek bir NDJSON yanıtıdır; iki model
     çağrısı bu yanıtın içinde sırayla yapılır. Olaylar:
@@ -366,7 +370,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - `delta`: içerik metninden bir parça; `field` hangi alana ait olduğunu söyler (`sms.text`, `email.subject`,
       `email.body`).
     - `done`: doğrulanmış taslak ve kontrol sonuçları (değerler yerleşince en uzun hal, eksik değerler).
-    - `error`, `code` ile: `unsupported` (desteklenmeyen istekler ve nedenleri), `invalid_output` (şemaya uymayan
+    - `error`, `code` ile: `unsupported` (desteklenmeyen istekler ve nedenleri; Aşama 9'da `needs_changes` oldu,
+      §20), `invalid_output` (şemaya uymayan
       yanıt, geçersiz kural, tanımsız değişken ya da limit aşımı; sorunların listesiyle), `incomplete` (yanıt yarıda
       kaldı), `unavailable` (modele ulaşılamadı).
 
@@ -374,7 +379,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Segment çağrısı akışsız, içerik çağrısı akışlıdır.
   - Modelin JSON çıktıları:
     - Segment: `{"status": "ok", "rule": {…}}` (kural biçimi §13) ya da
-      `{"status": "unsupported", "unsupported": [{"request": …, "reason": …}]}`.
+      `{"status": "unsupported", "unsupported": [{"request": …, "reason": …}]}`. Aşama 9'da dört alanlı tek biçime
+      geçti (§20).
     - İçerik: `{"sms": {"text": …}, "email": {"subject": …, "body": …}}`.
 
     Eksik ya da fazladan alan, yanlış tip ve boş metin reddedilir. `unsupported` yanıtının yanında bir kural gelirse
@@ -394,18 +400,31 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Mock, örnek brief'leri birebir metin eşleşmesiyle tanır (büyük/küçük harf ve boşluk farkı önemsiz). Örneğe bir
     kelime eklemek onu tanınmaz yapar; böylece mock fazladan bir koşulu sessizce atlayamaz. Örnekler ve hata
     durumlarını elle denemek için işaretler README'dedir.
-  - Bu aşamada üretim her zaman sahte servise bağlanır; `.env`'de gerçek bir key olsa da kullanılmaz. Testlerde
+  - Bu aşamada üretim her zaman sahte servise bağlanır; `.env`'de gerçek bir key olsa da kullanılmaz (Aşama 9'dan
+    beri `ANTHROPIC_MODE` belirler, §20). Testlerde
     sahte servisin adresi çözülemeyen bir adrestir; sahte transport kurmayı unutan bir test ağa çıkamaz, hata verir.
   - Yeni üretim başlayınca önceki istek iptal edilir ve ekran yalnızca son üretimin olaylarını işler. Aşama 3'teki
     composable'da eski üretimin iptal hatası yeni üretimin durumunu ezebiliyordu; bu düzeltildi.
+  - Üretimi başlatan ekran kapanınca (`useNdjsonStream`, bileşenin kapsamı kapanınca) istek iptal edilir ve geç
+    gelen hiçbir olay işlenmez. Sunucu kapanan bağlantıyı bir sonraki yazmasında fark edip durur; Claude bağlantısı
+    da kapanır (§20, İptal). Kayıt yalnızca `done`'dan hemen önce yapıldığından durdurulan üretim kaydedilmez.
+    (2026-12-03; o güne kadar ekran kapanınca istek sürüyordu.)
 - **Claude'un notu:**
-  - Gerçek Claude'da çıktı biçimini sağlamak için structured output (`output_config.format`) Aşama 9'da
-    değerlendirilebilir; backend doğrulaması her durumda kalır.
   - GSM-7 / UCS-2 segment hesabı yapılmıyor (U-02).
   - Kural doğrulamasının ayrıntı mesajları (Aşama 5, Laravel'in varsayılanları) İngilizce; ekranda Türkçe bir
     başlığın altında teknik ayrıntı olarak görünüyor. Ö-28'de ele alınabilir.
   - Vitest için somut ihtiyaç: eski üretimin geç gelen yanıtını ve `done` gelmeden biten akışı tarayıcı olmadan test
     etmek.
+  - Sunucu, tarayıcının gittiğini ancak bir yazma başarısız olunca anlar; kapanan bağlantıya ilk yazma genellikle
+    başarılı görünür. Tarayıcı uygulamayla aynı `localhost`'taysa (izole e2e) bu hemen olur. Ana makinedeki
+    tarayıcıyla Docker'ın port vekili arasında yaklaşık 1 sn sürdü (PLAN Aşama 9 kanıtı, 2026-12-03). Bu yüzden:
+    - kitle hazırlanırken ayrılınca içerik çağrısı yine başlar ve ilk bir iki parçasında kesilir; gerçek modda bu
+      kısa, ücretli bir çağrıdır;
+    - yanıtın son saniyesi içinde ayrılınırsa üretim bitip kaydedilebilir. Bu denenmedi; ölçülen gecikmeden
+      çıkarılan bir sonuçtur.
+
+    Kesin bir durdurma için ekran ayrılırken sunucuya ayrıca "iptal" bildirebilirdi (üretime kimlik, bir iptal
+    endpoint'i, her adımda kontrol). Önerildi; kullanıcı istemedi, bu sınırlarla devam edildi (2026-12-03).
 - **Durum:** Mock LLM ile uygulandı, doğrulandı (PLAN Aşama 6 kanıtı). Gerçek Claude ile aynı akış: seçildi,
   doğrulanacak (Aşama 9).
 
@@ -781,6 +800,116 @@ Tüm kararlar 2026-12-01 tarihlidir.
     10,5 ms'den yakın düşebilir. Çok süreçli testte toplam süre beklenenden kısa çıktı; saat kilitten sonra
     okununca düzeldi.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 11 kanıtı, 2026-12-02).
+
+## 20. Gerçek Claude entegrasyonu (Aşama 9; Ö-02, Ö-04, Ö-07, Ö-21, Ö-22, Ö-23)
+
+- **Karar (kullanıcı, 2026-12-02):**
+  - **Mod (Ö-23):** Hangi modelle çalışıldığı açık bir ayardır (`ANTHROPIC_MODE`: `fake` ya da `real`). Varsayılan
+    mock'tur. Gerçek mod seçiliyken anahtar eksik ya da hatalıysa anlaşılır bir hata gösterilir. Gerçek modda bir
+    hata olursa uygulama sessizce mock'a dönmez. Ekranda hangi modda olunduğu görünür.
+  - **Model:** Sonnet ile başlanır (`claude-sonnet-5-5`); model ayarlardan değiştirilebilir (`ANTHROPIC_MODEL`).
+  - **Anahtar:** Yalnızca backend'de tutulur. Anahtarsız testler çalışmaya devam eder.
+  - **Değişmeyenler:** Kitleyi yine backend hesaplar. İçerik ekrana akmaya devam eder. Aynı doğrulamalar sürer.
+    Desteklenmeyen istekler atlanmaz (§14).
+  - **Belirsiz brief (Ö-07):** Hedef kitle ya da teklif belirsizse sistem kriter uydurmaz. Neyin eksik olduğu
+    anlaşılır biçimde gösterilir, kullanıcı brief'i düzenleyip yeniden dener. Netleşmeden kitle ve taslak hazır
+    sayılmaz. Yalnızca üslup belirtilmemişse durulmaz; nötr bir dil kullanılır. Yeni bir soru-cevap ekranı eklenmez.
+  - **Yeniden deneme (Ö-04):** Her model çağrısı, ilk deneme dahil en fazla 2 kez çalışır. Uygulama ayrıca tekrar
+    deneyip bu sayıyı artırmaz. Akış başladıktan sonra otomatik tekrar yapılmaz. Toplam bekleme süresi sınırlıdır.
+    Sağlayıcının istediği bekleme bu sınıra sığmıyorsa erken tekrar denenmez; anlaşılır bir hata gösterilir. Token
+    sınırına takılan yarım yanıt başarılı sayılmaz.
+  - **Süreler (kullanıcı, 2026-12-02):** İki ayrı süre vardır. 60 sn, bağlantının kurulması ve yanıtın başlaması
+    içindir; tekrar denemeler de buna dahildir. 180 sn, yanıt başladıktan sonra içerik akışının tamamlanması
+    içindir.
+  - **Onaylanan teknik öneri (Ö-02, Ö-21, Ö-22):**
+    - İki çağrıda da yapılandırılmış çıktı (JSON şeması) istenir.
+    - `effort` `low` olur.
+    - `max_tokens` segment çağrısında 4.000, içerik çağrısında 8.000 olur.
+    - 429, 529 ve 5xx'te `Retry-After`'a uyarak yeniden denenir; akış başladıktan sonra denenmez.
+    - Brief, prompt'ta veri olarak ayrılır.
+
+    Limitler gerçek kullanım sonuçlarına göre sonra ayarlanacak.
+  - **Denemeler:** Maliyete çok dikkat edilir. Gerçek denemeler birkaç kısa örnekle sınırlı tutulur ve kullanılan
+    token'lar bildirilir. Yanlış anahtar, 429, yarım yanıt ve iptal gibi durumlar kontrol edilir. Başarısız bir
+    deneme yalnızca ekrana yazılıp geçilmez: sonuç başarısız görünür ve kayıtları saklanır (2026-12-02). Token
+    bilgisi gelmeyen bir çağrı (ör. iptal edilen) harcamamış sayılmaz (2026-12-02).
+- **Gerekçe:**
+  - Varsayılanın mock olması: "anahtarsız demo çalışabilsin".
+  - Maliyet: kullanıcının hesabı kısıtlı.
+  - Diğer maddeler kullanıcının ifadeleridir; ayrıca gerekçe konuşulmadı. Anahtarın `.env`'den okunması
+    şartnamedendir (R-21).
+- **Ek kararlar (Claude, Aşama 9).** Ayrıntıları ayrıca konuşulmadı.
+  - **Hata kodları.** `error` olayının kodları:
+    - `needs_changes`: brief'te desteklenmeyen ya da belirsiz kısım var. Aşama 6'daki `unsupported` kodunun yerini
+      alır. Olay iki listeyi taşır: `unsupported` (`request`, `reason`) ve `unclear` (`part`: `audience` ya da
+      `offer`, `request`, `missing`).
+    - `configuration`: anahtar yok, 401, 403, model bulunamadı (404), 400, tanınmayan mod ya da `effort`.
+    - `account`: 402 ya da harcama limiti doldu (429 içinde `enforced_spend_limit_reached` /
+      `contract_spend_limit_reached`).
+    - `rate_limited`: 429; `retry_after` (sn) biliniyorsa olayda yer alır.
+    - `refused`: `stop_reason: refusal`; kategori mesajda yer alır.
+    - `unavailable`: 5xx, 529, 408, 409, bağlantı hatası ya da yanıtın 60 sn içinde başlamaması.
+    - `incomplete`: `max_tokens`, `message_stop` gelmeden biten akış, akış içinde gelen hata, başladıktan sonra
+      180 sn içinde bitmeyen ya da 30 sn sessiz kalan yanıt.
+    - `invalid_output`: Aşama 6'daki gibi.
+  - **Segment yanıtı.** Yanıtta her zaman dört alan bulunur:
+    `{"status": "ok" | "needs_changes", "rule": {…} | null, "unsupported": [...], "unclear": [...]}`. Backend
+    tutarlılığı ayrıca denetler:
+    - `ok` yanıtında kural dolu, iki liste boş olmalıdır;
+    - `needs_changes` yanıtında kural `null` olmalı, en az bir sorun listelenmelidir.
+
+    Böylece "ok" yanıtı içinde bir sorun saklanamaz ve "needs_changes" yanıtındaki bir kural hiçbir zaman
+    kullanılamaz. Sahte servis de aynı biçimde yanıt verir ve bir belirsiz brief örneği kazandı ("Sadık
+    müşterilere bir şeyler gönder.").
+  - **Yeniden deneme ayrıntıları.**
+    - SDK'nın kendi yeniden denemesi kapalıdır (`maxRetries: 0`). SDK `Retry-After`'ı üst sınırsız bekler ve
+      deneme sayısını kendisi tutar; sayı ve bekleme `App\Generation\Claude` içinde sayılır.
+    - Her deneme 60 sn'lik bütçenin kalanını alır. Başlık yoksa 1 sn beklenir. Tekrar, istenen bekleme ve deneme
+      için en az 1 sn kalanına sığıyorsa yapılır.
+    - Yeniden denenenler: 429 (harcama limiti hariç), 408, 409, 5xx, 529, bağlantı hatası ve zaman aşımı. 400,
+      401, 402, 403 ve 404 denenmez. `x-should-retry: false` gelirse hiç denenmez.
+  - **Zaman aşımları.** SDK zaman aşımı uygulamaz ("timeout is enforced by the caller-supplied transport"). Bu
+    yüzden her deneme kendi Guzzle taşıyıcısıyla (`ClaudeHttp`) gider:
+    - bağlantı için en çok 5 sn;
+    - yanıtın başlamasına kadar bütçenin kalanı; segment yanıtı akmadığı için onun tamamı da bu sürede gelmelidir;
+    - içerik yanıtı başladıktan sonra tamamı için 180 sn, iki parça arasında en çok 30 sn.
+
+    Guzzle'ın `timeout`'u akışlı istekte yalnızca yanıt başlıkları gelene kadar geçerlidir; gövdenin toplam
+    süresini sınırlamaz. 180 sn bu yüzden `AnswerTimeLimit` ile uygulanır: sayaç başlıklar gelince başlar ve her
+    okumadan önce bakılır. Bir okuma en çok 30 sn beklediği için sessiz bir yanıt sınırı en çok bu kadar aşabilir.
+
+    İlk sürümde içerik çağrısı Guzzle'a `timeout` olarak 180 sn veriyordu. Bu yüzden yanıtın başlaması 60 sn'lik
+    bütçeyle değil, 180 sn ve 30 sn sessizlik sınırıyla bekleniyordu; yanıt başladıktan sonra da toplam bir sınır
+    yoktu. Kullanıcı süreleri sorunca bulundu ve düzeltildi (`ClaudeTimeLimitsTest`).
+  - **İptal.** İçerik akışında modelden metin dışı bir olay gelince (blok başlangıcı, düşünme gibi) ekrana boş bir
+    satır yazılır. Böylece tarayıcı kapanmışsa PHP bunu metin başlamadan da fark eder ve Claude bağlantısı kapanır.
+    NDJSON okuyucuları boş satırı atlar (§5). İptal edilen çağrı da günlüğe yazılır (`aborted_by_client`).
+  - **Kayıt.** Her model çağrısı için bir `claude.call` günlük satırı yazılır: mod, model, aşama, deneme sayısı,
+    sonuç, giriş/çıkış token'ı, ilk metne kadar geçen süre ve toplam süre. Anahtar yazılmaz. `usage` token'ların
+    ne kadar kesin olduğunu söyler:
+    - `complete`: Claude kullanımın tamamını bildirdi;
+    - `none`: her deneme bir hata durumuyla reddedildi, üretim olmadı;
+    - `incomplete`: çağrı Claude kullanımı bildirmeden bitti (iptal, kesilme, süre aşımı). Claude çıkış
+      token'larını yanıtın sonunda bildirdiği için gerçek kullanım görünen sayıdan fazla olabilir; bilinmeyen sayı
+      sıfır sayılmaz. Deneme betiği böyle çağrılarda "?" yazar, toplamı "en az" diye verir.
+  - **Prompt.** Brief `<brief>` etiketleri arasında gider; içindeki `<brief>`, `</brief>`, `<audience>` etiketleri
+    silinir. `thinking` alanı gönderilmez; modelin varsayılanı `effort: low` ile kullanılır.
+  - **Ekran.** Sayfa, modu ve modeli bir `<meta>` etiketiyle bildirir: "Mock" ya da "Gerçek Claude ·
+    `claude-sonnet-5-5`". Anahtar sayfaya hiçbir biçimde girmez. Gerçek mod anahtarsızsa ekran bunu da söyler.
+  - **Testler ve izole yığın.** `phpunit.xml` modu `fake`, anahtarı boş ve modeli `claude-sonnet-5-5` olarak
+    sabitler. İzole e2e yığını (`compose.e2e.yaml`) `.env` ne derse desin sahte servisle çalışır. Gerçek mod
+    yalnızca `tests/Experiments/claude-real.sh` ile açılır; bu betik `CONFIRM_REAL_CLAUDE=1` olmadan çalışmaz.
+    İzole yığın günlüğünü artık geliştirme günlük dosyasına değil, konteyner çıktısına yazar.
+- **Claude'un notu:**
+  - Gerçek bir 429, 529 ya da 5xx ucuza üretilemez. Bu durumlar yalnızca SDK'nın HTTP katmanı taklit edilerek test
+    edildi (`ClaudeCallTest`).
+  - Bağlantı kapanınca uygulama okumayı bırakır. Bağlantı kesildikten sonra Claude tarafında üretimin ve
+    ücretlendirmenin ne zaman durduğunu uygulama göremez. Kesin kullanım için Claude Console'un kullanım sayfasına
+    bakmak gerekir.
+  - Yapılandırılmış çıktıda şema ilk istekte derlenir, sonra bir süre önbellekte kalır. İlk isteğin daha yavaş
+    olması beklenir.
+- **Durum:** Uygulandı. Anahtarsız testlerle ve gerçek API'de uydurma bir anahtarla (401 → `configuration`, tek
+  deneme) doğrulandı (PLAN Aşama 9 kanıtı, 2026-12-02). Gerçek anahtarla deneme: bekleniyor.
 
 ## Gerekçesi netleştirilecekler
 

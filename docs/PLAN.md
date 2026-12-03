@@ -624,15 +624,108 @@ durumlarını ele almak.
     devam eder.
 - Hariç: gönderim hattının sağlamlaştırılması (Aşama 10–12).
 
-**Karara bağlanacaklar:** Ö-02 (çağrı yapısı), Ö-04 (API hataları), Ö-07, Ö-21, Ö-22, Ö-23
+**Karara bağlananlar:** Ö-02, Ö-04, Ö-07, Ö-22, Ö-23; Ö-21 kısmen (limitler gerçek kullanıma göre ayarlanacak).
+Kararlar DECISIONS §20'de.
 
 **Tamamlanma kanıtı:**
 
-- [ ] Feature testler (gerçek ağ olmadan, Claude hatalarını taklit ederek): API hatası, 429, ret, `max_tokens` ve
-      iptal durumları ile belirsiz brief'te varsayımların gösterilmesi.
-- [ ] `make test` key olmadan ve ağ erişimi olmadan geçiyor; Playwright akışı mock LLM ile geçmeye devam ediyor.
-- [ ] Gerçek key ile manuel deneme (kullanıcının key'i ve onayıyla): örnek brief'te kural, kişi sayısı ve akan
-      içerik ekranda görüldü. İlk parçanın gelme süresi, toplam süre ve token kullanımı kayda geçirildi.
+- [x] Feature testler (2026-12-02; gerçek ağ ve anahtar yok, Claude SDK'nın HTTP katmanı taklit edildi;
+      `ClaudeCallTest` 27 test, `GenerationEndpointTest` 21 test):
+      - İki çağrı da JSON şemasıyla, `effort: low`, `max_tokens` 4.000 / 8.000 ve `claude-sonnet-5-5` ile gidiyor.
+        Brief'in içine yazılmış `</brief>` ve `<brief>` etiketleri prompt'a geçmiyor. Her deneme kendi zaman
+        sınırlarıyla gidiyor.
+      - 429 (`retry-after: 2`): 2 sn beklenip bir kez daha deneniyor, üretim tamamlanıyor. 429 üç kez arka arkaya
+        gelince 2 denemeden sonra `rate_limited`. `retry-after: 120` bütçeye sığmadığı için hiç beklenmeden
+        `rate_limited` ve "120 sn sonra yeniden deneyin" gösteriliyor.
+      - İçerik çağrısında akış başlamadan 529: bir kez daha deneniyor ve üretim tamamlanıyor. Akışın ortasında
+        gelen `event: error`: `incomplete` ile bitiyor, içerik çağrısı tekrarlanmıyor.
+      - 401, 403, 404, 400 → `configuration`; 402 ve harcama limiti 429'u → `account`. Hiçbiri tekrar denenmiyor.
+        529 ve 500 iki kez deneniyor, sonra `unavailable`. `x-should-retry: false` ile tek deneme. Bağlantı hatası
+        bir kez daha deneniyor. Bağlantıyı kabul edip hiç yanıt vermeyen yerel bir sokete uygulamanın kendi
+        taşıyıcısıyla giden çağrı, 2 sn'lik bütçeyle 2,27 sn'de `unavailable` ile bitiyor; tekrar denenmiyor.
+      - Ret (`refusal`) iki çağrıda da `refused`. `max_tokens` iki çağrıda da `incomplete`. Hiçbirinde kayıt yok.
+      - Gerçek modda anahtar boşsa hiç istek yapılmadan `configuration` dönüyor ve ana sayfa açılıyor. Tanınmayan
+        mod ve `effort` de `configuration` veriyor; sessiz bir varsayılana dönülmüyor.
+      - Sayfa modu ve modeli gösteriyor, anahtarı göstermiyor. Her çağrı token'larıyla ve bunların kesinliğiyle
+        (`usage`) günlüğe yazılıyor; anahtar günlükte yok. İçerik akışında boş canlı tutma satırları var.
+      - Belirsiz brief (`unclear`) ve desteklenmeyen istek (`unsupported`) `needs_changes` ile bitiyor; yalnızca
+        kitle çağrısı yapılıyor. "ok" yanıtında sorun listelenirse, "needs_changes" yanıtında kural gelirse ya da
+        alan eksikse `invalid_output`.
+- [x] İki süre (DECISIONS §20) yavaş yanıt veren yerel bir sunucu sürecine karşı, uygulamanın kendi taşıyıcısıyla
+      ve kısa sınırlarla test edildi (`ClaudeTimeLimitsTest`, 4 test, 2026-12-02):
+      - İçerik yanıtı hiç başlamıyor; bütçe 2 sn, yanıt sınırı 6 sn: 2,3 sn'de `unavailable`. Beklemeyi bütçe
+        bitirdi, yanıt sınırı değil.
+      - Bütçe tekrarı da kapsıyor: 4 sn bütçe, 1 sn sessizlik sınırı; iki deneme, sonra `unavailable`.
+      - Yanıt 0,8 sn'de başlıyor, sonra yalnızca ping geliyor; yanıt sınırı 2 sn: 2,85 sn'de `incomplete` ("yanıt
+        başladıktan sonra 2 sn içinde tamamlanmadı"). Süre yanıt başlayınca sayılmaya başlıyor. Kampanya
+        kaydedilmiyor; günlükte `too_slow`, `usage: incomplete`, çıkış token'ı yok.
+      - Yanıt başlayıp susuyor; 1 sn sessizlik sınırı: 1,04 sn'de `incomplete`.
+
+      İlk sürümde içerik çağrısı yanıtın başlamasını 60 sn'lik bütçeyle değil 180 sn ile bekliyordu ve yanıt
+      başladıktan sonra toplam süre sınırı yoktu (DECISIONS §20). Bu testler o hatayı yakalıyor (aşağıda).
+- [x] Testlerin hatayı yakaladığı denendi (2026-12-02), her biri ayrı ayrı bozulup geri alındı:
+      - 3 denemeye izin verilince 4 test başarısız oldu.
+      - Bekleme bütçesi kontrolü kaldırılınca 1 test başarısız oldu.
+      - `max_tokens` başarı sayılınca 3 test başarısız oldu.
+      - Boş canlı tutma satırı kaldırılınca 1 test başarısız oldu.
+      - İçerik çağrısında Guzzle `timeout`'u yine 180 sn (testte 6 sn) yapılınca 1 test başarısız oldu: 6,28 sn
+        bekledi.
+      - Yanıt süresi sınırı (`AnswerTimeLimit`) kaldırılınca 1 test başarısız oldu: yanıt 10,86 sn sürdü.
+- [x] Sayfadan ayrılma (kullanıcının bulduğu hata, DECISIONS §15; 2026-12-03). Üretim sürerken başka bir kampanya
+      açılınca istek arkada sürüyor ve taslak kampanya olarak kaydediliyordu. Artık ekran kapanınca istek iptal
+      ediliyor. Testler izole yığında, geliştirme verisine dokunmadan yapıldı:
+      - Vitest: ekranın kapsamı kapanınca istek iptal ediliyor; sonradan gelen `done` işlenmiyor.
+      - `generation-leave.spec.ts` (2 test, sahte Claude): kitle hazırlanırken (`#slow-audience`, 3 sn) ve içerik
+        akarken (ilk metin ekrandayken) listeden başka bir kampanya açılıyor. İki durumda da açılan sayfa
+        değişmiyor, Claude çağrısı tamamlanmıyor (sahte servis `closed` diyor), kampanya sayısı aynı kalıyor ve
+        geri dönülünce üretim ekranı boş açılıyor.
+      - Ön yüzdeki iptal kaldırılınca iki test de başarısız oldu: sahte servis içerik çağrısını `completed`
+        bildirdi. Hata buydu.
+      - Ana makineden Docker'ın port vekili üzerinden (izole yığın, port geçici olarak `127.0.0.1:18000`'e
+        açıldı), bağlantı yarıda kapatılarak her durum 3 kez denendi. Kitle hazırlanırken kapatınca içerik çağrısı
+        yine başladı ve ilk 1–2 parçada kesildi. İçerik akarken kapatınca akış 65 parçanın 15'inde kesildi (yaklaşık
+        0,85 sn sonra). Hiçbirinde kampanya kaydedilmedi.
+      - Kitle sayımından ve kayıttan önce bağlantıyı yoklayan boş satırlar da denendi, sonra kaldırıldı. İzole
+        testte gerekmediler; port vekili üzerinden içerik çağrısını engellemediler, yalnızca 1–2 parça erken
+        kestiler.
+- [x] `make check` yeşil (2026-12-03): anahtarsız ve ağsız 190 PHPUnit testi (1.680 doğrulama) ve 40 Vitest
+      testi; Pint, ESLint, Prettier, Larastan ve vue-tsc temiz.
+- [x] `make e2e` (2026-12-03): 14 test geçti, 1 test atlandı (gerçek Claude ekran testi, yalnızca deneme
+      betiğiyle çalışır). Yeni `generation.spec.ts`:
+      - ekran "Mock" modunu gösteriyor;
+      - yaş isteği "Desteklenmiyor", "Sadık müşterilere bir şeyler gönder." "Kitle belirsiz" ve "Teklif belirsiz"
+        olarak listeleniyor;
+      - kitle ve taslak görünmüyor, kampanya sayfası açılmıyor.
+
+      İlk çalıştırmada `campaign.spec.ts`'in NDJSON yardımcısı boş satırda kırıldı (4 test). Yardımcı da ekran
+      gibi boş satırı atlayacak biçimde düzeltildi.
+- [x] Deneme betiğinin ücretsiz provası (`TRIAL_MODE=fake tests/Experiments/claude-real.sh`, 2026-12-02, izole
+      yığın). Betik artık her denemeyi beklenen sonuçla karşılaştırıyor (`result.txt`):
+      - ekran, yaş, belirsiz, injection, iptal ve iptalin günlük kaydı: PASS. Ekranda kitle 875 ms, ilk metin
+        1.677 ms, kayıt 4.642 ms.
+      - İptal edilen içerik çağrısı günlükte `aborted_by_client`, `usage: incomplete`; özet çıkış token'ını "?"
+        yazdı ve toplamı "en az" diye verdi.
+      - `max-tokens` ve `wrong-key` FAIL oldu (ikisi de `done`): sahte servis token sınırı uygulamıyor, anahtar da
+        denetlemiyor. Betik "TRIAL FAILED" yazıp 1 ile çıktı; kayıtlar (`result.txt`, akışlar, ekran görüntüleri,
+        günlük) `storage/experiments/claude-real/20261202T191547Z-fake/` altında kaldı.
+      - Bu iki deneme sahte modda artık SKIP (nedeniyle) işaretleniyor. Yalnızca bu iki adımla yeniden
+        çalıştırıldı: SKIP, çıkış kodu 0.
+- [x] Gerçek API, uydurma anahtar (`CONFIRM_REAL_CLAUDE=1 ONLY=wrong-key tests/Experiments/claude-real.sh`,
+      2026-12-02, izole yığın):
+      - Claude 401 `authentication_error` döndü (request id `req_011ChdNNBG7mZfMqmKw4ffoJ`).
+      - Ekrana giden olay: `configuration`, "Claude API anahtarı geçersiz ya da iptal edilmiş (401)".
+      - Tek deneme yapıldı, tekrar denenmedi; 379 ms sürdü. Claude token bildirmedi; istek reddedildiği için
+        üretim olmadı.
+      - İzole yığının sayfası `content="real" … data-ready="false"` gösterdi (yığında anahtar yoktu).
+- [x] Ön yüz paketinde anahtar biçiminde bir dize yok. Pakette geçen tek ilgili metin arayüzdeki "ANTHROPIC_MODE"
+      adı.
+- [ ] Gerçek anahtarla deneme (kullanıcının anahtarı ve onayıyla, `tests/Experiments/claude-real.sh`):
+      - örnek brief'te kural, kişi sayısı ve akan içerik ekranda;
+      - desteklenmeyen, belirsiz ve injection brief'leri;
+      - iptal ve gerçek bir `max_tokens` kesilmesi;
+      - ilk parçanın gelme süresi, toplam süre ve token kullanımı.
+
+      Bekleniyor.
 
 **Kabul senaryoları:** AK-1, AK-2, AI-1, AI-4, AI-7, AI-8, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15
 
@@ -789,7 +882,20 @@ testle gösterildi, sonra düzeltildi:
 **Amaç:** Metrics endpoint'ini sunmak, health check'i veritabanı ve kuyruk kontrolüyle genişletmek ve dashboard'a
 kanal bazında ayrıntı eklemek.
 
-**Kapsam:** Metrics endpoint'i, hazır olma kontrolü ve dashboard'da kanal ayrıntısı ve hata nedenleri.
+**Kapsam:** Metrics endpoint'i, hazır olma kontrolü ve dashboard'da kanal ayrıntısı ve hata nedenleri. Ayrıca
+Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edilebilir olur (kullanıcının isteği,
+2026-12-02):
+
+- Sürekli hata verip kuyrukta dönen işler. `SendMessage` vazgeçmediği için (DECISIONS §18), her çalıştırmada aynı
+  istisnayı atan bir iş, süre sınırından önce ya da kapatma yazımında takılırsa kuyrukta sonsuza dek döner ve
+  bugün bunu gösteren bir şey yoktur.
+- Süre sınırını geçtiği hâlde açık kalan mesajlar ve kuyruktaki en eski işin yaşı.
+- Sonucu bilinmeyen (`unknown`) mesajların sayısı.
+- Yerel durumla provider'ın kaydı arasındaki tutarsızlık: provider'ın kabul ettiği ama `failed` ya da `skipped`
+  görünen mesaj. Yük deneyinin 3. çalıştırmasındaki hata buydu ve nedeni bilinmiyor (DECISIONS §18); tekrar olursa
+  fark edilmesi ve kayıtlarının kalması gerekir.
+- Kanal başına çağrı hızı ve 429 sayısı. Deneyin 8. çalıştırması öncekilerden uzun sürdü ve nedeni araştırılmadı
+  (Aşama 10, üçüncü tur).
 
 **Karara bağlanacaklar:** Ö-16, Ö-17
 
@@ -797,6 +903,8 @@ kanal bazında ayrıntı eklemek.
 
 - [ ] Feature testler: metrics değerleri veritabanıyla tutarlı; veritabanına erişilemezken health check sağlıksız
       yanıt veriyor.
+- [ ] Feature test: her çalıştırmada hata veren bir iş ve süre sınırını geçmiş açık bir mesaj metrics'te ve hazır
+      olma kontrolünde görünüyor.
 - [ ] Manuel: gönderim sürerken metrics değerleri değişiyor.
 
 **Kabul senaryoları:** AK-7, IS-1, IS-2

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { getCurrentScope, onScopeDispose, ref } from 'vue';
 
 export type StreamStatus = 'idle' | 'streaming' | 'completed' | 'failed' | 'cancelled';
 
@@ -13,12 +13,23 @@ type StreamEvent = { type: string; message?: string };
  *
  * Only the latest run is listened to: starting a new run aborts the previous request, and anything the previous run
  * still produces (late events, its abort error) is ignored, so it can never overwrite the new run's state.
+ *
+ * Leaving the screen does the same: when the component that started the run goes away (another page was opened),
+ * its request is aborted and nothing it still delivers is handled. The server notices the closed connection and
+ * stops, so a generation left halfway is never finished and saved (DECISIONS.md §15).
  */
 export function useNdjsonStream<E extends StreamEvent>() {
     const status = ref<StreamStatus>('idle');
     const error = ref<string | null>(null);
     let controller: AbortController | null = null;
     let latestRun = 0;
+
+    if (getCurrentScope() !== undefined) {
+        onScopeDispose(() => {
+            latestRun++;
+            controller?.abort();
+        });
+    }
 
     async function start(url: string, body: unknown, onEvent: (event: E) => void): Promise<void> {
         controller?.abort();

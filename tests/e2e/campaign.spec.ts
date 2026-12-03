@@ -29,9 +29,10 @@ interface Campaign {
 /** A campaign generated from the example brief through the API (fake Claude), as revision 1. */
 async function generate(request: APIRequestContext): Promise<number> {
     const response = await request.post('/api/generations', { data: { brief: BRIEF }, headers: SAME_ORIGIN });
+    // Blank lines only keep the stream alive while the model works (DECISIONS.md §20); they carry no event.
     const events = (await response.text())
-        .trim()
         .split('\n')
+        .filter((line) => line.trim() !== '')
         .map((line) => JSON.parse(line) as { type: string; campaign?: { id: number } });
     const done = events.at(-1);
     expect(done?.type).toBe('done');

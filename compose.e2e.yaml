@@ -18,6 +18,12 @@ x-e2e-database: &e2e-database
     DB_USERNAME: campaign_composer_e2e
     DB_PASSWORD: e2e
     E2E_DB_CLUSTER: campaign-composer-e2e
+    # The fake Claude service, whatever the repository's .env says: make e2e and the experiments never call the real
+    # API. Only tests/Experiments/claude-real.sh sets these two, for its few counted calls.
+    ANTHROPIC_MODE: ${E2E_ANTHROPIC_MODE:-fake}
+    ANTHROPIC_API_KEY: ${E2E_ANTHROPIC_API_KEY:-}
+    # Logs go to the container's output (kept by the experiments), not to the development log file.
+    LOG_CHANNEL: stderr
 
 services:
     db:
@@ -69,6 +75,10 @@ services:
             HOME: /tmp
             E2E_BASE_URL: http://localhost:8000
             E2E_PROVIDER_URL: http://mock-provider:8090
+            E2E_FAKE_CLAUDE_URL: http://fake-anthropic:8080
+            # Set only by tests/Experiments/claude-real.sh (real or fake): runs tests/e2e/real-claude.spec.ts.
+            E2E_CLAUDE_TRIAL: ${E2E_CLAUDE_TRIAL:-}
+            E2E_RECORDS: ${E2E_RECORDS:-}
         volumes:
             - .:/var/www/html
         command: ["npx", "playwright", "test"]

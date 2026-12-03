@@ -17,10 +17,11 @@ class GenerationController extends Controller
 
         return response()->stream(function () use ($generator, $brief): void {
             foreach ($generator->events($brief) as $event) {
-                echo json_encode($event, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), "\n";
+                // A blank line (the model is working, nothing to show yet) is skipped by the reader.
+                echo $event === null ? '' : json_encode($event, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), "\n";
 
                 // When the browser has gone (cancelled or replaced by a newer generation), PHP stops the script
-                // at this flush, so no further model call is made.
+                // at this flush, which also closes the connection to Claude.
                 if (ob_get_level() > 0) {
                     ob_flush();
                 }

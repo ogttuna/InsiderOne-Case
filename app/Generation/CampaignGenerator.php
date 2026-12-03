@@ -13,8 +13,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Turns a brief into stream events (DECISIONS.md §15):
  *
- * 1. Ask the model for the audience rule and validate it. If the brief is unsupported or the rule is invalid, stop:
- *    no content call is made.
+ * 1. Ask the model for the audience rule and validate it. If the brief needs changes (an unsupported request, a
+ *    vague audience or offer) or the rule is invalid, stop: no audience is shown and no content call is made.
  * 2. Count the audience and send it (`audience`).
  * 3. Stream the drafts (`delta`), then check them strictly, save them as a new campaign and send `done` with its id;
  *    or send `error`, and save nothing.
@@ -32,7 +32,10 @@ final readonly class CampaignGenerator
     ) {}
 
     /**
-     * @return Generator<int, array<string, mixed>>
+     * Events, and `null` where the model is still working but there is nothing to show: the caller writes a blank
+     * line for it, so a browser that went away (cancelled, or another page opened) is noticed (DECISIONS.md §20).
+     *
+     * @return Generator<int, array<string, mixed>|null>
      */
     public function events(string $brief): Generator
     {
@@ -51,8 +54,13 @@ final readonly class CampaignGenerator
 
             foreach ($this->claude->draftText($brief, $rule->describe()) as $chunk) {
                 $text .= $chunk;
+                $pieces = $fields->feed($chunk);
 
-                foreach ($fields->feed($chunk) as $piece) {
+                if ($pieces === []) {
+                    yield null;
+                }
+
+                foreach ($pieces as $piece) {
                     yield ['type' => 'delta', 'field' => $piece['field'], 'text' => $piece['text']];
                 }
             }
@@ -87,8 +95,8 @@ final readonly class CampaignGenerator
         $cities = DB::table('recipients')->distinct()->orderBy('city')->pluck('city')->all();
         $answer = SegmentAnswer::fromModelText($this->claude->segmentAnswer($brief, $cities));
 
-        if (! $answer->isSupported()) {
-            throw GenerationFailed::unsupported($answer->unsupported);
+        if (! $answer->isUsable()) {
+            throw GenerationFailed::needsChanges($answer->unsupported, $answer->unclear);
         }
 
         try {

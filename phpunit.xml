@@ -31,6 +31,8 @@
         <env name="DB_PASSWORD" value="test" force="true"/>
         <env name="DB_URL" value="" force="true"/>
         <!-- Tests must never reach the real Claude API. -->
+        <env name="ANTHROPIC_MODE" value="fake" force="true"/>
+        <env name="ANTHROPIC_MODEL" value="claude-sonnet-5-5" force="true"/>
         <env name="ANTHROPIC_API_KEY" value="" force="true"/>
         <!-- No test may reach the fake Claude service either: tests fake the SDK transport. -->
         <env name="ANTHROPIC_FAKE_BASE_URL" value="http://fake-anthropic.invalid" force="true"/>

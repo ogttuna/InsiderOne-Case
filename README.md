@@ -9,8 +9,9 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 > düzenlenmesi, önizlenmesi ve incelenen kitleye bağlı onayı; onaylanan mesajların kuyruk üzerinden mock
 > provider'a gönderimi ve canlı takibi, yeniden deneme ve kanal başına hız sınırı. Aşama 8, 10 ve 11'in üçüncü
 > doğrulama turu (test ortamı korumaları, belirsiz onay cevabı, 429 ve veritabanı hatası) 2026-12-02'de bitti;
-> yük deneyinin 3. çalıştırmasındaki hatanın nedeni hâlâ bilinmiyor. Gerçek Claude entegrasyonu (Aşama 9) henüz
-> yok; içerik sahte Claude servisiyle üretilir. Aşamalar ve kanıtları için
+> yük deneyinin 3. çalıştırmasındaki hatanın nedeni hâlâ bilinmiyor. Gerçek Claude entegrasyonu (Aşama 9) yazıldı
+> ve anahtarsız testlerle doğrulandı; gerçek anahtarla deneme henüz yapılmadı. Varsayılan mod sahte Claude
+> servisidir. Aşamalar ve kanıtları için
 > [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
@@ -28,7 +29,7 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 Gereksinim: Docker Engine 25+ ve Docker Compose v2. Makinede PHP ya da Node kurulu olması gerekmez.
 
 ```bash
-cp .env.example .env    # isteğe bağlı: ANTHROPIC_API_KEY değerini girin
+cp .env.example .env    # isteğe bağlı: gerçek Claude için ANTHROPIC_MODE=real ve ANTHROPIC_API_KEY
 docker compose up       # ya da arka planda: make up
 ```
 
@@ -41,12 +42,23 @@ Provider'ın aldıkları <http://localhost:8090/v1/messages> adresinde (`?campai
 istatistikleri <http://localhost:8090/_stats> adresinde görünür. Provider hataları `PROVIDER_*` ortam
 değişkenleriyle ya da `PUT /_control` ile açılır (`docker/mock-provider/provider.mjs`).
 
-## Mock LLM ve örnek brief'ler
+## Claude: mock ve gerçek mod
 
-Şimdilik içerik gerçek Claude ile değil, yığındaki sahte Claude servisiyle (`fake-anthropic`) üretilir. Uygulama
-ona resmî SDK üzerinden gerçek API'ye bağlanır gibi bağlanır; `.env`'de key olsa da gerçek API çağrılmaz (Aşama 9'a
-kadar). Sahte servis yalnızca aşağıdaki brief'leri tanır (büyük/küçük harf ve boşluk farkı önemsiz). Başka her brief
-için bunu desteklemediğini söyleyen bir hata döner.
+Hangi modelle üretileceğini `.env`'deki `ANTHROPIC_MODE` belirler ([DECISIONS.md](DECISIONS.md) §20):
+
+- `fake` (varsayılan): yığındaki sahte Claude servisi (`fake-anthropic`). Anahtar gerekmez, ücret yoktur.
+- `real`: Claude API, `ANTHROPIC_API_KEY` ile. Model `ANTHROPIC_MODEL` (varsayılan `claude-sonnet-5-5`).
+  Değiştirdikten sonra `make restart`.
+
+Üretim ekranı hangi modda olunduğunu gösterir. Gerçek modda anahtar yoksa ya da hatalıysa, Claude 429 ya da başka
+bir hata verirse anlaşılır bir hata görünür; uygulama hiçbir zaman sessizce sahte servise dönmez. Anahtar yalnızca
+backend'de okunur, sayfaya ve ön yüz paketine girmez. Testler ve `make e2e` her zaman sahte servisle çalışır.
+
+### Sahte servisin tanıdığı brief'ler
+
+Uygulama sahte servise de resmî SDK üzerinden, gerçek API'ye bağlanır gibi bağlanır. Sahte servis yalnızca aşağıdaki
+brief'leri tanır (büyük/küçük harf ve boşluk farkı önemsiz). Başka her brief için bunu desteklemediğini söyleyen bir
+hata döner.
 
 | Brief                                                                                                                                 | Sonuç                          |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
@@ -54,11 +66,13 @@ için bunu desteklemediğini söyleyen bir hata döner.
 | Son 14 günde sepetine ürün ekleyip alışveriş yapmayan Ankara'daki kullanıcılara ücretsiz kargo hatırlatması gönder.                    | Ankara, 14 gün                 |
 | Son 7 günde alışveriş yapan kullanıcılara teşekkür mesajı gönder.                                                                     | Son 7 günde alışveriş yapanlar |
 | İstanbul'da yaşayan 30 yaş üstü kullanıcılara yeni sezon indirimini duyur.                                                            | Desteklenmeyen istek (yaş)     |
+| Sadık müşterilere bir şeyler gönder.                                                                                                  | Belirsiz kitle ve teklif       |
 
 Hata durumlarını elle denemek için tanınan bir brief'in sonuna şu işaretlerden biri eklenebilir: `#invalid-rule`
 (geçersiz kural; içerik çağrısı yapılmaz), `#invalid-draft` (şemaya uymayan taslak), `#unknown-variable`
 (`{{discount_code}}`), `#too-long` (değerler yerleşince 160'ı aşan SMS), `#max-tokens` (model uzunluk sınırına
-takılır), `#drop` (bağlantı yanıtın ortasında kopar).
+takılır), `#drop` (bağlantı yanıtın ortasında kopar), `#slow-audience` (kitle yanıtı 3 sn gecikir). Sahte servis
+yaptığı çağrıları ve nasıl bittiklerini `GET /calls` ile listeler (e2e testleri için).
 
 > Linux'ta konteynerler varsayılan olarak UID/GID `1000` ile çalışır. Kullanıcınızın UID'i farklıysa `make up`
 > kullanın (UID'inizi kendisi geçirir) ya da `HOST_UID` / `HOST_GID` ortam değişkenlerini export edin.
@@ -160,13 +174,16 @@ ai-sessions/         Claude oturum export'ları
 - `node tests/Browser/generation-check.mjs` (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
   üretim akışının tarayıcı kontrolü. **Geliştirme verisine yazar** (kampanya oluşturur). Kullanıcı testlerin
   geliştirme verisine dokunmamasını istediği için çalıştırılmıyor; ana akış `make e2e` ile ayrı veride sınanıyor.
-- `make e2e`: Playwright testleri (10 test):
+- `make e2e`: Playwright testleri (14 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
   - `delivery.spec.ts`: örnek brief, SMS'i düzenleme, onay, takip ekranı ve provider'a ulaşan 2 SMS ile 2 e-posta;
     cevabı kaybolan onay, gönderim sırasında yenileme ve kapanan sekme; 40 aile emojili konu ve 12.000 "ğ"li gövde.
   - `campaign.spec.ts`: yenileme, düzenleme, önizleme, geçersiz düzenleme; iki sekme ve çift tık; inceleme sonrası
     değişen kitle; başka origin'lerden onay ve düzenleme denemesi.
   - `approval-answer.spec.ts`: gövdesi yarım kalan 200; ilk onay sürerken dönen kontrol; kontrollerden sonra da
     belirsiz kalan onay.
+  - `generation.spec.ts`: ekranda "Mock" modu; desteklenmeyen ve belirsiz brief'lerin listelenmesi.
+  - `generation-leave.spec.ts`: üretim sürerken (kitle hazırlanırken ve içerik akarken) başka kampanyaya geçmek:
+    istek iptal edilir, Claude çağrısı kesilir, kampanya kaydedilmez, açılan sayfa değişmez.
 
   Ortam: ayrı bir Docker projesinde (`campaign-composer-e2e`, kendi volume'leri, host'a port açmadan) çalışır
   ve sonunda silinir; geliştirme verisine dokunmaz. Servisleri, bağlandıkları veritabanının bu ortamınki
@@ -184,6 +201,7 @@ denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10 ve 11'de.
 | Streaming (sahte Claude servisi ile)    | Deney sayfası Aşama 6'da gerçek üretim ekranı gelince kaldırıldı; sonuçları PLAN Aşama 3'te                                                     |
 | Gönderim: yük, hata, çökme, hız sınırı  | `tests/Experiments/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tamamı, iki kampanya; kayıtları `storage/experiments/`'te kalır)    |
 | Yanlış veritabanına giden eski ayarlar  | `tests/Experiments/wrong-database.sh` (geçici bir veritabanı sunucusunda; uçtan uca servisler ve testler yazmadan durmalı)                       |
+| Gerçek Claude (ücretli, birkaç kısa çağrı) | `CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh` (ayrı ve geçici yığında; `.env`'deki anahtarla). Her denemeyi beklenen sonuçla karşılaştırır, biri tutmazsa FAIL yazar ve 1 ile çıkar; kayıtlar her durumda `storage/experiments/claude-real/` altında kalır. Token'ları ve tahmini maliyeti yazar; Claude'un bildirmediği token'ı "?" gösterir, toplamı o zaman "en az" diye verir. Ücretsiz prova: `TRIAL_MODE=fake` |
 
 ## Durum
 

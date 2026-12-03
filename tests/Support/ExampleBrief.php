@@ -19,4 +19,15 @@ final class ExampleBrief
             ['type' => 'activity', 'event' => 'purchase', 'happened' => false, 'within_days' => 30],
         ]];
     }
+
+    /**
+     * The model's audience answer carrying that rule (App\Generation\SegmentAnswer).
+     *
+     * @param  array<string, mixed>|null  $rule
+     * @return array{status: 'ok', rule: array<string, mixed>, unsupported: list<never>, unclear: list<never>}
+     */
+    public static function answer(?array $rule = null): array
+    {
+        return ['status' => 'ok', 'rule' => $rule ?? self::rule(), 'unsupported' => [], 'unclear' => []];
+    }
 }

@@ -1,27 +1,37 @@
-// What the fake Claude service answers (DECISIONS.md §15). It recognises a few example briefs by exact text (case
-// and spacing ignored) and says plainly that it does not support anything else. There is deliberately no language
+// What the fake Claude service answers (DECISIONS.md §15, §20), in the same shape the real model is asked for. It
+// recognises a few example briefs by exact text (case and spacing ignored) and says plainly that it does not
+// support anything else. There is deliberately no language
 // understanding: an example with one extra word is no longer recognised, so no condition can be silently dropped.
 //
-// Markers appended to a recognised brief make the next answer go wrong on purpose, for manual checks:
+// Markers appended to a recognised brief make the next answer go wrong (or slow) on purpose, for checks:
 //   #invalid-rule       the audience rule has an unsupported condition (the backend rejects it, no content call)
 //   #invalid-draft      the draft JSON misses email.body
 //   #unknown-variable   the SMS uses {{discount_code}}
 //   #too-long           the SMS exceeds 160 characters once names are filled in
 //   #max-tokens         the draft stream ends with stop_reason "max_tokens"
 //   #drop               the draft stream's connection is closed halfway
+//   #slow-audience      the audience answer comes after 3 s instead of 0.4 s (time to leave the page meanwhile)
 
-export const MARKERS = ['#invalid-rule', '#invalid-draft', '#unknown-variable', '#too-long', '#max-tokens', '#drop'];
+export const MARKERS = [
+    '#invalid-rule',
+    '#invalid-draft',
+    '#unknown-variable',
+    '#too-long',
+    '#max-tokens',
+    '#drop',
+    '#slow-audience',
+];
 
-const cartAbandoners = (city, days) => ({
-    status: 'ok',
-    rule: {
-        conditions: [
-            { type: 'city', equals: city },
-            { type: 'activity', event: 'cart_add', happened: true, within_days: days },
-            { type: 'activity', event: 'purchase', happened: false, within_days: days },
-        ],
-    },
-});
+// The audience answer always has the same four fields (App\Generation\SegmentAnswer).
+const usable = (conditions) => ({ status: 'ok', rule: { conditions }, unsupported: [], unclear: [] });
+const needsChanges = ({ unsupported = [], unclear = [] }) => ({ status: 'needs_changes', rule: null, unsupported, unclear });
+
+const cartAbandoners = (city, days) =>
+    usable([
+        { type: 'city', equals: city },
+        { type: 'activity', event: 'cart_add', happened: true, within_days: days },
+        { type: 'activity', event: 'purchase', happened: false, within_days: days },
+    ]);
 
 export const EXAMPLES = [
     {
@@ -61,10 +71,7 @@ export const EXAMPLES = [
     },
     {
         brief: 'Son 7 günde alışveriş yapan kullanıcılara teşekkür mesajı gönder.',
-        segment: {
-            status: 'ok',
-            rule: { conditions: [{ type: 'activity', event: 'purchase', happened: true, within_days: 7 }] },
-        },
+        segment: usable([{ type: 'activity', event: 'purchase', happened: true, within_days: 7 }]),
         draft: {
             sms: { text: 'Teşekkürler {{first_name}}! 💙 Bizi tercih ettiğin için mutluyuz. Siparişin yolda.' },
             email: {
@@ -77,15 +84,31 @@ export const EXAMPLES = [
     },
     {
         brief: "İstanbul'da yaşayan 30 yaş üstü kullanıcılara yeni sezon indirimini duyur.",
-        segment: {
-            status: 'unsupported',
+        segment: needsChanges({
             unsupported: [
                 {
                     request: '30 yaş üstü',
                     reason: 'Alıcıların yaş bilgisi tutulmuyor; kitle yalnızca şehir ve son N gündeki sepete ekleme ya da alışverişle seçilebilir.',
                 },
             ],
-        },
+        }),
+    },
+    {
+        brief: 'Sadık müşterilere bir şeyler gönder.',
+        segment: needsChanges({
+            unclear: [
+                {
+                    part: 'audience',
+                    request: 'Sadık müşteriler',
+                    missing: 'Sadakatin ölçüsü: örneğin son kaç günde alışveriş yapanlar ya da hangi şehirdekiler.',
+                },
+                {
+                    part: 'offer',
+                    request: 'bir şeyler gönder',
+                    missing: 'Mesajın ne duyurduğu: bir indirim, ücretsiz kargo ya da bir teşekkür gibi.',
+                },
+            ],
+        }),
     },
 ];
 
@@ -105,22 +128,18 @@ export function segmentAnswer(text) {
     const example = findExample(brief);
 
     if (!example) {
-        return {
-            status: 'unsupported',
+        return needsChanges({
             unsupported: [
                 {
                     request: original,
                     reason: "Bu sahte model (mock) yalnızca README'deki örnek brief'leri tanır; bu brief onlardan biri değil.",
                 },
             ],
-        };
+        });
     }
 
     if (markers.includes('#invalid-rule') && example.segment.status === 'ok') {
-        return {
-            status: 'ok',
-            rule: { conditions: [...example.segment.rule.conditions, { type: 'age', greater_than: 30 }] },
-        };
+        return usable([...example.segment.rule.conditions, { type: 'age', greater_than: 30 }]);
     }
 
     return example.segment;

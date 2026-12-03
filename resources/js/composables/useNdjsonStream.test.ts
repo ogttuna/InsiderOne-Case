@@ -1,3 +1,4 @@
+import { effectScope } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useNdjsonStream } from '@/composables/useNdjsonStream';
 
@@ -111,5 +112,31 @@ describe('useNdjsonStream', () => {
         expect(seen).toEqual(['second:done']);
         expect(stream.status.value).toBe('completed');
         expect(stream.error.value).toBeNull();
+    });
+
+    it('aborts the request when its screen goes away and handles nothing it still delivers', async () => {
+        const body = controllableResponse();
+        const fetch = vi.fn().mockResolvedValue(body.response);
+        vi.stubGlobal('fetch', fetch);
+        const scope = effectScope();
+        const stream = scope.run(() => useNdjsonStream<Event>());
+        const seen: string[] = [];
+
+        const run = stream?.start('/api/x', {}, (event) => seen.push(event.type));
+        body.send({ type: 'delta', text: 'Merhaba' });
+        await vi.waitFor(() => expect(seen).toEqual(['delta']));
+
+        // Another page opens: the component's scope is stopped.
+        scope.stop();
+        const signal = (fetch.mock.calls[0]?.[1] as RequestInit).signal;
+        expect(signal?.aborted).toBe(true);
+
+        // Whatever the request still delivers is ignored, even a done.
+        body.send({ type: 'done' });
+        body.close();
+        await run;
+
+        expect(seen).toEqual(['delta']);
+        expect(stream?.status.value).toBe('streaming');
     });
 });

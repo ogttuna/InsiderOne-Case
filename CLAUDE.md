@@ -106,10 +106,19 @@ Hard limits (details in REQUIREMENTS):
   `field`), then exactly one terminal event: `done` or `error` (with `code`). Only `done` is success, and it is sent
   only after the SDK delivered `message_stop` with `end_turn` and the backend's checks passed; the draft is then
   saved as revision 1 of a new campaign, whose id `done` carries. A failed generation saves nothing. Flush each line with
-  `ob_flush()` (when a buffer is active) and `flush()`.
-- Generation is two model calls (DECISIONS §15): the audience rule (not streamed) is validated and counted first;
-  the content call is made only for a valid, supported rule. Model output is parsed strictly (`ModelJson`,
-  `SegmentAnswer`, `Draft`); `App\Generation\Claude` is the only class that talks to the model.
+  `ob_flush()` (when a buffer is active) and `flush()`. A blank line carries no event and every reader skips it: it
+  is written while the model works without text, so a closed browser is noticed (DECISIONS §20). Error codes:
+  `needs_changes` (with `unsupported` and `unclear` lists), `invalid_output`, `incomplete`, `unavailable`,
+  `configuration`, `account`, `rate_limited` (with `retry_after`), `refused`.
+- Generation is two model calls (DECISIONS §15, §20): the audience rule (not streamed) is validated and counted
+  first; the content call is made only for a usable rule (no unsupported or unclear part). Both ask for JSON through
+  a schema, and the output is still parsed strictly (`ModelJson`, `SegmentAnswer`, `Draft`). `App\Generation\Claude`
+  is the only class that talks to the model: SDK retries are off, each call runs at most twice, only before its
+  answer started and only if the wait Claude asks for fits in the call's budget. Two time limits: 60 s per call to
+  connect and start answering, retries included (each attempt gets what is left, `ClaudeHttp`); once the drafts'
+  answer started, 180 s to finish (`AnswerTimeLimit`: Guzzle's `timeout` ends at a streamed answer's headers) with
+  pauses of at most 30 s. Every call writes one `claude.call` log line (tokens, `usage`, attempts, timings; never the
+  key); tokens Claude never reported are unknown (`usage: incomplete`), never zero.
 - Characters are counted with `App\Support\TextLength` (NFC + graphemes) and on screen with `lib/textLength.ts`;
   both are tested against `tests/Fixtures/text-length.json`. Limits are checked after each reachable recipient's
   values are filled in (`DraftChecker`); variables are only `{{first_name}}`, `{{last_name}}`, `{{city}}`
@@ -146,9 +155,13 @@ Hard limits (details in REQUIREMENTS):
 - Only the app's own pages may change anything through the API: `App\Http\Middleware\SameOriginApi` checks the
   host, `Sec-Fetch-Site` / `Origin` and a JSON body (trusted origins: `config('app.trusted_origins')`). Ports are
   bound to `127.0.0.1`. There is no sign-in.
-- Until Stage 9 nothing calls the real Claude API: the app reaches the local fake Claude service
-  (`docker/fake-anthropic`, part of the stack) through the official SDK, and tests fake the SDK's transport
-  (`tests/Support/FakeClaude.php`; `phpunit.xml` points the fake service at an unresolvable host). Tests fake the
+- `ANTHROPIC_MODE` picks the model (DECISIONS §20): `fake` (default) is the local fake Claude service
+  (`docker/fake-anthropic`, part of the stack), `real` the Claude API with `ANTHROPIC_API_KEY`; both through the
+  official SDK. A real failure is an error, never answered by the fake; a missing key fails at generation time, not
+  at boot. The key stays in the backend (the page gets only mode and model). `phpunit.xml` and the isolated e2e stack
+  force `fake`; only `tests/Experiments/claude-real.sh` (with `CONFIRM_REAL_CLAUDE=1`) makes real, billed calls.
+  Tests fake the SDK's transport (`tests/Support/FakeClaude.php`, through `Claude::fromConfig($transport)`;
+  `phpunit.xml` points the fake service at an unresolvable host). Tests fake the
   provider the same way (`Tests\Support\FakeProvider`, `PROVIDER_URL` unresolvable) and run delivery jobs with
   Laravel's real worker (`Tests\Support\RunsQueue`, with `queue:work`'s defaults: one try, a cache).
 
@@ -156,8 +169,8 @@ Hard limits (details in REQUIREMENTS):
 
 - Write Vue 3 `<script setup lang="ts">` components and keep state in components and composables.
 - Use native `fetch`; streams are read with `ReadableStream` (see `composables/useNdjsonStream.ts`). A body that
-  ends without `done` is a failure, never a success. Only the latest run is listened to: a new run aborts the
-  previous request and ignores whatever it still delivers.
+  ends without `done` is a failure, never a success. Only the latest run is listened to: a new run, or leaving the
+  screen that started it, aborts the request and ignores whatever it still delivers.
 - Screens have URLs (Vue Router, `resources/js/router.ts`); a saved campaign lives at `/campaigns/{id}`.
 - The campaign editor keeps the revision it started from and the audience version it reviewed apart from the latest
   ones the server reports (`lib/campaignEditor.ts`): unsaved texts never silently move onto a revision saved
@@ -172,7 +185,7 @@ Hard limits (details in REQUIREMENTS):
   state.
 
 **Pending, do not implement before deciding:** the open proposals in REQUIREMENTS under "Açık öneriler", e.g.
-metrics and health (Ö-16, Ö-17) and the real Claude integration (Stage 9).
+metrics and health (Ö-16, Ö-17).
 
 ## Commands (all run in Docker)
 
@@ -186,7 +199,9 @@ metrics and health (Ö-16, Ö-17) and the real Claude integration (Stage 9).
   volumes, removed afterwards). `tests/Experiments/delivery-load.sh`: the load, failure and crash experiment on the
   same isolated stack; each run keeps its records in `storage/experiments/` (not in git).
   `tests/Experiments/wrong-database.sh`: tries stale settings against a temporary database server; the e2e services
-  and PHPUnit must stop before writing.
+  and PHPUnit must stop before writing. `tests/Experiments/claude-real.sh`: a few real, billed Claude calls on the
+  isolated stack (`CONFIRM_REAL_CLAUDE=1`; `TRIAL_MODE=fake` is a free rehearsal); never run it without the user's
+  approval.
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.
 - `make vite`: Vite dev server with HMR (`up` serves a static build instead).
 - One-off commands: `docker compose exec app php artisan …` and `docker compose run --rm --no-deps assets npm …`

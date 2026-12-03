@@ -27,11 +27,23 @@ export interface DoneEvent {
 
 export interface ErrorEvent {
     type: 'error';
-    code: 'unsupported' | 'invalid_output' | 'incomplete' | 'unavailable';
+    code:
+        | 'needs_changes'
+        | 'invalid_output'
+        | 'incomplete'
+        | 'unavailable'
+        | 'configuration'
+        | 'account'
+        | 'rate_limited'
+        | 'refused';
     stage: 'segment' | 'content';
     message: string;
     problems: string[];
     unsupported: { request: string; reason: string }[];
+    /** Parts of the brief too vague to act on without guessing (DECISIONS.md §20). */
+    unclear: { part: 'audience' | 'offer'; request: string; missing: string }[];
+    /** Seconds Claude asked to wait before trying again (429), when it said. */
+    retry_after: number | null;
 }
 
 export type GenerationEvent = AudienceEvent | DeltaEvent | DoneEvent | ErrorEvent;
