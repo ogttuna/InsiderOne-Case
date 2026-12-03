@@ -13,8 +13,9 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 > - canlı takip, metrics, health ve arayüz.
 >
 > Açık kalanlar: yük deneyinin 3. çalıştırmasındaki hatanın nedeni bilinmiyor (DECISIONS.md §18); metrics ve
-> health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14) sürüyor. Aşamalar
-> ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14) tamamlandı: her push
+> ve pull request'te `make check` ve `make e2e` GitHub Actions'ta çalışır. Aşamalar ve kanıtları için
+> [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 
@@ -163,6 +164,10 @@ ai-sessions/         Claude oturum export'ları
 
 ## Test ve kalite
 
+- **CI** (`.github/workflows/ci.yml`): her push ve pull request'te GitHub Actions'ta iki paralel iş çalışır,
+  `make check` ve `make e2e`. Yerel komutların aynısıdır, her şey Docker'dadır. Claude sahte servistir; API anahtarı
+  ya da başka bir secret kullanılmaz. Başarısız bir koşunun Playwright izleri ve logları 7 gün saklanır
+  ([DECISIONS.md](DECISIONS.md) §23).
 - `make test`, ayrı bir PostgreSQL test veritabanında (`campaign_composer_test`) ve geliştirme veritabanına
   bağlanamayan bir test rolüyle çalışır. Laravel başka bir veritabanına bağlanmışsa (örneğin kalmış bir config
   cache'iyle) testler hiçbir şey yazmadan durur. Ağa çıkmaz: Claude yerine SDK'nın HTTP katmanında hazır yanıtlar

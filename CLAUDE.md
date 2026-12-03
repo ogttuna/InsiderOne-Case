@@ -221,6 +221,10 @@ marked decided.
   isolated stack (`CONFIRM_REAL_CLAUDE=1`; `TRIAL_MODE=fake` is a free rehearsal); never run it without the user's
   approval.
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.
+- CI (`.github/workflows/ci.yml`, DECISIONS §23): `make check` and `make e2e` as two parallel jobs on every push and
+  pull request, from a fresh clone and without secrets. Tests must not depend on local state: a fresh clone has no
+  `.env` (the entrypoint copies `.env.example`), no `vendor/`, `node_modules/` or `public/build` (page tests call
+  `withoutVite()`).
 - `make vite`: Vite dev server with HMR (`up` serves a static build instead).
 - One-off commands: `docker compose exec app php artisan …` and `docker compose run --rm --no-deps assets npm …`
 

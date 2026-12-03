@@ -41,7 +41,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 11    | Sağlamlaştırma: hız sınırı                                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ✅    |
-| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | 🔄    |
+| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | ✅    |
 | 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ⬜    |
 | 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
 | 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
@@ -1024,19 +1024,39 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 yapmaktır. Her bonusa başlamadan önce teslime kalan süre kullanıcıyla birlikte değerlendirilir. Teslim provası
 (Aşama 18) için her zaman yeterli süre bırakılır. Yetişmeyen bonuslar README'de belirtilir.
 
-### Aşama 14 · Bonus: CI pipeline (B-4) 🔄
+### Aşama 14 · Bonus: CI pipeline (B-4) ✅
 
 **Amaç:** Her push ve pull request'te kalite kapılarını otomatik çalıştırmak. Maliyeti düşük olduğu için kullanıcı
 isterse daha erken bir aşamaya alınabilir.
 
 **Kapsam:** CI'da `make check`; Playwright akışının CI'da çalışıp çalışmayacağı.
 
-**Karara bağlanacaklar:** Ö-29
+**Karara bağlananlar:** Ö-29 (DECISIONS §23)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (GitHub Actions, 2026-12-03; `.github/workflows/ci.yml`, iki paralel iş: `make check`,
+`make e2e`; hiçbir secret yok):
 
-- [ ] Bir push sonrası pipeline yeşil; bilerek bozulan bir testle pipeline kırmızı. İkisinin bağlantısı kayda
-      geçirildi.
+- [x] **İlk koşu kırmızıydı ve gerçek bir açık buldu** ([https://github.com/ogttuna/InsiderOne-Case/actions/runs/47121187581](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47121187581), `329641e`).
+      `make e2e` geçti, `make check`'te 2 PHPUnit testi düştü. Bu iki test SPA sayfasını derlenmiş ön yüzle
+      (`public/build/manifest.json`) render ediyordu; bu dosya yalnızca geliştirme makinesinde vardı. Yerelde
+      `public/build` geçici olarak kaldırılınca aynı 2 test düştü. Testler, öteki sayfa testleri gibi
+      `withoutVite()` kullanacak şekilde düzeltildi (`9f01ca4`); derlenmiş ön yüz olmadan 208 testin hepsi geçti.
+- [x] **Push sonrası pipeline yeşil** ([https://github.com/ogttuna/InsiderOne-Case/actions/runs/47122781482](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47122781482), `main`, `9f01ca4`):
+      - `make check` 3 dk 12 sn: Pint, ESLint, Prettier, Larastan ve vue-tsc temiz; 208 PHPUnit testi (1.830
+        doğrulama) ve 51 Vitest testi geçti.
+      - `make e2e` 5 dk 11 sn: 18 test geçti, 1 test atlandı (gerçek Claude ekran testi).
+- [x] **Bilerek bozulan testlerle pipeline kırmızı.** `ci/failing-test-demo` dalında (`eea458b`) bir PHPUnit
+      beklentisi ve bir Playwright beklentisi değiştirildi:
+      - push koşusu: [https://github.com/ogttuna/InsiderOne-Case/actions/runs/47123958864](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47123958864);
+      - pull request koşusu ([#1](https://github.com/ogttuna/InsiderOne-Case/pull/1), birleştirilmeden kapatıldı):
+        [https://github.com/ogttuna/InsiderOne-Case/actions/runs/47124075530](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47124075530).
+
+      İki koşuda da iki iş kırmızı oldu ve yalnızca bozulan testler düştü:
+      - `make check`: 1 test düştü (`a refused rule is explained in turkish`), 207 geçti;
+      - `make e2e`: 1 test düştü (`an unknown campaign address …`; beklenen "Böyle bir kampanya yok", gelen
+        "Kampanya bulunamadı."), 17 geçti.
+
+      Başarısız koşunun kayıtları artifact olarak saklandı (`check-logs`, `e2e-results`).
 
 **Kabul senaryoları:** BN-4
 

@@ -1054,8 +1054,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - GitHub Actions'ta her push'ta ve pull request'te `make check` ve `make e2e` çalışır.
   - Gerçek API anahtarı gerektirmez.
   - Başarılı bir koşu ve bilerek bozulan bir testle başarısız olan bir koşu gösterilir.
-- **Gerekçe:** CI şartnamede bonus olarak istenir (B-4). Playwright akışının da CI'da çalışması kullanıcının
-  kararıdır; nedeni konuşulmadı.
+- **Gerekçe:** CI şartnamede bonus olarak istenir (B-4). Playwright akışı da CI'da çalışır, çünkü kampanya üretme,
+  düzenleme, onay ve gönderim akışının temiz bir ortamda da çalıştığı doğrulanmak istenir (kullanıcı, 2026-12-03).
 - **Ek kararlar (Claude, Aşama 14).** Ayrıntıları ayrıca konuşulmadı.
   - **Komutlar.** CI, geliştiricinin makinesindeki komutların aynısını çalıştırır (`make check`, `make e2e`).
     Her şey Docker'da çalışır; runner'a PHP ya da Node kurulmaz. Böylece CI'daki ortam yereldekinden ayrışmaz.
@@ -1066,12 +1066,16 @@ Tüm kararlar 2026-12-01 tarihlidir.
     hâlâ süren koşuyu iptal eder.
   - **Başarısız koşunun kayıtları.** Playwright izleri ile Laravel logları 7 gün artifact olarak saklanır.
 - **Claude'un notu:**
-  - Repo private olduğu için koşular hesabın GitHub Actions dakikalarından düşer. Bir koşunun iki işi birlikte
-    yaklaşık … dakika sürdü (PLAN Aşama 14 kanıtı).
+  - Repo private olduğu için koşular hesabın GitHub Actions dakikalarından düşer. Yeşil koşuda `make check` 3 dk
+    12 sn, `make e2e` 5 dk 11 sn sürdü. GitHub her işi yukarı yuvarlayarak saydığı için bir koşu yaklaşık 10 dakika
+    tutar (PLAN Aşama 14 kanıtı).
+  - İlk koşu, testlerin geliştirme makinesindeki derlenmiş ön yüze bağlı olduğunu gösterdi (iki sayfa testi). Temiz
+    bir klonda çalışmak, yerelde görünmeyen bu tür bağımlılıkları yakalıyor.
   - Push her dalda çalıştığı için, aynı repodaki bir daldan açılan PR'da iş akışı iki kez koşar: biri push için, öteki
     PR'ın birleştirilmiş hali için.
   - `main` için branch protection (zorunlu kontroller) kurulmadı; istenmedi.
-- **Durum:** Seçildi, doğrulanacak.
+- **Durum:** Uygulandı, doğrulandı (2026-12-03): push sonrası yeşil koşu; bilerek bozulan testlerle push'ta ve pull
+  request'te kırmızı koşu. Bağlantılar PLAN Aşama 14'te.
 
 ## Gerekçesi netleştirilecekler
 
