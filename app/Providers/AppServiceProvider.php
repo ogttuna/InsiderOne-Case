@@ -3,6 +3,10 @@
 namespace App\Providers;
 
 use App\Generation\Claude;
+use App\Monitoring\QueueJobErrors;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -21,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Jobs that throw on every run are remembered, so they can be seen (DECISIONS.md §21).
+        Event::listen(JobExceptionOccurred::class, [QueueJobErrors::class, 'failed']);
+        Event::listen(JobProcessed::class, [QueueJobErrors::class, 'processed']);
     }
 }

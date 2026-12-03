@@ -7,6 +7,8 @@ use App\Http\Controllers\CampaignDeliveryController;
 use App\Http\Controllers\CampaignPreviewController;
 use App\Http\Controllers\CampaignRevisionController;
 use App\Http\Controllers\GenerationController;
+use App\Http\Controllers\HealthController;
+use App\Http\Controllers\MetricsController;
 use Illuminate\Support\Facades\Route;
 
 // JSON API consumed by the Vue SPA. Served from the same origin under the `/api` prefix (stateless `api`
@@ -27,3 +29,7 @@ Route::whereNumber('campaign')->group(function (): void {
     // Live delivery state of an approved campaign (DECISIONS.md §17).
     Route::get('campaigns/{campaign}/delivery', CampaignDeliveryController::class);
 });
+
+// Watching delivery across campaigns: metrics and a readiness check (R-15, R-16, DECISIONS.md §21). Liveness is `/up`.
+Route::get('metrics', MetricsController::class);
+Route::get('health', HealthController::class);

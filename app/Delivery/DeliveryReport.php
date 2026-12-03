@@ -15,10 +15,17 @@ use Illuminate\Support\Facades\DB;
  *
  * States: `draft` (not approved), `not_sent` (approved before sending existed: never sent), `sending` (some message
  * is not final yet) and `done`.
+ *
+ * Per channel also the provider calls made for the campaign's messages and how many got a 429; the reasons messages ended as
+ * failed, skipped or unknown; and once delivery is done, the comparison with the provider's records (§21).
  */
-final class DeliveryReport
+final readonly class DeliveryReport
 {
     public const int LISTED = 50;
+
+    public const int REASONS = 10;
+
+    public function __construct(private ProviderReconciliation $reconciliation) {}
 
     /**
      * @return array<string, mixed>
@@ -32,7 +39,7 @@ final class DeliveryReport
             ->selectRaw('count(*) as messages, sum(attempts) as attempts, count(*) filter (where attempts > 1) as retried')
             ->get();
 
-        $empty = ['total' => 0, 'pending' => 0, 'attempts' => 0, 'retried' => 0]
+        $empty = ['total' => 0, 'pending' => 0, 'attempts' => 0, 'retried' => 0, 'calls' => 0, 'rate_limited' => 0]
             + array_fill_keys(array_map(fn (MessageStatus $status): string => $status->value, MessageStatus::cases()), 0);
         /** @var array<string, array<string, int>> $channels */
         $channels = array_fill_keys(array_map(fn (Channel $channel): string => $channel->value, Channel::cases()), $empty);
@@ -49,6 +56,21 @@ final class DeliveryReport
             $channels[$row->channel]['retried'] += (int) $row->retried;
             $total += $messages;
             $pending += $open;
+        }
+
+        $calls = DB::table('provider_calls')
+            ->where('campaign_id', $campaign->id)
+            ->whereIn('kind', ['send', 'lookup'])
+            ->groupBy('channel')
+            ->select('channel')
+            ->selectRaw("count(*) as calls, count(*) filter (where outcome = 'rate_limited') as rate_limited")
+            ->get();
+
+        foreach ($calls as $row) {
+            if (isset($channels[$row->channel])) {
+                $channels[$row->channel]['calls'] = (int) $row->calls;
+                $channels[$row->channel]['rate_limited'] = (int) $row->rate_limited;
+            }
         }
 
         return [
@@ -69,8 +91,37 @@ final class DeliveryReport
             'pending' => $pending,
             'channels' => $channels,
             'finished_at' => $pending === 0 && $total > 0 ? $this->finishedAt($campaign) : null,
+            'reasons' => $this->reasons($campaign),
+            'reconciliation' => $pending === 0 && $total > 0 ? $this->reconciliation->forCampaign($campaign) : null,
             'messages' => $this->messages($campaign),
         ];
+    }
+
+    /**
+     * Why messages ended unsent or with an unknown outcome, most frequent first: the skip reason, or the last error.
+     *
+     * @return list<array{channel: string, status: string, skip_reason: string|null, reason: string|null, count: int}>
+     */
+    private function reasons(Campaign $campaign): array
+    {
+        return array_values(DB::table('messages')
+            ->where('campaign_id', $campaign->id)
+            ->whereIn('status', [MessageStatus::Failed->value, MessageStatus::Skipped->value, MessageStatus::Unknown->value])
+            ->groupBy('channel', 'status', 'skip_reason', 'last_error')
+            ->select(['channel', 'status', 'skip_reason', 'last_error'])
+            ->selectRaw('count(*) as count')
+            ->orderByDesc('count')
+            ->orderBy('channel')
+            ->limit(self::REASONS)
+            ->get()
+            ->map(fn (object $row): array => [
+                'channel' => $row->channel,
+                'status' => $row->status,
+                'skip_reason' => $row->skip_reason,
+                'reason' => $row->last_error,
+                'count' => (int) $row->count,
+            ])
+            ->all());
     }
 
     private function finishedAt(Campaign $campaign): ?string

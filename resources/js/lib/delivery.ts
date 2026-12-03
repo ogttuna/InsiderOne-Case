@@ -1,4 +1,6 @@
-import type { Delivery, DeliveryState, MessageStatus } from '@/types/delivery';
+import type { Delivery, DeliveryState, MessageStatus, ReconciliationIssueType } from '@/types/delivery';
+
+export const CHANNEL_TEXT = { sms: 'SMS', email: 'E-posta' } as const;
 
 export const STATUS_TEXT: Record<MessageStatus, string> = {
     queued: 'Sırada',
@@ -8,6 +10,28 @@ export const STATUS_TEXT: Record<MessageStatus, string> = {
     failed: 'Başarısız',
     skipped: 'Atlandı',
     unknown: 'Sonuç bilinmiyor',
+};
+
+/** Badge colours per status: green for sent, red for failed, amber for what needs a look. */
+export const STATUS_TONE: Record<MessageStatus, string> = {
+    queued: 'bg-stone-100 text-stone-700',
+    sending: 'bg-sky-100 text-sky-900',
+    retrying: 'bg-amber-100 text-amber-900',
+    sent: 'bg-emerald-100 text-emerald-900',
+    failed: 'bg-red-100 text-red-900',
+    skipped: 'bg-stone-200 text-stone-700',
+    unknown: 'bg-amber-100 text-amber-900',
+};
+
+/** What a difference from the provider's records means (DECISIONS.md §21). */
+export const ISSUE_TEXT: Record<ReconciliationIssueType, string> = {
+    sent_not_found: 'Bizde gönderildi, provider kaydında yok',
+    id_differs: 'Provider kaydındaki mesaj kimliği bizdekinden farklı',
+    accepted_but_failed: 'Bizde başarısız, provider kabul etmiş',
+    accepted_but_skipped: 'Bizde atlandı, provider kabul etmiş',
+    unexpected: 'Provider kaydında bu kampanyanın bizde olmayan bir mesajı var',
+    unknown_accepted: 'Sonucu bilinmiyordu; provider kabul etmiş görünüyor',
+    unknown_not_found: 'Sonucu bilinmiyordu; provider kaydında yok',
 };
 
 export const SKIP_TEXT: Record<string, string> = {

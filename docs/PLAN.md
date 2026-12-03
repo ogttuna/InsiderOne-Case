@@ -921,15 +921,61 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 - Kanal başına çağrı hızı ve 429 sayısı. Deneyin 8. çalıştırması öncekilerden uzun sürdü ve nedeni araştırılmadı
   (Aşama 10, üçüncü tur).
 
-**Karara bağlanacaklar:** Ö-16, Ö-17
+**Karara bağlananlar:** Ö-16, Ö-17 (DECISIONS §21)
 
 **Tamamlanma kanıtı:**
 
-- [ ] Feature testler: metrics değerleri veritabanıyla tutarlı; veritabanına erişilemezken health check sağlıksız
-      yanıt veriyor.
-- [ ] Feature test: her çalıştırmada hata veren bir iş ve süre sınırını geçmiş açık bir mesaj metrics'te ve hazır
-      olma kontrolünde görünüyor.
-- [ ] Manuel: gönderim sürerken metrics değerleri değişiyor.
+- [x] Feature testler (`MonitoringTest`, 2026-12-03, geçti):
+      - metrics'teki kanal ve durum sayıları, denemeler ve gönderim çağrıları veritabanıyla ve provider'a yapılan
+        çağrılarla aynı;
+      - çağrı hızı ve en yüksek değeri kayıtlı çağrılardan doğru hesaplanıyor;
+      - veritabanı portu kapalıyken `/api/health` 503 `unhealthy` dönüyor.
+- [x] Feature test (`MonitoringTest`, 2026-12-03, geçti):
+      - Bir mesajın her güncellemesi tetikleyiciyle hata verdi; işi her çalıştırmada hata verip kuyrukta döndü.
+        Metrics'te `looping_jobs: 1` ve mesaj kimliğiyle göründü; hazır olma kontrolünde `degraded` oldu. Veritabanı
+        düzelince satır silindi, mesaj gönderildi ve durum `ok`'a döndü.
+      - 61 dakika worker çalışmadı. Dört açık mesaj "süresi geçmiş" olarak, sırası gelmiş işin yaşıyla birlikte
+        göründü. Worker dönünce mesajlar çağrı yapılmadan kapandı.
+      - Provider kaydıyla iki uyuşmazlık raporlandı: `sent_not_found` ve `accepted_but_failed`. Yerel durumlar
+        değişmedi. Provider'a ulaşılamayınca sonuç "temiz" değil "yapılamadı" çıktı.
+- [x] Testlerin hatayı yakaladığı, kasıtlı bozmayla denendi (2026-12-03). İki deneme yapıldı, ikisi de yakalandı;
+      kod geri alındı:
+      - hata dinleyicisi kaldırıldı: döngü testi düştü;
+      - `accepted_but_failed` kontrolü kaldırıldı: karşılaştırma testi düştü.
+- [x] e2e (`monitoring.spec.ts`, 2026-12-03, geçti):
+      - Gönderim 429'larla açık tutuldu. Sistem sayfasında 429'lar sayıldı; hazır olma `ok`, uyuşmazlık 0 çıktı.
+      - Panoda kanalın 429 sayısı ve provider karşılaştırması (uyuşmazlık 0) göründü.
+- [x] Kullanıcının denemesinde bulunan üç sorun düzeltildi (2026-12-03, DECISIONS §21). Her biri önce düzeltmesiz
+      kodda kırmızı olan bir testle gösterildi, sonra düzeltildi:
+      - **Health'in süre sınırı.** `test_readiness_answers_within_its_time_limit_when_the_database_hangs`: bağlantıyı
+        kabul edip hiç cevap vermeyen bir sunucuya karşı önce 30,3 sn sürdü, düzeltmeden sonra 3,08 sn'de 503.
+        Kullanıcının senaryosu izole yığında da ölçüldü:
+
+        | Veritabanı | `/api/health` önce | `/api/health` sonra |
+        |---|---|---|
+        | durduruldu | 32,0 sn (503) | 3,0 sn (503, üç deneme) |
+        | donduruldu (`pause`) | — | 3,0 sn (503) |
+        | geri geldi | — | 0,05 sn (200) |
+
+        `/api/metrics` önce 24,1 sn, sonra 16,0 sn sürdü (500). Metrics'in sunucu tarafında süre sınırı yok; ekran onu
+        beklemiyor.
+      - **Liste çağrısındaki 429.** `test_a_429_on_the_provider_list_pauses_the_channel_for_its_retry_after`: önce
+        kanal hiç bekletilmedi (`paused_until_us` 0). Sonra SMS kanalı tam 120 sn bekletildi; 31 sn sonra gelen
+        karşılaştırma provider'a sormadı, 120 sn geçince sordu.
+      - **Bozuk liste.** `test_a_broken_provider_list_leaves_the_comparison_not_done_rather_than_wrong`, 8 çeşit:
+        kimlik yok, boş kimlik, anahtar yok, okunamayan kayıt, başka kanal, başka kampanya, aynı anahtar iki kez,
+        liste olmayan `data`. Önce 6'sında yanlış bir uyuşmazlık, 2'sinde (başka kanal ya da kampanya) "temiz" sonuç
+        çıktı. Sonra hepsinde "karşılaştırma yapılmadı" ve nedeni gösterildi. Düzgün bir liste gelince karşılaştırma
+        yapıldı.
+      - **Ekran (Vitest).**
+        - `useSystemStatus`: önce sağlık cevabı, metrics bitene kadar ekrana gelmedi; cevapsız kalan istek için süre
+          sınırı yoktu.
+        - `withTimeLimit` ve `useDelivery`: süre sınırı ve sonrasında yeniden deneme.
+      - **e2e** (`monitoring.spec.ts`, ikinci test). Metrics cevap vermezken sağlık bandı kendi zamanında kırmızıya
+        döndü. Sağlık kontrolü de cevap vermeyince bant "Güncel duruma ulaşılamadı" dedi ve son durumu yalnızca
+        "son bilinen" olarak yazdı. Tek tıkla güncel duruma döndü.
+- [ ] Manuel: gönderim sürerken metrics değerleri değişiyor. Kullanıcı 2026-12-03'te testleri kendisi çalıştırdı ve
+      arayüze baktı; bu madde için ayrıca sonuç bildirilmedi.
 
 **Kabul senaryoları:** AK-7, IS-1, IS-2
 
@@ -949,12 +995,22 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 - Karakter sayaçları ve kaydedilmemiş değişiklik uyarısı (ilk hali Aşama 7'de).
 - Erişilebilirlik, farklı ekran boyutları ve görsel tasarım.
 
-**Karara bağlanacaklar:** Ö-28'in kalanı (Ö-26 Aşama 6'da, Ö-20 Aşama 7'de karara bağlandı)
+**Karara bağlananlar:** Ö-28'in kalanı (DECISIONS §22; Ö-26 Aşama 6'da, Ö-20 Aşama 7'de karara bağlandı)
 
 **Tamamlanma kanıtı:**
 
-- [ ] TK senaryoları için tarayıcıda yapılan manuel kontroller, tarih ve sonuçlarıyla kayda geçirildi.
-- [ ] `make check` ve Playwright akışı yeşil.
+- [ ] TK senaryoları için tarayıcıda yapılan manuel kontroller, tarih ve sonuçlarıyla kayda geçirildi. Otomatik
+      olarak doğrulananlar (`make e2e`, 2026-12-03):
+      - TK-4: kaydedilmemiş düzenlemeyle çıkış (`interface.spec.ts`);
+      - TK-5 ve TK-8: olmayan kampanya adresi (`interface.spec.ts`);
+      - TK-7: polling sırasında ağ hatası (`monitoring.spec.ts`).
+
+      Görünüm, Claude tarafından başsız Chromium'da 1280 ve 390 piksel ekran görüntüleriyle kontrol edildi (ana
+      sayfa, kampanya, gönderim panosu, sistem durumu; konsol hatası yok). Kullanıcının elle denemesi bekleniyor.
+- [x] `make check` ve Playwright akışı yeşil (2026-12-03, kullanıcının denemesinden sonraki düzeltmelerle):
+      - `make check`: 208 PHPUnit testi (1.830 doğrulama) ve 51 Vitest testi geçti; Pint, ESLint, Prettier, Larastan
+        ve vue-tsc temiz.
+      - `make e2e`: 18 test geçti, 1 test atlandı (gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır).
 
 **Kabul senaryoları:** TK-4, TK-5, TK-7, TK-8, TK-9
 

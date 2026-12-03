@@ -33,7 +33,9 @@ class SpaShellTest extends TestCase
         $this->get('/api/does-not-exist')
             ->assertNotFound()
             ->assertHeader('Content-Type', 'application/json')
-            ->assertJsonStructure(['message']);
+            ->assertJsonStructure(['message'])
+            ->assertJsonPath('message', 'Aranan kayıt bulunamadı.')
+            ->assertJsonPath('code', 'not_found');
     }
 
     public function test_api_does_not_grant_cross_origin_access(): void

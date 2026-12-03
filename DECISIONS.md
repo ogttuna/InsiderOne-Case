@@ -412,7 +412,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Claude'un notu:**
   - GSM-7 / UCS-2 segment hesabı yapılmıyor (U-02).
   - Kural doğrulamasının ayrıntı mesajları (Aşama 5, Laravel'in varsayılanları) İngilizce; ekranda Türkçe bir
-    başlığın altında teknik ayrıntı olarak görünüyor. Ö-28'de ele alınabilir.
+    başlığın altında teknik ayrıntı olarak görünüyor. Ö-28'de ele alınabilir. (Aşama 13'te Türkçeleştirildi, §22.)
   - Vitest için somut ihtiyaç: eski üretimin geç gelen yanıtını ve `done` gelmeden biten akışı tarayıcı olmadan test
     etmek.
   - Sunucu, tarayıcının gittiğini ancak bir yazma başarısız olunca anlar; kapanan bağlantıya ilk yazma genellikle
@@ -912,6 +912,138 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Durum:** Uygulandı, doğrulandı. Anahtarsız testler ve uydurma anahtarla gerçek API (2026-12-02); gerçek
   anahtarla tek deneme (2026-12-03): sekiz kontrolün hepsi geçti, en az 0,0359 $ (PLAN Aşama 9 kanıtı). Token
   sınırları bu denemeden sonra şimdilik değiştirilmedi (Ö-21).
+
+## 21. Metrics ve health (Aşama 12; Ö-16, Ö-17)
+
+- **Karar (kullanıcı, 2026-12-03):** Health ve metrics eklenir. Kanal bazında gönderimler, yeniden denemeler, 429'lar,
+  sonucu bilinmeyen ya da takılan işler ve provider kayıtlarıyla uyuşmazlıklar görülebilmelidir. Mevcut yapı
+  üzerinden ilerlenir. Kapsam, kullanıcının 2026-12-02'de Aşama 12'ye yazdırdığı görünmeyen durumlardır (PLAN
+  Aşama 12).
+- **Gerekçe:** Metrics ve health şartnamededir (R-15, R-16). Neyin görünmesi gerektiği kullanıcının sözüdür; ayrıca
+  gerekçe konuşulmadı.
+- **Karar (kullanıcı, 2026-12-03, kendi denemesinden sonra):** JSON metrics ve aşağıdaki eşikler uygun. Üç düzeltme
+  istendi. Gerekçeleri, kullanıcının denemede gördükleridir:
+  - **Kontrollerin süre sınırı olur.** Veritabanı durunca health'in yanıtı 25–56 sn gecikti, ekran da eski yeşil
+    "Sistem sağlıklı"yı göstermeye devam etti. Güncel duruma ulaşılamadığında ekran bunu söyler; health, yavaş
+    metrics isteğini beklemez.
+  - **Liste çağrısındaki 429 kanalı bekletir.** Provider listesini alırken gelen 429'un Retry-After'ı ortak kanal
+    beklemesine uygulanmıyordu. Bu yol da bildirilen süreye uyar.
+  - **Bozuk liste karşılaştırma sayılmaz.** Listede kimliği eksik bir kayıt atlanıyor ve yanlış bir uyuşmazlık
+    gösteriliyordu. Bozuk yanıt "karşılaştırma yapılmadı" olarak gösterilir.
+- **Ek kararlar (Claude, Aşama 12).** Format ve eşikler kullanıcının onayını aldı (yukarıda); öteki ayrıntıları ayrıca
+  konuşulmadı.
+  - **Format ve adresler.** `GET /api/metrics` (`{data: …}`) ve `GET /api/health` JSON döner; API zaten JSON'dır.
+    Prometheus metni konuşulmadı. Canlılık için Laravel'in `/up`'ı olduğu gibi kalır.
+  - **Hazır olma (`/api/health`).** Üç kontrol yapılır:
+    - `database`: 3 sn içinde `select 1`'e yanıt vermezse durum `unhealthy` olur (HTTP 503) ve başka kontrol
+      yapılmaz. Soru, uygulamanın bağlantı ayarlarıyla ayrı bir PHP sürecinde sorulur (`DatabaseProbe`); süre dolunca
+      süreç durdurulur. Böylece bekleme, ad çözümlemesinde, bağlantıda ya da cevapta olsun, sınırlı kalır. İsteğin
+      kendi içinde bu bekleme kesilemiyordu (Claude'un notu).
+    - Öteki iki kontrolün her sorgusu da en çok 3 sn sürer (`statement_timeout`).
+    - `queue`: sırası gelmiş bir iş 60 sn'den uzun bekliyorsa ya da durmuş bir worker'da kalmış iş varsa uyarı.
+    - `delivery`: art arda en az 3 kez hata veren bir iş ya da 60 dakikalık süreyi geçtiği hâlde açık bir mesaj varsa
+      uyarı.
+
+    Uyarıda durum `degraded` olur (HTTP 200): uygulama çalışır, gönderime bakmak gerekir.
+  - **Metrics içeriği.** Her istekte tablolardan hesaplanır.
+    - Kanal başına: mesajlar durumlarına göre, deneme sayısı ve yeniden denenen mesajlar. Provider çağrıları
+      sonuçlarına göre: 429, yanıtsız, geçici hata, kalıcı ret, durum sorgusu. Çağrı hızı: son 10 sn ortalaması ve
+      son 5 dakikadaki herhangi bir 1 saniyenin en yüksek değeri. 429 duraklaması sürüyorsa bitiş zamanı.
+    - Kuyruk: bekleyen, zamanı gelmemiş ve çalışan işler, en eski bekleyenin yaşı, durmuş worker'da kalan işler,
+      başarısız işler ve hata veren işlerin listesi.
+    - Gönderim: açık, süresi geçmiş ve sonucu bilinmeyen mesajlar.
+    - Provider karşılaştırmasının özeti.
+  - **Çağrı kaydı.** `ProviderClient` her çağrıyı yanıtından sonra `provider_calls` tablosuna yazar: kanal, kampanya,
+    mesaj, tür, sonuç, HTTP durumu, süre ve başlangıç zamanı (uygulamanın saatiyle, mikro saniye). Kayıt yazılamazsa
+    hata raporlanır, gönderim sürer. Bu aşamadan önceki çağrılar kayıtta yoktur.
+  - **Kuyrukta dönen işler.** `SendMessage` vazgeçmediği için (§18) her çalıştırmada hata veren bir iş başka türlü
+    görünmez. Kuyruğun `JobExceptionOccurred` olayı işi uuid'iyle `queue_job_errors` tablosuna yazar: art arda kaç
+    çalıştırmanın hata verdiği ve son hata. İşin hatasız biten ilk çalıştırması (`JobProcessed`) satırı siler. Art
+    arda 3 hata "döngüde" sayılır; yalnızca hâlâ kuyrukta olan işler gösterilir.
+  - **Provider karşılaştırması.** Yalnızca gönderimi biten kampanyalar karşılaştırılır.
+    - Provider'ın kabul ettiği mesajlar listesi (`GET /v1/messages`) yerel mesajlarla karşılaştırılır. Her provider
+      çağrısı gibi bu çağrı da kanal sınırından slot alır (§19). Bu çağrıya gelen 429, gönderimdeki 429 gibi bütün
+      kanalı Retry-After süresince bekletir (§18). O süre geçmeden karşılaştırma için de provider'a sorulmaz.
+    - Liste ya bütünüyle kullanılır ya hiç kullanılmaz. Şu durumlarda karşılaştırma yapılmaz, nedeni yazılır,
+      uyuşmazlık sayısı boş kalır:
+      - `data` bir liste değilse;
+      - bir kayıt okunamıyorsa, provider kimliği ya da idempotency anahtarı eksik ya da boşsa;
+      - kayıt başka bir kanala ya da kampanyaya aitse;
+      - aynı anahtar iki kez listelenmişse.
+
+      Böyle bir kaydı atlamak onu yanlış bir uyuşmazlığa çevirirdi ya da gerçek bir farkı gizlerdi.
+    - Uyuşmazlık sayılanlar: bizde `failed` ya da `skipped` olup provider'ın kabul ettiği mesaj; bizde `sent` olup
+      provider'da olmayan ya da kimliği farklı mesaj; provider'da olup bizde olmayan mesaj.
+    - `unknown` mesajın provider'daki durumu yalnızca not olarak gösterilir.
+    - Yerel kayıt hiçbir durumda değiştirilmez: final durum final kalır (§18).
+    - Sonuç `provider_reconciliations` tablosunda saklanır. 300 sn sonra yeniden sorulur, çünkü yolda kalmış bir
+      çağrı geç varabilir; başarısız bir karşılaştırma 30 sn sonra yeniden denenir.
+    - Karşılaştırmayı tetikleyenler: kampanyanın gönderim panosu (kendi kampanyası için) ve metrics isteği (her
+      istekte en çok 2 kampanya).
+  - **Pano.** Kampanyanın gönderim panosu kanal başına provider çağrılarını ve 429'ları, gönderilemeyenlerin
+    nedenlerini ve provider karşılaştırmasını da gösterir. `/system` sayfası metrics ile hazır olma kontrolünü 5 sn'de
+    bir gösterir.
+  - **Sınırlar.** 60 sn, 3 hata, 300 sn, 30 sn ve hazır olma için 3 sn `config/delivery.php`'dedir.
+- **Claude'un notu:**
+  - Metrics ve gönderim panosu `GET` istekleri karşılaştırma için provider'a çağrı yapabilir. Yan etkisi, sonucu bir
+    tabloya yazmaktır; istek başına sınırlıdır.
+  - Listeleme mock provider'ın endpoint'idir. Gerçek bir provider'da bunun karşılığı bir rapor API'si ya da webhook
+    olurdu.
+  - Çağrı hızı, bizim çağrıyı başlattığımız ana göre ölçülür; provider'ın gördüğü varış anı değildir (§19 notu).
+  - `provider_calls` temizlenmeden büyür; demo ölçeğinde sorun değil.
+  - Metrics ve health de giriş istemez, öteki endpoint'ler gibi (§16). Portlar `127.0.0.1`'e bağlıdır.
+  - **Gecikmenin nedeni** (izole yığında ölçüldü, 2026-12-03). Veritabanı container'ı durunca `db` adının çözümlenmesi
+    her denemede yaklaşık 8 sn sürdü ve `/api/health` 32 sn sürdü. Laravel'in koduna göre kopan bağlantı hem
+    bağlanırken hem sorguda bir kez daha denenir; 4 × 8 sn ölçülen süreyle uyuşuyor. PDO'nun `connect_timeout`'u ad çözümlemesini kapsamaz; bu yüzden ayrı süreç
+    seçildi.
+  - **Ayrı sürecin maliyeti ve açığı.** Her health isteği kısa bir PHP süreci başlatır (yaklaşık 25–50 ms).
+    Veritabanı tam sürecin cevabıyla öteki sorgular arasında durursa, ana bağlantının kurulması bu sınırın dışında
+    kalır.
+  - **Metrics ve öteki endpoint'ler sınırsız.** Bu endpoint'lerin sunucu tarafında süre sınırı yok: veritabanı
+    yokken `/api/metrics` 16–24 sn sonra 500 döndü. Ekran onu beklemez (§22).
+- **Durum:** Uygulandı. Feature testler ve e2e ile doğrulandı (PLAN Aşama 12 kanıtı). Kullanıcının denemesinden sonraki
+  üç düzeltme de testlerle doğrulandı; testler düzeltmeden önce kırmızıydı (2026-12-03).
+
+## 22. Arayüzün olgunlaştırılması (Aşama 13; Ö-28)
+
+- **Karar (kullanıcı, 2026-12-03):** Yükleniyor, boş ekran ve ağ hatası durumları ile farklı ekran boyutları
+  toparlanır. Arayüz daha şık ve profesyonel olur; kullanışlılık ön plandadır. Mevcut yapı üzerinden ilerlenir.
+- **Gerekçe:** Kullanıcının sözü; ayrıca gerekçe konuşulmadı.
+- **Ek kararlar (Claude, Aşama 13).** Ayrıntıları ayrıca konuşulmadı.
+  - **Ortak görünüm.** Bütün ekranlarda aynı üst menü (yeni kampanya, sistem durumu) kullanılır. Kart, düğme, alan
+    ve rozet sınıfları tek yerde tanımlıdır (`resources/css/app.css`). Yeni bağımlılık eklenmedi.
+  - **Durumlar.** Yükleniyor, boş ve hata durumları her ekranda aynı bileşenle gösterilir (`StateMessage`); hata
+    durumunda "Yeniden dene" düğmesi bulunur.
+  - **Polling sırasında ağ hatası (TK-7).** Ekran bilinen son durumu göstermeye devam eder. Sorun belirtilir ve
+    yeniden denenir; her başarısız denemeden sonra bekleme iki katına çıkar (pano en çok 15 sn, sistem sayfası en çok
+    30 sn). "Şimdi dene" düğmesi bulunur. İlk başarılı yanıt ekranı günceller ve normal aralığa döndürür.
+  - **Cevap gelmeyen istek de hatadır (kullanıcının denemesinden sonra, §21).**
+    - Her polling isteğinin süre sınırı vardır: sağlık kontrolü 8 sn, metrics ve gönderim panosu 10 sn. Süresi dolan
+      istek iptal edilir ve hata gibi gösterilir.
+    - Sistem sayfası sağlık kontrolünü ve metrics'i ayrı ayrı sorar; biri yavaşsa öteki beklemez.
+    - Güncel sağlık cevabı yoksa bant gri olur ve "Güncel duruma ulaşılamadı" der. Son bilinen durum yalnızca saatiyle
+      yazı olarak gösterilir, renkli bant ya da kontrol kutuları olarak gösterilmez. Metrikler güncel değilse bu,
+      saatiyle belirtilir.
+  - **API hataları (TK-8).**
+    - Framework'ün hataları (404, 405, 429, 5xx) Türkçe bir mesaj ve bir `code` ile döner. Laravel'in kendi mesajı
+      yalnızca debug modunda `detail` olarak eklenir.
+    - Kural doğrulamasının mesajları da Türkçedir (§15 notundaki İngilizce mesajlar).
+    - Kendi cevabı olan reddetmeler (`CampaignRejected`) ve form doğrulama mesajları olduğu gibi kalır.
+  - **Kampanya oluşturma.** Sahte servisin tanıdığı örnek brief'ler tek tıkla seçilebilir; brief karakter sayacı ve
+    Ctrl + Enter kısayolu vardır. Üretim adımları (kitle, içerik, kaydedildi) gösterilir.
+  - **Gönderim panosu.**
+    - Kanal başına ilerleme çubuğu gösterilir.
+    - Mesajlar filtrelenebilir: tümü, sorunlu, bekleyen, gönderildi.
+    - Uzun metinler iki satıra kısaltılır ve istenince açılır.
+  - **Ekran boyutları ve erişilebilirlik.**
+    - Izgaralar dar ekranda tek sütuna iner; geniş tablolar yatay kayar.
+    - Durum mesajlarında `role="status"` ya da `role="alert"`, ilerleme çubuğunda `progressbar`, filtrelerde
+      `aria-pressed` kullanılır.
+- **Claude'un notu:**
+  - Ekran okuyucuyla ve gerçek mobil cihazda denenmedi. Görünüm, başsız Chromium'da 1280 ve 390 piksel
+    genişlikte ekran görüntüsüyle kontrol edildi.
+  - Karanlık tema yok.
+- **Durum:** Uygulandı. e2e testleriyle doğrulandı; kullanıcının elle denemesi bekleniyor (PLAN Aşama 13).
 
 ## Gerekçesi netleştirilecekler
 

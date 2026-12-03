@@ -11,8 +11,10 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 > doğrulama turu (test ortamı korumaları, belirsiz onay cevabı, 429 ve veritabanı hatası) 2026-12-02'de bitti;
 > yük deneyinin 3. çalıştırmasındaki hatanın nedeni hâlâ bilinmiyor. Gerçek Claude entegrasyonu (Aşama 9)
 > tamamlandı: anahtarsız testlerle ve 2026-12-03'te gerçek anahtarla bir deneme turuyla (sekiz kontrol, en az
-> 0,0359 $) doğrulandı. Varsayılan mod sahte Claude servisidir. Aşamalar ve kanıtları için
-> [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> 0,0359 $) doğrulandı. Varsayılan mod sahte Claude servisidir. Aşama 12 (metrics ve health) ile Aşama 13
+> (arayüz) yazıldı ve otomatik testlerle doğrulandı. Kullanıcının denemesinde bulunan üç sorun (veritabanı
+> dururken geciken health, liste çağrısındaki 429, bozuk provider listesi) 2026-12-03'te düzeltildi. İki aşamanın
+> birer elle kontrol maddesi açık. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 
@@ -140,7 +142,9 @@ Servisler:
 | `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409) |
 | `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle doldurur; metin kaydetmez |
 | `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Aynı transaction'da mesajları ve kuyruk işlerini yazar. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16–17'de |
-| `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, sorunlular önce mesajlar ([DECISIONS.md](DECISIONS.md) §17) |
+| `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, provider çağrıları ve 429'lar, gönderilemeyenlerin nedenleri, bitince provider kayıtlarıyla karşılaştırma, sorunlular önce mesajlar ([DECISIONS.md](DECISIONS.md) §17, §21) |
+| `GET /api/metrics` | Bütün kampanyalar için gönderim metrikleri: kanal ve durum bazında mesajlar, denemeler, provider çağrıları (429, yanıtsız, …) ve çağrı hızı, kuyruk ve kuyrukta dönen işler, süresi geçmiş ve sonucu bilinmeyen mesajlar, provider karşılaştırması ([DECISIONS.md](DECISIONS.md) §21). Ekranda: `/system` |
+| `GET /api/health` | Hazır olma: veritabanı (3 sn içinde yanıt vermezse 503 `unhealthy`), kuyruk ve gönderim uyarıları (`degraded`). Canlılık için `/up` |
 
 ### Dizin yapısı (özet)
 
@@ -174,7 +178,7 @@ ai-sessions/         Claude oturum export'ları
 - `node tests/Browser/generation-check.mjs` (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
   üretim akışının tarayıcı kontrolü. **Geliştirme verisine yazar** (kampanya oluşturur). Kullanıcı testlerin
   geliştirme verisine dokunmamasını istediği için çalıştırılmıyor; ana akış `make e2e` ile ayrı veride sınanıyor.
-- `make e2e`: Playwright testleri (14 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
+- `make e2e`: Playwright testleri (18 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
   - `delivery.spec.ts`: örnek brief, SMS'i düzenleme, onay, takip ekranı ve provider'a ulaşan 2 SMS ile 2 e-posta;
     cevabı kaybolan onay, gönderim sırasında yenileme ve kapanan sekme; 40 aile emojili konu ve 12.000 "ğ"li gövde.
   - `campaign.spec.ts`: yenileme, düzenleme, önizleme, geçersiz düzenleme; iki sekme ve çift tık; inceleme sonrası
@@ -184,6 +188,10 @@ ai-sessions/         Claude oturum export'ları
   - `generation.spec.ts`: ekranda "Mock" modu; desteklenmeyen ve belirsiz brief'lerin listelenmesi.
   - `generation-leave.spec.ts`: üretim sürerken (kitle hazırlanırken ve içerik akarken) başka kampanyaya geçmek:
     istek iptal edilir, Claude çağrısı kesilir, kampanya kaydedilmez, açılan sayfa değişmez.
+  - `monitoring.spec.ts`: gönderim sürerken takip isteklerinin düşmesi ve ağın dönmesi; panoda ve sistem
+    sayfasında 429'lar, hazır olma ve provider karşılaştırması; cevap vermeyen metrics ve sağlık kontrolü karşısında
+    sistem sayfası (eski "sağlıklı" durumu güncelmiş gibi göstermez).
+  - `interface.spec.ts`: kaydedilmemiş düzenlemeyle sayfadan çıkış; olmayan kampanya adresi.
 
   Ortam: ayrı bir Docker projesinde (`campaign-composer-e2e`, kendi volume'leri, host'a port açmadan) çalışır
   ve sonunda silinir; geliştirme verisine dokunmaz. Servisleri, bağlandıkları veritabanının bu ortamınki

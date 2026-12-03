@@ -57,7 +57,7 @@ class DeliveryConcurrencyTest extends TestCase
     {
         // The data here is committed for real; leave nothing behind for the test classes that run in a transaction.
         DB::unprepared('drop trigger if exists fail_sent on messages; drop function if exists fail_sent(); drop sequence if exists fail_sent_once;');
-        DB::statement('truncate messages, jobs, failed_jobs, campaign_audiences, campaign_revisions, campaigns, recipient_events, recipients, demo_settings restart identity cascade');
+        DB::statement('truncate provider_reconciliations, provider_calls, queue_job_errors, messages, jobs, failed_jobs, campaign_audiences, campaign_revisions, campaigns, recipient_events, recipients, demo_settings restart identity cascade');
         DB::table('channel_rate_limits')->delete();
 
         parent::tearDown();

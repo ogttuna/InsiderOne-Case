@@ -4,7 +4,48 @@ export type DeliveryState = 'draft' | 'not_sent' | 'sending' | 'done';
 
 export type MessageStatus = 'queued' | 'sending' | 'retrying' | 'sent' | 'failed' | 'skipped' | 'unknown';
 
-export type ChannelCounts = Record<MessageStatus | 'total' | 'pending' | 'attempts' | 'retried', number>;
+export type ChannelCounts = Record<
+    MessageStatus | 'total' | 'pending' | 'attempts' | 'retried' | 'calls' | 'rate_limited',
+    number
+>;
+
+export interface DeliveryReason {
+    channel: 'sms' | 'email';
+    status: 'failed' | 'skipped' | 'unknown';
+    skip_reason: string | null;
+    reason: string | null;
+    count: number;
+}
+
+export type ReconciliationIssueType =
+    | 'sent_not_found'
+    | 'id_differs'
+    | 'accepted_but_failed'
+    | 'accepted_but_skipped'
+    | 'unexpected'
+    | 'unknown_accepted'
+    | 'unknown_not_found';
+
+export interface ReconciliationIssue {
+    type: ReconciliationIssueType;
+    severity: 'mismatch' | 'info';
+    channel: 'sms' | 'email';
+    message_id: number | null;
+    recipient_name: string | null;
+    status: MessageStatus | null;
+    provider_message_id: string | null;
+    /** Present in the metrics' list, which spans campaigns. */
+    campaign_id?: number;
+}
+
+/** The comparison with the provider's records (DECISIONS.md §21); counts are null when it could not be made. */
+export interface Reconciliation {
+    checked_at: string;
+    provider_accepted: number | null;
+    mismatches: number | null;
+    issues: ReconciliationIssue[];
+    error: string | null;
+}
 
 export interface DeliveryMessage {
     id: number;
@@ -37,5 +78,7 @@ export interface Delivery {
     pending: number;
     channels: { sms: ChannelCounts; email: ChannelCounts };
     finished_at: string | null;
+    reasons: DeliveryReason[];
+    reconciliation: Reconciliation | null;
     messages: DeliveryMessage[];
 }

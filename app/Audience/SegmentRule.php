@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Enum;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -29,6 +30,32 @@ final readonly class SegmentRule
     public const int MAX_DAYS = 365;
 
     /**
+     * Readable messages for the rules below (Ö-28): shown to the marketer when a rule (from the model or a request)
+     * is refused. The field is named by its path in the rule, e.g. `rule.conditions.0.equals`.
+     */
+    private const array MESSAGES = [
+        'required' => ':attribute eksik.',
+        'array' => ':attribute bir nesne olmalı.',
+        'list' => ':attribute bir liste olmalı.',
+        'string' => ':attribute metin olmalı.',
+        'boolean' => ':attribute true ya da false olmalı.',
+        'integer' => ':attribute tam sayı olmalı.',
+        'in' => ':attribute desteklenmeyen bir değer.',
+        Enum::class => ':attribute desteklenmeyen bir değer.',
+        'exists' => ':attribute için veride karşılık yok.',
+        'min' => [
+            'numeric' => ':attribute en az :min olmalı.',
+            'array' => ':attribute en az :min öğe içermeli.',
+            'string' => ':attribute en az :min karakter olmalı.',
+        ],
+        'max' => [
+            'numeric' => ':attribute en fazla :max olabilir.',
+            'array' => ':attribute en fazla :max öğe içerebilir.',
+            'string' => ':attribute en fazla :max karakter olabilir.',
+        ],
+    ];
+
+    /**
      * @param  non-empty-list<CityCondition|ActivityCondition>  $conditions
      */
     private function __construct(public array $conditions) {}
@@ -41,7 +68,7 @@ final readonly class SegmentRule
     public static function fromArray(mixed $input): self
     {
         /** @var array{rule: array{conditions: non-empty-list<array<string, mixed>>}} $validated */
-        $validated = Validator::make(['rule' => $input], self::rules($input))->validate();
+        $validated = Validator::make(['rule' => $input], self::rules($input), self::MESSAGES)->validate();
 
         $conditions = array_map(
             fn (array $condition): CityCondition|ActivityCondition => $condition['type'] === 'city'
@@ -153,7 +180,7 @@ final readonly class SegmentRule
 
             if ($unsupported !== []) {
                 $fail(sprintf(
-                    'The :attribute contains unsupported keys: %s. Allowed: %s.',
+                    ':attribute desteklenmeyen alan içeriyor: %s. İzin verilenler: %s.',
                     implode(', ', $unsupported),
                     implode(', ', $allowed),
                 ));

@@ -44,7 +44,7 @@ function value(member: Member, field: MemberField): string {
 <template>
     <section
         data-testid="audience-changes"
-        class="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        class="notice space-y-3 rounded-xl border-amber-300 bg-amber-50 p-4 text-amber-950"
     >
         <h2 class="font-medium">Kitle, incelemenizden sonra değişti</h2>
         <p>
@@ -112,7 +112,7 @@ function value(member: Member, field: MemberField): string {
         <button
             type="button"
             data-testid="review-audience"
-            class="rounded-md border border-amber-400 bg-white px-3 py-1.5"
+            class="btn btn-secondary btn-small"
             @click="$emit('review')"
         >
             Değişiklikleri ve güncel kitleyi inceledim

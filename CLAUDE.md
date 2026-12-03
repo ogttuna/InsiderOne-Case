@@ -150,6 +150,18 @@ Hard limits (details in REQUIREMENTS):
   Message columns that hold texts or names are `text`: a subject of 80 characters can be far more than 255 code
   points. `ProviderClient` is the only class that talks to the provider. Campaigns approved
   before Stage 8 have no messages and are never sent.
+- Watching delivery (DECISIONS.md §21): `GET /api/metrics` and `GET /api/health` (readiness: database down → 503
+  `unhealthy`; queue and delivery warnings → `degraded`, 200); liveness stays `/up`. Both read through
+  `App\Monitoring\DeliveryWatch`, so they agree. Readiness answers within `readiness_timeout_seconds` (3 s) however
+  the database fails: `DatabaseProbe` asks it in a separate PHP process that is stopped at the limit (inside the
+  request a name lookup or connect cannot be cut short), and the other checks run under `statement_timeout`. `ProviderClient` writes every call to `provider_calls` (start time by
+  the app's clock, in µs); a failed write is reported, never stops delivery. Jobs that throw are tracked by uuid in
+  `queue_job_errors` (queue events, cleared by the next clean run). `ProviderReconciliation` compares only finished
+  campaigns with the provider's list, takes a rate-limit slot, stores the result and never changes a local status.
+  A 429 on the list pauses the channel for its Retry-After, like any 429. The list is used whole or not at all: a
+  record without id or key, of another channel or campaign, or a key listed twice makes the comparison an error,
+  never a difference or a clean match.
+  Tests that commit (`DatabaseTruncation`) must truncate these tables too.
 - An approved campaign is shown, previewed and checked with its stored approved audience (`CampaignAudiences::now`);
   audience changes are reported only for drafts.
 - Only the app's own pages may change anything through the API: `App\Http\Middleware\SameOriginApi` checks the
@@ -182,10 +194,16 @@ Hard limits (details in REQUIREMENTS):
 - Answers that update what a screen shows go through `lib/responseOrder.ts`: a late answer never takes the screen
   back to an earlier state.
 - The delivery dashboard (`/campaigns/{id}/delivery`) polls every 1.5 s and stops once delivery reaches a terminal
-  state.
+  state; `/system` polls metrics and health every 5 s, each on its own. A failed poll keeps the last known state, says
+  so and retries with a doubling delay (`lib/polling.ts`). Every poll request has a time limit (`withTimeLimit`); one
+  without an answer in time is a failure. Without a current health answer the banner is grey ("Güncel duruma
+  ulaşılamadı") and the last state is shown only as text with its time, never as the current colour.
+- Shared look (DECISIONS §22): cards, buttons, fields and badges are classes in `resources/css/app.css`; loading, empty
+  and error states use `components/StateMessage.vue`. Keep the `data-testid`s the e2e tests use. API errors reach the
+  screen as Turkish messages (framework errors via `bootstrap/app.php`, rule validation via `SegmentRule::MESSAGES`).
 
-**Pending, do not implement before deciding:** the open proposals in REQUIREMENTS under "Açık öneriler", e.g.
-metrics and health (Ö-16, Ö-17).
+**Pending, do not implement before deciding:** the open proposals in REQUIREMENTS under "Açık öneriler" that are not
+marked decided.
 
 ## Commands (all run in Docker)
 

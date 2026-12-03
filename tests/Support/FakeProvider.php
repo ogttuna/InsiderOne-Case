@@ -24,13 +24,18 @@ use Illuminate\Support\Facades\Http;
  *   crash:stored  the same, but the provider had already stored the message
  * Status lookups are scripted the same way per address: `truth` (the default: 200 if stored, else 404), 503,
  * 429:N, empty, timeout.
+ * The list of accepted messages (the reconciliation's call) is scripted with listings(): `timeout`, `429:N`, `503`,
+ * or a closure that gets the records the provider would list and returns the body to answer with.
  *
  * during() runs a callback inside the next call to an address, while that call is still under way.
  */
 final class FakeProvider
 {
-    /** @var array<string, array{id: string, channel: string, to: string, subject: string|null, body: string}> by key */
+    /** @var array<string, array{id: string, campaign_id: string|null, channel: string, to: string, subject: string|null, body: string}> by key */
     public array $accepted = [];
+
+    /** @var list<string|\Closure(list<array<string, mixed>>): mixed> */
+    private array $listings = [];
 
     /** @var list<array{kind: string, channel: string, to: string, key: string, at: float, clock: int}> when made: `at` by the real clock, `clock` in µs by the test's (Carbon) clock */
     public array $calls = [];
@@ -59,6 +64,16 @@ final class FakeProvider
     public function sends(string $to, string ...$answers): self
     {
         $this->sends[$to] = [...($this->sends[$to] ?? []), ...array_values($answers)];
+
+        return $this;
+    }
+
+    /**
+     * @param  string|\Closure(list<array<string, mixed>>): mixed  ...$answers
+     */
+    public function listings(string|\Closure ...$answers): self
+    {
+        array_push($this->listings, ...$answers);
 
         return $this;
     }
@@ -94,6 +109,19 @@ final class FakeProvider
         $parts = array_values(array_filter(explode('/', $path)));
         $channel = $parts[1] ?? '';
         $key = $request->header('Idempotency-Key')[0] ?? '';
+
+        if ($request->method() === 'GET' && $path === '/v1/messages') {
+            $answer = array_shift($this->listings);
+            $records = $this->listed($request->data());
+
+            return match (true) {
+                $answer === null => Http::response(['data' => $records]),
+                $answer instanceof \Closure => Http::response($answer($records)),
+                $answer === 'timeout' => $this->noAnswer($request),
+                str_starts_with($answer, '429') => Http::response(['message' => 'Yoğunluk'], 429, ['Retry-After' => substr($answer, 4) ?: '1']),
+                default => Http::response(['message' => 'Hata'], (int) $answer),
+            };
+        }
 
         if ($request->method() === 'GET') {
             $to = $this->addressOf($key);
@@ -185,6 +213,7 @@ final class FakeProvider
 
         $this->accepted[$key] = [
             'id' => 'msg_'.(count($this->accepted) + 1),
+            'campaign_id' => isset($data['metadata']['campaign_id']) ? (string) $data['metadata']['campaign_id'] : null,
             'channel' => $channel,
             'to' => (string) $data['to'],
             'subject' => isset($data['subject']) ? (string) $data['subject'] : null,
@@ -192,6 +221,26 @@ final class FakeProvider
         ];
 
         return false;
+    }
+
+    /**
+     * GET /v1/messages?campaign_id=&channel=&limit=: the accepted messages, as the mock provider lists them.
+     *
+     * @param  array<string, mixed>  $query
+     * @return list<array<string, mixed>>
+     */
+    private function listed(array $query): array
+    {
+        $listed = [];
+
+        foreach ($this->accepted as $key => $record) {
+            if ((! isset($query['campaign_id']) || (string) $query['campaign_id'] === $record['campaign_id'])
+                && (! isset($query['channel']) || $query['channel'] === $record['channel'])) {
+                $listed[] = ['idempotency_key' => $key, ...$record];
+            }
+        }
+
+        return array_slice($listed, 0, (int) ($query['limit'] ?? 1000));
     }
 
     private function noAnswer(Request $request): mixed

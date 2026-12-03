@@ -72,9 +72,9 @@ class SegmentRuleTest extends TestCase
         yield 'no conditions' => [['conditions' => []], 'rule.conditions'];
         yield 'conditions not a list' => [['conditions' => ['first' => $city]], 'rule.conditions'];
         yield 'more than 10 conditions' => [['conditions' => array_fill(0, 11, $city)], 'rule.conditions'];
-        yield 'unsupported top-level key' => [['conditions' => [$city], 'match' => 'any'], 'rule', 'unsupported keys: match'];
+        yield 'unsupported top-level key' => [['conditions' => [$city], 'match' => 'any'], 'rule', 'desteklenmeyen alan içeriyor: match'];
         yield 'unknown condition type' => [$with(['type' => 'age', 'min' => 30]), 'rule.conditions.1.type'];
-        yield 'unsupported key in a condition' => [$with([...$city, 'negate' => true]), 'rule.conditions.1', 'unsupported keys: negate'];
+        yield 'unsupported key in a condition' => [$with([...$city, 'negate' => true]), 'rule.conditions.1', 'desteklenmeyen alan içeriyor: negate'];
         yield 'city missing' => [$with(['type' => 'city']), 'rule.conditions.1.equals'];
         yield 'city nobody lives in (typo)' => [$with(['type' => 'city', 'equals' => 'Istanbul']), 'rule.conditions.1.equals'];
         yield 'unknown event' => [$with([...$purchased, 'event' => 'page_view']), 'rule.conditions.1.event'];
@@ -84,5 +84,19 @@ class SegmentRuleTest extends TestCase
         yield 'more than 365 days' => [$with([...$purchased, 'within_days' => 366]), 'rule.conditions.1.within_days'];
         yield 'days as a string' => [$with([...$purchased, 'within_days' => '7']), 'rule.conditions.1.within_days'];
         yield 'fractional days' => [$with([...$purchased, 'within_days' => 7.5]), 'rule.conditions.1.within_days'];
+    }
+
+    public function test_a_refused_rule_is_explained_in_turkish(): void
+    {
+        try {
+            SegmentRule::fromArray(['conditions' => [['type' => 'activity', 'event' => 'visit', 'happened' => 'yes', 'within_days' => 3]], 'limit' => 5]);
+            $this->fail('The rule was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertSame([
+                'rule' => ['rule desteklenmeyen alan içeriyor: limit. İzin verilenler: conditions.'],
+                'rule.conditions.0.event' => ['rule.conditions.0.event desteklenmeyen bir değer.'],
+                'rule.conditions.0.happened' => ['rule.conditions.0.happened true ya da false olmalı.'],
+            ], $exception->errors());
+        }
     }
 }
