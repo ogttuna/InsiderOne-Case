@@ -828,7 +828,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - 429, 529 ve 5xx'te `Retry-After`'a uyarak yeniden denenir; akış başladıktan sonra denenmez.
     - Brief, prompt'ta veri olarak ayrılır.
 
-    Limitler gerçek kullanım sonuçlarına göre sonra ayarlanacak.
+    Limitler gerçek kullanım sonuçlarına göre sonra ayarlanacak. Gerçek denemeden sonra (2026-12-03) kullanıcı
+    sınırların şimdilik olduğu gibi kalmasına karar verdi; gerekçe konuşulmadı.
   - **Denemeler:** Maliyete çok dikkat edilir. Gerçek denemeler birkaç kısa örnekle sınırlı tutulur ve kullanılan
     token'lar bildirilir. Yanlış anahtar, 429, yarım yanıt ve iptal gibi durumlar kontrol edilir. Başarısız bir
     deneme yalnızca ekrana yazılıp geçilmez: sonuç başarısız görünür ve kayıtları saklanır (2026-12-02). Token
@@ -908,8 +909,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     bakmak gerekir.
   - Yapılandırılmış çıktıda şema ilk istekte derlenir, sonra bir süre önbellekte kalır. İlk isteğin daha yavaş
     olması beklenir.
-- **Durum:** Uygulandı. Anahtarsız testlerle ve gerçek API'de uydurma bir anahtarla (401 → `configuration`, tek
-  deneme) doğrulandı (PLAN Aşama 9 kanıtı, 2026-12-02). Gerçek anahtarla deneme: bekleniyor.
+- **Durum:** Uygulandı, doğrulandı. Anahtarsız testler ve uydurma anahtarla gerçek API (2026-12-02); gerçek
+  anahtarla tek deneme (2026-12-03): sekiz kontrolün hepsi geçti, en az 0,0359 $ (PLAN Aşama 9 kanıtı). Token
+  sınırları bu denemeden sonra şimdilik değiştirilmedi (Ö-21).
 
 ## Gerekçesi netleştirilecekler
 

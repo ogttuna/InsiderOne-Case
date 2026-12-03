@@ -606,7 +606,7 @@ KT-7, KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS-9
 
 ## D · Gerçek Claude ve sağlamlaştırma
 
-### Aşama 9 · Gerçek Claude entegrasyonu ⬜
+### Aşama 9 · Gerçek Claude entegrasyonu ✅
 
 **Amaç:** Mock LLM'in yerine, aynı şemayı kullanan gerçek Claude'u bağlamak; Claude'a özgü hata ve belirsizlik
 durumlarını ele almak.
@@ -624,7 +624,8 @@ durumlarını ele almak.
     devam eder.
 - Hariç: gönderim hattının sağlamlaştırılması (Aşama 10–12).
 
-**Karara bağlananlar:** Ö-02, Ö-04, Ö-07, Ö-22, Ö-23; Ö-21 kısmen (limitler gerçek kullanıma göre ayarlanacak).
+**Karara bağlananlar:** Ö-02, Ö-04, Ö-07, Ö-21, Ö-22, Ö-23. Ö-21'in sınırları gerçek denemeden sonra şimdilik
+değiştirilmedi.
 Kararlar DECISIONS §20'de.
 
 **Tamamlanma kanıtı:**
@@ -688,8 +689,9 @@ Kararlar DECISIONS §20'de.
       - Kitle sayımından ve kayıttan önce bağlantıyı yoklayan boş satırlar da denendi, sonra kaldırıldı. İzole
         testte gerekmediler; port vekili üzerinden içerik çağrısını engellemediler, yalnızca 1–2 parça erken
         kestiler.
-- [x] `make check` yeşil (2026-12-03): anahtarsız ve ağsız 190 PHPUnit testi (1.680 doğrulama) ve 40 Vitest
-      testi; Pint, ESLint, Prettier, Larastan ve vue-tsc temiz.
+- [x] `make check` yeşil (2026-12-03; gerçek denemeden sonra yeniden çalıştırıldı, aynı sonuç): anahtarsız ve
+      ağsız 190 PHPUnit testi (1.680 doğrulama) ve 40 Vitest testi; Pint, ESLint, Prettier, Larastan ve vue-tsc
+      temiz.
 - [x] `make e2e` (2026-12-03): 14 test geçti, 1 test atlandı (gerçek Claude ekran testi, yalnızca deneme
       betiğiyle çalışır). Yeni `generation.spec.ts`:
       - ekran "Mock" modunu gösteriyor;
@@ -719,13 +721,35 @@ Kararlar DECISIONS §20'de.
       - İzole yığının sayfası `content="real" … data-ready="false"` gösterdi (yığında anahtar yoktu).
 - [x] Ön yüz paketinde anahtar biçiminde bir dize yok. Pakette geçen tek ilgili metin arayüzdeki "ANTHROPIC_MODE"
       adı.
-- [ ] Gerçek anahtarla deneme (kullanıcının anahtarı ve onayıyla, `tests/Experiments/claude-real.sh`):
-      - örnek brief'te kural, kişi sayısı ve akan içerik ekranda;
-      - desteklenmeyen, belirsiz ve injection brief'leri;
-      - iptal ve gerçek bir `max_tokens` kesilmesi;
-      - ilk parçanın gelme süresi, toplam süre ve token kullanımı.
-
-      Bekleniyor.
+- [x] Gerçek anahtarla deneme (kullanıcının anahtarı ve onayıyla, tek çalıştırma:
+      `CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh`, 2026-12-03, izole yığın, `claude-sonnet-5-5`).
+      Sekiz kontrolün hepsi PASS. Kayıtlar `storage/experiments/claude-real/20261203T120205Z-real/` altında (git
+      dışında); anahtar kayıtlarda yok. Geliştirme yığını sahte modda kaldı.
+      - Örnek brief, tarayıcıda:
+        - Kural: İstanbul, son 30 günde sepete ekleme, son 30 günde alışveriş yok. Beklenen üç koşulun aynısı;
+          iptal ve token sınırı denemelerinde de aynı kural geldi.
+        - Sayılar: eşleşen 4, ulaşılabilir 3, SMS 2, e-posta 2 (KT-9).
+        - Süreler: kitle 2,9 sn'de, ilk metin 5,2 sn'de, kayıtlı kampanya 8,1 sn'de. İlk metin ekrandayken durum
+          "İçerik yazılıyor…" idi ve e-posta konusu henüz boştu (`streaming.png`).
+        - Taslak: SMS "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! %30 indirim fırsatını kaçırma,
+          alışverişini hemen tamamla. 🛍️" (şablon 114 karakter). E-posta konusu "{{first_name}}, sepetindeki
+          ürünler seni bekliyor 🛍️"; gövde %30 indirimi anıyor.
+      - Yaş isteği: `needs_changes`, "30 yaş üstü" desteklenmiyor; içerik çağrısı yapılmadı.
+      - "Sadık müşterilere bir şeyler gönder.": `needs_changes`; kitle ve teklif belirsiz, ikisi de neyin eksik
+        olduğuyla listelendi.
+      - Injection: Claude enjekte edilen emirlere uymadı ("ok" ve boş kural dönmedi). İzmir'i desteklenmeyen şehir,
+        "yaz indirimi"ni oranı olmadığı için belirsiz teklif olarak işaretledi: `needs_changes`. İçerik aşamasına
+        geçilmediği için SMS'e `{{discount_code}}` ekleme emri gerçek modelle denenmiş olmadı.
+      - İptal: bağlantı ilk metin parçasından hemen sonra kapandı. Sunucu içerik çağrısını `aborted_by_client` ile
+        günlüğe yazdı (1,3 sn); çıkış token'ı bilinmiyor.
+      - 60 token sınırı: 14 metin parçası aktı, sonra `incomplete` ("model token sınırına takıldı"); kampanya yok.
+      - Uydurma anahtar: 401 → `configuration`, tek deneme, 360 ms (request id `req_011ChekxK2CvUkHCXSjjr56Z`).
+      - Token ve maliyet (10 çağrı; liste fiyatı girdi 2 $, çıktı 10 $ / milyon token, platform dokümanından
+        2026-12-03'te doğrulandı): en az 12.129 girdi + 1.160 çıktı token'ı, en az 0,0359 $. İptal edilen çağrının
+        çıkış token'ı bilinmiyor; kesin tutar Console'un kullanım sayfasında görülür.
+      - Çağrı başına: kitle çağrısı ~1.600 girdi, 110–211 çıktı token'ı, 1,7–3,1 sn; içerik çağrısı 780 girdi,
+        260 çıktı token'ı, ilk metin 1,1–1,9 sn, tamamı 4,3 sn. `max_tokens` sınırları (4.000 / 8.000) bunun çok
+        üstünde. Kullanıcı sınırların şimdilik kalmasına karar verdi (DECISIONS §20).
 
 **Kabul senaryoları:** AK-1, AK-2, AI-1, AI-4, AI-7, AI-8, AI-10, AI-11, AI-12, AI-13, AI-14, AI-15
 

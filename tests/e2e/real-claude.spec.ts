@@ -43,6 +43,7 @@ test('real Claude: the audience is shown first, then the drafts stream onto the 
     await expect(page.getByTestId('count-SMS')).toHaveText('2', { timeout: AUDIENCE_WAIT_MS });
     await expect(page.getByTestId('count-E-posta')).toHaveText('2');
     const audienceMs = Date.now() - started;
+    const audience = await page.getByTestId('audience').getByRole('listitem').allTextContents();
 
     // Text on the screen while the answer is still being written.
     await expect(page.getByTestId('sms-text')).not.toBeEmpty({ timeout: DRAFTS_WAIT_MS });
@@ -59,8 +60,17 @@ test('real Claude: the audience is shown first, then the drafts stream onto the 
     const doneMs = Date.now() - started;
     if (RECORDS !== '') await page.screenshot({ path: `${RECORDS}/campaign.png`, fullPage: true });
 
-    const timings = { audienceMs, firstTextMs, doneMs, statusWhileText: writing };
-    console.log(`real Claude on screen: ${JSON.stringify(timings)}`);
-    if (RECORDS !== '') writeFileSync(`${RECORDS}/screen.json`, JSON.stringify(timings, null, 2));
+    // The saved drafts, as the campaign page shows them.
+    const draft = {
+        sms: await page.getByTestId('edit-sms').inputValue(),
+        subject: await page.getByTestId('edit-subject').inputValue(),
+        body: await page.getByTestId('edit-body').inputValue(),
+    };
+    const record = { audienceMs, firstTextMs, doneMs, statusWhileText: writing, audience, draft };
+    console.log(`real Claude on screen: ${JSON.stringify(record)}`);
+    if (RECORDS !== '') writeFileSync(`${RECORDS}/screen.json`, JSON.stringify(record, null, 2));
     expect(writing).toBe('İçerik yazılıyor…');
+    // The brief's offer: a 30% discount, in the SMS and in the email.
+    expect(draft.sms).toMatch(/%\s?30|yüzde\s?30/iu);
+    expect(`${draft.subject} ${draft.body}`).toMatch(/%\s?30|yüzde\s?30/iu);
 });

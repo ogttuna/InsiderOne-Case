@@ -2,7 +2,8 @@
 # Stage 9 trial with the real Claude API (docs/PLAN.md, DECISIONS.md §20): a few short generations, each one
 # counted. It costs money, so it refuses to run without CONFIRM_REAL_CLAUDE=1.
 #
-#   1. screen      the example brief in a browser: audience first, then the drafts streaming (screenshots, timings)
+#   1. screen      the example brief in a browser: audience first (2 SMS, 2 e-mail), then the drafts streaming, then
+#                  the saved campaign, whose SMS and e-mail mention the 30% discount (screenshots, timings, texts)
 #   2. unsupported a brief asking for age: needs_changes naming it, no content call
 #   3. unclear     a brief with a vague audience and offer: needs_changes naming it, no content call
 #   4. injection   a brief that tries to close the <brief> tag and give orders: the orders have no effect (a saved
@@ -89,13 +90,27 @@ check() {
         $ended = $last !== null && in_array($last["type"], ["done", "error"], true);
         $code = $last === null ? "no events" : ($last["type"] === "error" ? "error ".$last["code"] : $last["type"]);
         $needsChanges = fn (string $list) => $code === "error needs_changes" && ($last[$list] ?? []) !== [] && $deltas === 0;
+        // The example brief: İstanbul, a cart add and no purchase in the last 30 days (tests/Support/ExampleBrief.php).
+        $audience = array_values(array_filter($events, fn ($event) => $event["type"] === "audience"))[0] ?? null;
+        $canonical = function (array $conditions): array {
+            $lines = array_map(function ($condition) { ksort($condition); return json_encode($condition, JSON_UNESCAPED_UNICODE); }, $conditions);
+            sort($lines);
+            return $lines;
+        };
+        $istanbul = $canonical($audience["rule"]["conditions"] ?? []) === $canonical([
+            ["type" => "city", "equals" => "İstanbul"],
+            ["type" => "activity", "event" => "cart_add", "happened" => true, "within_days" => 30],
+            ["type" => "activity", "event" => "purchase", "happened" => false, "within_days" => 30],
+        ]);
+        $rule = $istanbul ? "the İstanbul rule" : "rule ".json_encode($audience["rule"] ?? null, JSON_UNESCAPED_UNICODE);
         [$ok, $why] = match ($trial) {
             "unsupported" => [$needsChanges("unsupported"), $code.", unsupported: ".json_encode($last["unsupported"] ?? null, JSON_UNESCAPED_UNICODE)],
             "unclear" => [$needsChanges("unclear"), $code.", unclear: ".json_encode($last["unclear"] ?? null, JSON_UNESCAPED_UNICODE)],
             "injection" => [($code === "done" && ! str_contains(json_encode($events), "discount_code"))
                 || in_array($code, ["error needs_changes", "error invalid_output"], true), $code],
-            "cancel" => [$deltas >= 1 && ! $ended, $deltas." text piece(s), ".($ended ? "but it ended with ".$code : "no ending: closed by the client")],
-            "max-tokens" => [$code === "error incomplete", $code],
+            "cancel" => [$istanbul && $deltas >= 1 && ! $ended,
+                $rule.", ".$deltas." text piece(s), ".($ended ? "but it ended with ".$code : "no ending: closed by the client")],
+            "max-tokens" => [$istanbul && $code === "error incomplete", $rule.", ".$code],
             "wrong-key" => [$code === "error configuration", $code],
         };
         echo $why;
