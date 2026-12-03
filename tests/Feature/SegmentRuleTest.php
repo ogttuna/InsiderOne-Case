@@ -95,7 +95,7 @@ class SegmentRuleTest extends TestCase
             $this->assertSame([
                 'rule' => ['rule desteklenmeyen alan içeriyor: limit. İzin verilenler: conditions.'],
                 'rule.conditions.0.event' => ['rule.conditions.0.event desteklenmeyen bir değer.'],
-                'rule.conditions.0.happened' => ['rule.conditions.0.happened true ya da false olmalı.'],
+                'rule.conditions.0.happened' => ['rule.conditions.0.happened evet ya da hayır olmalı.'],
             ], $exception->errors());
         }
     }

@@ -45,7 +45,7 @@ test('leaving a campaign with unsaved edits asks first; staying keeps the edits'
 
 test('an unknown campaign address says so instead of loading forever', async ({ page }) => {
     await page.goto('/campaigns/999999');
-    await expect(page.getByTestId('load-error')).toContainText('Kampanya bulunamadı');
+    await expect(page.getByTestId('load-error')).toContainText('Böyle bir kampanya yok');
     await page.goto('/campaigns/999999/delivery');
     await expect(page.getByTestId('load-error')).toContainText('Kampanya bulunamadı');
 });
