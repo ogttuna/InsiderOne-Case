@@ -36,12 +36,12 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 6     | Mock LLM ile içerik üretimi ve doğrulama                               | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 7     | Önizleme, düzenleme ve onay                                            | C · Mock LLM ile uçtan uca kampanya    | ✅    |
 | 8     | Gönderim, mock provider, canlı durum ve Playwright akışı               | C · Mock LLM ile uçtan uca kampanya    | ✅    |
-| 9     | Gerçek Claude entegrasyonu                                             | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
+| 9     | Gerçek Claude entegrasyonu                                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 10    | Sağlamlaştırma: provider hataları ve retry                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 11    | Sağlamlaştırma: hız sınırı                                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
-| 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ⬜    |
-| 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ⬜    |
-| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | ⬜    |
+| 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
+| 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ✅    |
+| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | 🔄    |
 | 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ⬜    |
 | 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
 | 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
@@ -901,7 +901,7 @@ testle gösterildi, sonra düzeltildi:
 
 **Kabul senaryoları:** GN-3, GN-5, GN-12
 
-### Aşama 12 · Sağlamlaştırma: metrics ve health ⬜
+### Aşama 12 · Sağlamlaştırma: metrics ve health ✅
 
 **Amaç:** Metrics endpoint'ini sunmak, health check'i veritabanı ve kuyruk kontrolüyle genişletmek ve dashboard'a
 kanal bazında ayrıntı eklemek.
@@ -974,8 +974,8 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
       - **e2e** (`monitoring.spec.ts`, ikinci test). Metrics cevap vermezken sağlık bandı kendi zamanında kırmızıya
         döndü. Sağlık kontrolü de cevap vermeyince bant "Güncel duruma ulaşılamadı" dedi ve son durumu yalnızca
         "son bilinen" olarak yazdı. Tek tıkla güncel duruma döndü.
-- [ ] Manuel: gönderim sürerken metrics değerleri değişiyor. Kullanıcı 2026-12-03'te testleri kendisi çalıştırdı ve
-      arayüze baktı; bu madde için ayrıca sonuç bildirilmedi.
+- [x] Manuel: gönderim sürerken metrics değerleri değişiyor. Kullanıcı 2026-12-03'te kendisi denedi ve bir başka
+      agent'a da denetti; canlı metrikler dahil geçti (kullanıcının bildirimi).
 
 **Kabul senaryoları:** AK-7, IS-1, IS-2
 
@@ -983,7 +983,7 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 
 ## E · Arayüz
 
-### Aşama 13 · Arayüzün olgunlaştırılması ⬜
+### Aşama 13 · Arayüzün olgunlaştırılması ✅
 
 **Amaç:** Akışı pazarlamacı için anlaşılır ve dayanıklı hale getirmek.
 
@@ -999,14 +999,16 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 
 **Tamamlanma kanıtı:**
 
-- [ ] TK senaryoları için tarayıcıda yapılan manuel kontroller, tarih ve sonuçlarıyla kayda geçirildi. Otomatik
+- [x] TK senaryoları için tarayıcıda yapılan manuel kontroller, tarih ve sonuçlarıyla kayda geçirildi. Otomatik
       olarak doğrulananlar (`make e2e`, 2026-12-03):
       - TK-4: kaydedilmemiş düzenlemeyle çıkış (`interface.spec.ts`);
       - TK-5 ve TK-8: olmayan kampanya adresi (`interface.spec.ts`);
       - TK-7: polling sırasında ağ hatası (`monitoring.spec.ts`).
 
       Görünüm, Claude tarafından başsız Chromium'da 1280 ve 390 piksel ekran görüntüleriyle kontrol edildi (ana
-      sayfa, kampanya, gönderim panosu, sistem durumu; konsol hatası yok). Kullanıcının elle denemesi bekleniyor.
+      sayfa, kampanya, gönderim panosu, sistem durumu; konsol hatası yok). Kullanıcı 2026-12-03'te arayüzü kendisi
+      denedi; bulduğu sorunlar düzeltildikten sonra kendisi ve bir başka agent yeniden denedi, geçti (kullanıcının
+      bildirimi). Senaryo bazında ayrı sonuç bildirilmedi.
 - [x] `make check` ve Playwright akışı yeşil (2026-12-03, kullanıcının denemesinden sonraki düzeltmelerle):
       - `make check`: 208 PHPUnit testi (1.830 doğrulama) ve 51 Vitest testi geçti; Pint, ESLint, Prettier, Larastan
         ve vue-tsc temiz.
@@ -1022,7 +1024,7 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 yapmaktır. Her bonusa başlamadan önce teslime kalan süre kullanıcıyla birlikte değerlendirilir. Teslim provası
 (Aşama 18) için her zaman yeterli süre bırakılır. Yetişmeyen bonuslar README'de belirtilir.
 
-### Aşama 14 · Bonus: CI pipeline (B-4) ⬜
+### Aşama 14 · Bonus: CI pipeline (B-4) 🔄
 
 **Amaç:** Her push ve pull request'te kalite kapılarını otomatik çalıştırmak. Maliyeti düşük olduğu için kullanıcı
 isterse daha erken bir aşamaya alınabilir.

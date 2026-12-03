@@ -1002,7 +1002,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - **Metrics ve öteki endpoint'ler sınırsız.** Bu endpoint'lerin sunucu tarafında süre sınırı yok: veritabanı
     yokken `/api/metrics` 16–24 sn sonra 500 döndü. Ekran onu beklemez (§22).
 - **Durum:** Uygulandı. Feature testler ve e2e ile doğrulandı (PLAN Aşama 12 kanıtı). Kullanıcının denemesinden sonraki
-  üç düzeltme de testlerle doğrulandı; testler düzeltmeden önce kırmızıydı (2026-12-03).
+  üç düzeltme de testlerle doğrulandı; testler düzeltmeden önce kırmızıydı (2026-12-03). Kullanıcı ve bir başka agent
+  yeniden denedi, geçti; aşama kapandı (2026-12-03). Yukarıdaki notlardaki sınırlamalar bilerek açık bırakıldı
+  (kullanıcının kararı).
 
 ## 22. Arayüzün olgunlaştırılması (Aşama 13; Ö-28)
 
@@ -1043,7 +1045,33 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Ekran okuyucuyla ve gerçek mobil cihazda denenmedi. Görünüm, başsız Chromium'da 1280 ve 390 piksel
     genişlikte ekran görüntüsüyle kontrol edildi.
   - Karanlık tema yok.
-- **Durum:** Uygulandı. e2e testleriyle doğrulandı; kullanıcının elle denemesi bekleniyor (PLAN Aşama 13).
+- **Durum:** Uygulandı. e2e testleriyle doğrulandı; kullanıcı ve bir başka agent elle denedi, geçti. Aşama kapandı
+  (2026-12-03, PLAN Aşama 13).
+
+## 23. CI pipeline (Aşama 14; Ö-29, B-4)
+
+- **Karar (kullanıcı, 2026-12-03):**
+  - GitHub Actions'ta her push'ta ve pull request'te `make check` ve `make e2e` çalışır.
+  - Gerçek API anahtarı gerektirmez.
+  - Başarılı bir koşu ve bilerek bozulan bir testle başarısız olan bir koşu gösterilir.
+- **Gerekçe:** CI şartnamede bonus olarak istenir (B-4). Playwright akışının da CI'da çalışması kullanıcının
+  kararıdır; nedeni konuşulmadı.
+- **Ek kararlar (Claude, Aşama 14).** Ayrıntıları ayrıca konuşulmadı.
+  - **Komutlar.** CI, geliştiricinin makinesindeki komutların aynısını çalıştırır (`make check`, `make e2e`).
+    Her şey Docker'da çalışır; runner'a PHP ya da Node kurulmaz. Böylece CI'daki ortam yereldekinden ayrışmaz.
+  - **Anahtarsız çalışma.** Claude, yığının parçası olan sahte servistir. `phpunit.xml` ve izole e2e yığını
+    `ANTHROPIC_MODE=fake`'i zorlar (§20). İş akışı hiçbir secret kullanmaz; yetkisi yalnızca repoyu okumaktır.
+  - **İşler.** `make check` ve `make e2e` iki ayrı, paralel iştir: biri kırmızı olduğunda öteki yine sonuç verir ve
+    hangisinin kırıldığı PR'da ayrı görünür. Her iş için 30 dakikalık süre sınırı vardır. Aynı daldaki yeni bir push,
+    hâlâ süren koşuyu iptal eder.
+  - **Başarısız koşunun kayıtları.** Playwright izleri ile Laravel logları 7 gün artifact olarak saklanır.
+- **Claude'un notu:**
+  - Repo private olduğu için koşular hesabın GitHub Actions dakikalarından düşer. Bir koşunun iki işi birlikte
+    yaklaşık … dakika sürdü (PLAN Aşama 14 kanıtı).
+  - Push her dalda çalıştığı için, aynı repodaki bir daldan açılan PR'da iş akışı iki kez koşar: biri push için, öteki
+    PR'ın birleştirilmiş hali için.
+  - `main` için branch protection (zorunlu kontroller) kurulmadı; istenmedi.
+- **Durum:** Seçildi, doğrulanacak.
 
 ## Gerekçesi netleştirilecekler
 

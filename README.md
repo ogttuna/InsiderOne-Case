@@ -4,17 +4,17 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–11 tamamlandı: proje iskeleti, gereksinim belgeleri, atomik kuyruk ve streaming
-> deneyleri, alıcı verisi ve seed, kitle kuralı ve sayımı, mock LLM ile kitle ve içerik üretimi, taslağın kaydı,
-> düzenlenmesi, önizlenmesi ve incelenen kitleye bağlı onayı; onaylanan mesajların kuyruk üzerinden mock
-> provider'a gönderimi ve canlı takibi, yeniden deneme ve kanal başına hız sınırı. Aşama 8, 10 ve 11'in üçüncü
-> doğrulama turu (test ortamı korumaları, belirsiz onay cevabı, 429 ve veritabanı hatası) 2026-12-02'de bitti;
-> yük deneyinin 3. çalıştırmasındaki hatanın nedeni hâlâ bilinmiyor. Gerçek Claude entegrasyonu (Aşama 9)
-> tamamlandı: anahtarsız testlerle ve 2026-12-03'te gerçek anahtarla bir deneme turuyla (sekiz kontrol, en az
-> 0,0359 $) doğrulandı. Varsayılan mod sahte Claude servisidir. Aşama 12 (metrics ve health) ile Aşama 13
-> (arayüz) yazıldı ve otomatik testlerle doğrulandı. Kullanıcının denemesinde bulunan üç sorun (veritabanı
-> dururken geciken health, liste çağrısındaki 429, bozuk provider listesi) 2026-12-03'te düzeltildi. İki aşamanın
-> birer elle kontrol maddesi açık. Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> **Durum:** Çekirdek akış (Aşama 0–13) tamamlandı:
+> - kitle kuralı ve sayımı;
+> - Claude ile kitle ve içerik üretimi (varsayılan sahte servis; gerçek anahtarla tek deneme turu 2026-12-03, en az
+>   0,0359 $);
+> - taslağın kaydı, düzenlenmesi, önizlenmesi ve incelenen kitleye bağlı onayı;
+> - kuyruk üzerinden mock provider'a gönderim, yeniden deneme ve kanal başına hız sınırı;
+> - canlı takip, metrics, health ve arayüz.
+>
+> Açık kalanlar: yük deneyinin 3. çalıştırmasındaki hatanın nedeni bilinmiyor (DECISIONS.md §18); metrics ve
+> health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14) sürüyor. Aşamalar
+> ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 

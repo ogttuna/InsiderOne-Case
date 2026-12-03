@@ -1,0 +1,61 @@
+# Quality gates on every push and pull request (DECISIONS.md §23): `make check` and `make e2e`, run exactly as on a
+# developer's machine, everything in Docker. Claude is the local fake service there (phpunit.xml and the e2e stack
+# force ANTHROPIC_MODE=fake): no API key or any other secret is used, and nothing is billed.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: make check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint, static analysis, PHPUnit and Vitest
+        run: make check
+
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-logs
+          path: storage/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  e2e:
+    name: make e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Playwright flow on the isolated stack
+        run: make e2e
+
+      - name: Keep the traces and logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: |
+            storage/e2e/results/
+            storage/logs/
+          if-no-files-found: ignore
+          retention-days: 7
