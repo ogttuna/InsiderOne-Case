@@ -284,7 +284,8 @@ class ClaudeCallTest extends TestCase
         $this->assertSame([], $claude->requests);
         $this->assertDatabaseEmpty('campaigns');
 
-        // The other screens keep working.
+        // The other screens keep working. (The page is checked without the built frontend, which a fresh clone lacks.)
+        $this->withoutVite();
         $this->get('/')->assertOk()->assertSee('content="real" data-model="claude-sonnet-5-5" data-ready="false"', false);
     }
 
@@ -315,6 +316,8 @@ class ClaudeCallTest extends TestCase
 
     public function test_the_page_names_the_mode_and_the_model_but_never_the_key(): void
     {
+        // Without the built frontend, which a fresh clone (CI) lacks.
+        $this->withoutVite();
         $this->get('/')->assertOk()
             ->assertSee('<meta name="claude-mode" content="real" data-model="claude-sonnet-5-5" data-ready="true">', false)
             ->assertDontSee('test-key-not-real');
