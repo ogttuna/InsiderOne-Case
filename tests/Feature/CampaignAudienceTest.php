@@ -16,6 +16,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ExampleBrief;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -38,7 +39,7 @@ class CampaignAudienceTest extends TestCase
         $this->campaign = app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}', '{{city}} fırsatı', 'Merhaba {{first_name}} {{last_name}}'),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}', '{{city}} fırsatı', 'Merhaba {{first_name}} {{last_name}}')),
         );
     }
 
@@ -172,6 +173,7 @@ class CampaignAudienceTest extends TestCase
             'recipient_id' => null,
             'sms' => ['text' => 'Merhaba'],
             'email' => ['subject' => 'Konu', 'body' => 'Gövde'],
+            'en' => ['sms' => ['text' => 'Hi'], 'email' => ['subject' => 'Subject', 'body' => 'Body']],
         ])->assertOk()->assertJsonPath('data.audience_version', $current);
     }
 

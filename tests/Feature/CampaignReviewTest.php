@@ -15,6 +15,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ExampleBrief;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -28,6 +29,10 @@ class CampaignReviewTest extends TestCase
     private const array DRAFT = [
         'sms' => ['text' => 'Merhaba {{first_name}}! Sepetin seni bekliyor.'],
         'email' => ['subject' => '{{first_name}}, sepetin seni bekliyor', 'body' => "Merhaba {{first_name}},\n\n{{city}} için indirim."],
+        'en' => [
+            'sms' => ['text' => 'Hi {{first_name}}! Your cart is waiting.'],
+            'email' => ['subject' => '{{first_name}}, your cart is waiting', 'body' => "Hi {{first_name}},\n\nA discount for {{city}}."],
+        ],
     ];
 
     protected function setUp(): void
@@ -117,7 +122,7 @@ class CampaignReviewTest extends TestCase
         yield 'subject over 80' => [self::texts(subject: '{{city}} '.str_repeat('a', 72)), 'email.subject', 'en fazla 81 karakter'];
         yield 'unknown variable' => [self::texts(body: 'Kodun: {{discount_code}}'), 'email.body', 'desteklenmeyen değişken {{discount_code}}'];
         yield 'blank text' => [self::texts(subject: '   '), 'email.subject', 'boş olamaz.'];
-        yield 'missing field' => [['sms' => self::DRAFT['sms'], 'email' => ['subject' => 'Konu']], 'email.body', 'eksik.'];
+        yield 'missing field' => [['sms' => self::DRAFT['sms'], 'email' => ['subject' => 'Konu'], 'en' => self::DRAFT['en']], 'email.body', 'eksik.'];
     }
 
     public function test_an_edit_on_an_older_revision_is_a_conflict_that_shows_the_latest_one(): void
@@ -262,27 +267,28 @@ class CampaignReviewTest extends TestCase
 
     /**
      * @param  array{conditions: list<array<string, mixed>>}|null  $rule
-     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}}|null  $draft
+     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}, en: array{sms: array{text: string}, email: array{subject: string, body: string}}}|null  $draft
      */
     private function campaign(?array $rule = null, ?array $draft = null): Campaign
     {
-        $draft ??= self::DRAFT;
-
         return app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray($rule ?? ExampleBrief::rule()),
-            Draft::normalized($draft['sms']['text'], $draft['email']['subject'], $draft['email']['body']),
+            Texts::fromArray($draft ?? self::DRAFT),
         );
     }
 
     /**
-     * @return array{sms: array{text: string}, email: array{subject: string, body: string}}
+     * The fixture's texts with some Turkish ones replaced; the English ones stay.
+     *
+     * @return array{sms: array{text: string}, email: array{subject: string, body: string}, en: array{sms: array{text: string}, email: array{subject: string, body: string}}}
      */
     private static function texts(?string $sms = null, ?string $subject = null, ?string $body = null): array
     {
         return [
             'sms' => ['text' => $sms ?? self::DRAFT['sms']['text']],
             'email' => ['subject' => $subject ?? self::DRAFT['email']['subject'], 'body' => $body ?? self::DRAFT['email']['body']],
+            'en' => self::DRAFT['en'],
         ];
     }
 

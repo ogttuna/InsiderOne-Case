@@ -9,7 +9,6 @@
         @php($claude = app(\App\Generation\Claude::class)->describe())
         <meta name="claude-mode" content="{{ $claude['mode'] }}" data-model="{{ $claude['model'] }}" data-ready="{{ $claude['ready'] ? 'true' : 'false' }}">
 
-        @fonts
         @vite(['resources/css/app.css', 'resources/js/app.ts'])
     </head>
     <body class="antialiased">

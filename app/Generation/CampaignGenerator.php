@@ -6,6 +6,7 @@ use App\Audience\AudienceCounter;
 use App\Audience\AudienceMembers;
 use App\Audience\SegmentRule;
 use App\Campaigns\CampaignReview;
+use App\Enums\Language;
 use Generator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,8 +20,11 @@ use Illuminate\Validation\ValidationException;
  * 3. Stream the drafts (`delta`), then check them strictly, save them as a new campaign and send `done` with its id;
  *    or send `error`, and save nothing.
  *
+ * The content call writes every language (DECISIONS.md §26): Turkish, then English. Every `delta` names the
+ * language besides the field, and every language gets every check.
+ *
  * An A/B generation (DECISIONS.md §25) asks the same content call for two variants. Its `delta` events name the
- * variant (`a` or `b`) besides the field, both variants get every check, and `done` carries B as `draft_b`.
+ * variant (`a` or `b`) as well, both variants get every check, and `done` carries B as `draft_b`.
  *
  * Only `done` means success; every other ending is a final `error` event.
  */
@@ -52,7 +56,7 @@ final readonly class CampaignGenerator
                 'counts' => $this->counter->count($rule)->toArray(),
             ];
 
-            $fields = new StreamedJsonFields($abTest ? Draft::VARIANT_FIELDS : Draft::FIELDS);
+            $fields = new StreamedJsonFields($abTest ? Content::VARIANT_FIELDS : Content::FIELDS);
             $text = '';
 
             foreach ($this->claude->draftText($brief, $rule->describe(), $abTest) as $chunk) {
@@ -64,13 +68,11 @@ final readonly class CampaignGenerator
                 }
 
                 foreach ($pieces as $piece) {
-                    yield $abTest
-                        ? ['type' => 'delta', 'variant' => substr($piece['field'], 0, 1), 'field' => substr($piece['field'], 2), 'text' => $piece['text']]
-                        : ['type' => 'delta', 'field' => $piece['field'], 'text' => $piece['text']];
+                    yield self::delta($piece['field'], $piece['text'], $abTest);
                 }
             }
 
-            [$draft, $variantB] = $abTest ? Draft::variantsFromModelText($text) : [Draft::fromModelText($text), null];
+            [$draft, $variantB] = $abTest ? Content::variantsFromModelText($text) : [Content::fromModelText($text), null];
             $audience = $this->members->state($rule);
             $check = $this->checker->check($draft, $audience);
             $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
@@ -95,6 +97,30 @@ final readonly class CampaignGenerator
         } catch (GenerationFailed $failure) {
             yield $failure->toEvent();
         }
+    }
+
+    /**
+     * A streamed piece of a field (`a.en.sms.text`) as a `delta` event: its variant (A/B only), language and field.
+     *
+     * @return array<string, string>
+     */
+    private static function delta(string $path, string $text, bool $abTest): array
+    {
+        $variant = null;
+
+        if ($abTest) {
+            [$variant, $path] = explode('.', $path, 2);
+        }
+
+        [$language, $field] = str_starts_with($path, 'en.') ? [Language::En, substr($path, 3)] : [Language::Tr, $path];
+
+        return [
+            'type' => 'delta',
+            ...($variant === null ? [] : ['variant' => $variant]),
+            'language' => $language->value,
+            'field' => $field,
+            'text' => $text,
+        ];
     }
 
     /**

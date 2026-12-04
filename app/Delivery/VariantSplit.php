@@ -3,15 +3,18 @@
 namespace App\Delivery;
 
 use App\Audience\AudienceState;
+use App\Enums\Language;
 
 /**
  * Which variant each person of an A/B campaign gets (DECISIONS.md §25). Person by person, never message by message:
  * whoever is reached on both channels gets the same variant on both.
  *
  * Only people who get a message are split. They are grouped by the channels that reach them (both, email only, SMS
- * only), each group is put in an order fixed by a hash of the campaign and the person, and the people are dealt
- * A, B, A, B… across the groups in turn. So the two halves differ by at most one person, and on each channel by at
- * most two; the order does not follow ids (signup order, seeding order) and differs from campaign to campaign.
+ * only) and, within those, by their language (§26); each group is put in an order fixed by a hash of the campaign
+ * and the person, and the people are dealt A, B, A, B… across the groups in turn. So the two halves differ by at
+ * most one person, on each channel by at most two, and within each language by at most three; the order does not
+ * follow ids (signup order, seeding order) and differs from campaign to campaign. With one language this is the
+ * split it was before languages existed.
  *
  * The result depends only on the campaign id and the audience. It is computed once, at approval, from the approved
  * audience, and stored on every message with its text (DeliveryScheduler): nothing computes it again, so retries
@@ -24,20 +27,31 @@ final class VariantSplit
      */
     public static function assign(int $campaignId, AudienceState $audience): array
     {
-        /** @var array<int, list<int>> $groups channels bitmask (1 SMS, 2 email) => recipient ids */
-        $groups = [];
+        /** @var array<int, array<string, list<int>>> $byChannels channels bitmask (1 SMS, 2 email) => language => recipient ids */
+        $byChannels = [];
 
         foreach ($audience->members as $member) {
             $channels = ($member['sms_reachable'] && $member['phone'] !== null ? 1 : 0)
                 | ($member['email_reachable'] && $member['email'] !== null ? 2 : 0);
 
             if ($channels !== 0) {
-                $groups[$channels][] = $member['id'];
+                $byChannels[$channels][$member['language']][] = $member['id'];
             }
         }
 
-        // Both channels first, then email only, then SMS only: a fixed order, whatever order the members came in.
-        krsort($groups);
+        // Both channels first, then email only, then SMS only, and the languages in a fixed order within each: a
+        // fixed order, whatever order the members came in.
+        krsort($byChannels);
+        $groups = [];
+
+        foreach ($byChannels as $byLanguage) {
+            foreach (Language::cases() as $language) {
+                if (isset($byLanguage[$language->value])) {
+                    $groups[] = $byLanguage[$language->value];
+                }
+            }
+        }
+
         /** @var array<int, 'a'|'b'> $assignment */
         $assignment = [];
         $dealt = 0;

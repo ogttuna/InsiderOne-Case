@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Audience\AudienceCount;
-use App\Audience\AudienceMembers;
 use App\Audience\AudienceState;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -12,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  * One recorded state of a campaign's audience (DECISIONS.md §16). Written only through
  * App\Campaigns\CampaignAudiences and never changed.
  *
- * @phpstan-import-type Member from AudienceMembers
+ * @phpstan-import-type StoredMember from AudienceState
  *
  * @property int $id
  * @property int $campaign_id
@@ -22,7 +21,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $reachable
  * @property int $sms
  * @property int $email
- * @property list<Member> $members
+ * @property list<StoredMember> $members
  * @property CarbonImmutable $created_at
  */
 class CampaignAudience extends Model

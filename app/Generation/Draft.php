@@ -5,20 +5,15 @@ namespace App\Generation;
 use App\Support\TextLength;
 
 /**
- * The model's answer to the content question (second call), after strict parsing:
+ * One language's message texts (DECISIONS.md §15, §26):
  *
  *     {"sms": {"text": "..."}, "email": {"subject": "...", "body": "..."}}
  *
- * Texts are stored in Unicode NFC, the form their length is measured in.
+ * A campaign's content has them in every language (Content). Texts are stored in Unicode NFC, the form their length
+ * is measured in.
  */
 final readonly class Draft
 {
-    /** The streamed text fields, in the order the model writes them. */
-    public const array FIELDS = ['sms.text', 'email.subject', 'email.body'];
-
-    /** The same for an A/B answer: variant A's fields, then variant B's. */
-    public const array VARIANT_FIELDS = ['a.sms.text', 'a.email.subject', 'a.email.body', 'b.sms.text', 'b.email.subject', 'b.email.body'];
-
     public function __construct(
         public string $smsText,
         public string $emailSubject,
@@ -38,61 +33,14 @@ final readonly class Draft
     }
 
     /**
-     * @throws GenerationFailed
-     */
-    public static function fromModelText(string $text): self
-    {
-        $data = ModelJson::decodeObject($text, 'content');
-        $problems = [];
-        $draft = self::fromData($data, '', $problems);
-
-        if ($draft !== null && $problems === []) {
-            return $draft;
-        }
-
-        throw GenerationFailed::invalidOutput('content', $problems);
-    }
-
-    /**
-     * The answer for an A/B campaign (DECISIONS.md §25): two drafts, each in the shape above, checked alike.
+     * One language's texts from an answer: its `sms` and `email` objects (Content::fromData).
      *
-     *     {"a": {"sms": {...}, "email": {...}}, "b": {"sms": {...}, "email": {...}}}
-     *
-     * @return array{self, self} variants A and B
-     *
-     * @throws GenerationFailed
-     */
-    public static function variantsFromModelText(string $text): array
-    {
-        $data = ModelJson::decodeObject($text, 'content');
-        $problems = [];
-
-        if (ModelJson::keysMatch($data, '', ['a', 'b'], $problems)) {
-            $a = self::fromData($data['a'], 'a', $problems);
-            $b = self::fromData($data['b'], 'b', $problems);
-
-            if ($a !== null && $b !== null && $problems === []) {
-                return [$a, $b];
-            }
-        }
-
-        throw GenerationFailed::invalidOutput('content', $problems);
-    }
-
-    /**
-     * @param  string  $path  where the draft is in the answer ('' at the top), for the problems' field names
+     * @param  string  $path  where the texts are in the answer ('' at the top), for the problems' field names
      * @param  list<string>  $problems
      */
-    private static function fromData(mixed $data, string $path, array &$problems): ?self
+    public static function fromChannels(mixed $sms, mixed $email, string $path, array &$problems): ?self
     {
         $at = fn (string $key): string => $path === '' ? $key : "{$path}.{$key}";
-
-        if (! ModelJson::hasExactly($data, $path, ['sms', 'email'], $problems)) {
-            return null;
-        }
-
-        $sms = $data['sms'];
-        $email = $data['email'];
         $smsOk = ModelJson::hasExactly($sms, $at('sms'), ['text'], $problems)
             && ModelJson::isText($sms['text'], $at('sms.text'), $problems);
         $emailOk = ModelJson::hasExactly($email, $at('email'), ['subject', 'body'], $problems);

@@ -8,8 +8,8 @@ use App\Delivery\DeliveryScheduler;
 use App\Delivery\MessageSender;
 use App\Enums\CampaignStatus;
 use App\Enums\RevisionSource;
-use App\Generation\Draft;
-use App\Generation\DraftCheck;
+use App\Generation\Content;
+use App\Generation\ContentCheck;
 use App\Generation\DraftChecker;
 use App\Models\Campaign;
 use Carbon\CarbonImmutable;
@@ -29,6 +29,8 @@ use InvalidArgumentException;
  *   message per person and channel is written and queued (DeliveryScheduler): all of it, or nothing.
  * - An A/B campaign (§25) has two contents, A and B, in every revision. That is decided at generation and never
  *   changes: an edit always names both, and both pass the same checks for every edit and at approval.
+ * - Every revision has its texts in every language (§26), and every language passes the checks against the people
+ *   who get it. Which language each person gets is part of the reviewed audience state.
  * - An approval may name a later time for the delivery (§24). Everything above happens at approval all the same; the
  *   messages only wait for their time. Until then the schedule can be cancelled, never once a message was tried.
  *
@@ -52,9 +54,9 @@ final readonly class CampaignReview
     ) {}
 
     /**
-     * @param  Draft|null  $variantB  variant B: the campaign is then an A/B campaign, `$draft` its variant A
+     * @param  Content|null  $variantB  variant B: the campaign is then an A/B campaign, `$draft` its variant A
      */
-    public function create(string $brief, SegmentRule $rule, Draft $draft, ?Draft $variantB = null): Campaign
+    public function create(string $brief, SegmentRule $rule, Content $draft, ?Content $variantB = null): Campaign
     {
         return DB::transaction(function () use ($brief, $rule, $draft, $variantB): Campaign {
             $campaign = Campaign::query()->create([
@@ -77,7 +79,7 @@ final readonly class CampaignReview
      *
      * @throws CampaignRejected
      */
-    public function saveRevision(Campaign $campaign, int $baseRevision, Draft $draft, ?Draft $variantB = null): array
+    public function saveRevision(Campaign $campaign, int $baseRevision, Content $draft, ?Content $variantB = null): array
     {
         return DB::transaction(function () use ($campaign, $baseRevision, $draft, $variantB): array {
             $campaign = $this->lock($campaign);
@@ -101,7 +103,7 @@ final readonly class CampaignReview
 
             $latest = $campaign->currentRevision();
 
-            if ($latest->draft() == $draft && $latest->variantB() == $variantB) {
+            if ($latest->content() == $draft && $latest->variantB() == $variantB) {
                 return [$campaign, false];
             }
 
@@ -138,7 +140,7 @@ final readonly class CampaignReview
             }
 
             $texts = $campaign->currentRevision();
-            $draft = $texts->draft();
+            $draft = $texts->content();
             $variantB = $texts->variantB();
             $check = $this->checker->check($draft, $audience);
             $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
@@ -202,7 +204,7 @@ final readonly class CampaignReview
      *
      * @return list<self::BLOCKED_*>
      */
-    public static function blockers(Campaign $campaign, AudienceCount $counts, DraftCheck $check, ?DraftCheck $checkB = null): array
+    public static function blockers(Campaign $campaign, AudienceCount $counts, ContentCheck $check, ?ContentCheck $checkB = null): array
     {
         $blockers = [];
 
@@ -229,7 +231,7 @@ final readonly class CampaignReview
     /**
      * An edit names variant B exactly when the campaign is an A/B campaign; the requests check this first (422).
      */
-    private static function requireShape(Campaign $campaign, ?Draft $variantB): void
+    private static function requireShape(Campaign $campaign, ?Content $variantB): void
     {
         if ($campaign->ab_test !== ($variantB !== null)) {
             throw new InvalidArgumentException($campaign->ab_test
@@ -238,16 +240,22 @@ final readonly class CampaignReview
         }
     }
 
-    private function addRevision(Campaign $campaign, int $number, Draft $draft, ?Draft $variantB, RevisionSource $source): void
+    private function addRevision(Campaign $campaign, int $number, Content $draft, ?Content $variantB, RevisionSource $source): void
     {
         $campaign->revisions()->create([
             'number' => $number,
-            'sms_text' => $draft->smsText,
-            'email_subject' => $draft->emailSubject,
-            'email_body' => $draft->emailBody,
-            'b_sms_text' => $variantB?->smsText,
-            'b_email_subject' => $variantB?->emailSubject,
-            'b_email_body' => $variantB?->emailBody,
+            'sms_text' => $draft->tr->smsText,
+            'email_subject' => $draft->tr->emailSubject,
+            'email_body' => $draft->tr->emailBody,
+            'en_sms_text' => $draft->en->smsText,
+            'en_email_subject' => $draft->en->emailSubject,
+            'en_email_body' => $draft->en->emailBody,
+            'b_sms_text' => $variantB?->tr->smsText,
+            'b_email_subject' => $variantB?->tr->emailSubject,
+            'b_email_body' => $variantB?->tr->emailBody,
+            'b_en_sms_text' => $variantB?->en->smsText,
+            'b_en_email_subject' => $variantB?->en->emailSubject,
+            'b_en_email_body' => $variantB?->en->emailBody,
             'source' => $source,
         ]);
     }

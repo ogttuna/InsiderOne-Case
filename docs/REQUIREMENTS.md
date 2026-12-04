@@ -266,7 +266,7 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-15   | Kuyruk işleri tekrar çalışabilir; engellenen, aynı mesajın ikinci kez gönderilmesidir                                         | §3        |
 | T-16   | Uçtan uca tarayıcı testi: Playwright, izole ortamda; geliştirme verisine dokunmaz                                              | §7        |
 | T-17   | Deneylerde yerel sahte Claude servisi; yanıt resmî SDK'dan geçer                                                              | §5        |
-| T-18   | Alıcı verisi: `recipients` (izinler kolon, `locale` varsayılanı tr) ve `recipient_events`; 3.000 mock alıcı                   | §12       |
+| T-18   | Alıcı verisi: `recipients` (izinler kolon, `locale` varsayılanı tr) ve `recipient_events`; 3.330 mock alıcı (3.000 Türkçe; Aşama 17'de 300 İngilizce ve 30 dili boş ya da desteklenmeyen eklendi) | §12, §26  |
 | T-19   | Seed yalnızca eksikleri ekler; demo referans tarihi saklanır, kitle pencereleri ona göre                                      | §12       |
 | T-20   | Kitle kuralı: beyaz listeli koşullar, hepsi sağlanmalı; geçersiz ya da boş kural reddedilir; parametreli sorgular             | §13       |
 | T-21   | Desteklenmeyen istek: koşullar değiştirilmez, anlaşılır hata verilir; soru-cevap akışı yok                                    | §14       |
@@ -279,6 +279,7 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-28   | Hız sınırı: kanal başına saniyede en çok 100 çağrı; tüm kampanyalar, worker'lar ve yeniden denemeler aynı sınırı paylaşır; 429 gelince sırasını almış bekleyen worker da çağırmaz | §19       |
 | T-29   | Zamanlanmış gönderim: onayda hemen ya da 1 dk – 30 gün ileri bir zaman, kullanıcının saatiyle ve saat dilimi görünür; sunucuda UTC; saatinden önce çağrı yok, plan veritabanında; 60 dk süre planlanan saatte başlar; saati gelmeden iptal edilebilir | §24       |
 | T-30   | A/B varyantları: B'yi üretimde Claude yazar; iki varyant birlikte düzenlenir, kontrol edilir ve onaylanır; onayda kitle kişi bazında deterministik olarak yarıya bölünür (fark en çok 1 kişi), kişi iki kanalda aynı varyantı alır, varyant mesaja yazılır ve değişmez; sonuçlar varyant bazında teslim sonuçları | §25       |
+| T-31   | Dil: Türkçe ve İngilizce; Claude her içeriği iki dilde yazar; alıcının dili `locale`'in ana dilinden, boş ya da desteklenmeyen dil Türkçe; önizleme kişinin alacağı dili gösterir; dil kitle sürümündedir, onayda mesaja yazılır ve değişmez; A/B ve zamanlama korunur | §26       |
 
 ## 11. Açık öneriler
 
@@ -319,7 +320,7 @@ kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki
 | Ö-29   | CI pipeline (B-4)                      | **Karara bağlandı (Aşama 14, kullanıcı):** GitHub Actions'ta her push ve pull request'te `make check` ve `make e2e`, gerçek API anahtarı olmadan (DECISIONS §23). | 14            |
 | Ö-30   | Zamanlanmış gönderim (B-1)             | **Karara bağlandı (Aşama 15, kullanıcı):** zaman onayda seçilir (hemen ya da 1 dk – 30 gün ileri), kullanıcının saatiyle ve saat dilimi görünür, UTC saklanır; mesajlar ve gecikmeli işler onayda yazılır; 60 dk süre planlanan saatte başlar; saati gelmeden iptal edilebilir, başladıktan sonra edilemez (DECISIONS §24, T-29). | 15            |
 | Ö-31   | A/B varyantları (B-2)                  | **Karara bağlandı (Aşama 16, kullanıcı):** iki varyant; B'yi üretimde Claude yazar; ikisi de düzenlenir, önizlenir ve birlikte onaylanır; kitle kişi bazında yaklaşık yarıya bölünür, kişi iki kanalda aynı varyantı alır ve varyantı değişmez; sonuçlar varyant bazında teslim sonuçlarıdır (DECISIONS §25, T-30). | 16            |
-| Ö-32   | Kullanıcının diline göre içerik (B-3)  | Alıcı dil alanı (Ö-25), desteklenen diller, dili desteklenmeyen alıcı için varsayılan dil.                                                                                                       | 17            |
+| Ö-32   | Kullanıcının diline göre içerik (B-3)  | **Karara bağlandı (Aşama 17, kullanıcı):** Türkçe ve İngilizce; boş ya da desteklenmeyen dilde Türkçe; önizlemede gidecek dil görünür; onaylanan içerik değişmez; A/B ve zamanlama korunur; Claude her zaman iki dili yazar; demo verisine yeni alıcılar eklenir; bölgeli kodlar ana dile göre sayılır (DECISIONS §26, T-31). | 17            |
 
 ## 12. İzlenebilirlik
 

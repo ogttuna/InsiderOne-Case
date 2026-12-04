@@ -89,6 +89,7 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 use App\Audience\SegmentRule;
 use App\Campaigns\CampaignReview;
+use App\Generation\Content;
 use App\Generation\Draft;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Support\Facades\DB;
@@ -102,10 +103,18 @@ if ($cluster !== getenv('E2E_DB_CLUSTER') || $cluster === '' || DB::table('campa
 }
 
 $review = app(CampaignReview::class);
-$draft = Draft::normalized(
-    'Merhaba {{first_name}}, bu bir yük deneyi mesajıdır.',
-    '{{first_name}}, yük deneyi',
-    "Merhaba {{first_name}} {{last_name}},\n{{city}} için yük deneyi e-postası.",
+// Turkish and English texts (Stage 17, DECISIONS.md §26): the demo data has English speakers too.
+$draft = new Content(
+    Draft::normalized(
+        'Merhaba {{first_name}}, bu bir yük deneyi mesajıdır.',
+        '{{first_name}}, yük deneyi',
+        "Merhaba {{first_name}} {{last_name}},\n{{city}} için yük deneyi e-postası.",
+    ),
+    Draft::normalized(
+        'Hi {{first_name}}, this is a load experiment message.',
+        '{{first_name}}, load experiment',
+        "Hi {{first_name}} {{last_name}},\na load experiment email for {{city}}.",
+    ),
 );
 $ids = [];
 foreach ([true, false] as $happened) {

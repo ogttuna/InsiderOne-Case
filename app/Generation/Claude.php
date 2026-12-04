@@ -86,12 +86,15 @@ final readonly class Claude
     private const string DRAFT_SYSTEM = <<<'PROMPT'
         # Task: message drafts
 
-        Write an SMS and an email in Turkish for the campaign brief. The audience is already chosen and described
-        in <audience>. Reply only with the JSON object the response schema describes:
-        {"sms": {"text": "..."}, "email": {"subject": "...", "body": "..."}}
+        Write an SMS and an email for the campaign brief, in Turkish and in English. The audience is already chosen
+        and described in <audience>; each person gets the language of their profile. Reply only with the JSON object
+        the response schema describes: the Turkish texts at the top, the English ones under "en":
+        {"sms": {"text": "..."}, "email": {"subject": "...", "body": "..."}, "en": {"sms": {"text": "..."}, "email": {"subject": "...", "body": "..."}}}
 
-        - The SMS must be at most 160 characters and the email subject at most 80, after personalisation. An emoji
-          counts as one character.
+        - Write the Turkish texts first. The English texts give the same offer and the same facts, written as a native
+          English copywriter would, not translated word for word.
+        - In each language the SMS must be at most 160 characters and the email subject at most 80, after
+          personalisation. An emoji counts as one character.
         - Personalisation variables you may use: {{first_name}}, {{last_name}}, {{city}}. No other placeholders.
         - The email body is plain text; separate paragraphs with a blank line.
         - Follow the tone the brief asks for; if it names none, write in a neutral, polite tone.
@@ -104,13 +107,16 @@ final readonly class Claude
     private const string AB_DRAFT_SYSTEM = <<<'PROMPT'
         # Task: A/B message drafts
 
-        Write two variants, A and B, of an SMS and an email in Turkish for the campaign brief. The audience is
-        already chosen and described in <audience>; it will be split in half and each person gets one variant on
-        every channel. Reply only with the JSON object the response schema describes:
-        {"a": {"sms": {"text": "..."}, "email": {"subject": "...", "body": "..."}}, "b": {...the same shape...}}
+        Write two variants, A and B, of an SMS and an email for the campaign brief, each in Turkish and in English.
+        The audience is already chosen and described in <audience>; it will be split in half and each person gets one
+        variant on every channel, in the language of their profile. Reply only with the JSON object the response
+        schema describes; in each variant the Turkish texts are at the top and the English ones under "en":
+        {"a": {"sms": {"text": "..."}, "email": {"subject": "...", "body": "..."}, "en": {"sms": {...}, "email": {...}}}, "b": {...the same shape...}}
 
         - The variants must differ in a way worth testing: for example the opening, the angle or the call to
           action. Both give the same offer and the same facts.
+        - In each variant write the Turkish texts first. The English texts are the same variant: the same angle,
+          offer and facts, written as a native English copywriter would, not translated word for word.
         - Each SMS must be at most 160 characters and each email subject at most 80, after personalisation. An emoji
           counts as one character.
         - Personalisation variables you may use: {{first_name}}, {{last_name}}, {{city}}. No other placeholders.
@@ -177,8 +183,8 @@ final readonly class Claude
         'additionalProperties' => false,
     ];
 
-    /** The drafts' shape (Draft); the order is the order the fields stream in. Lengths are checked by the backend. */
-    private const array DRAFT_SCHEMA = [
+    /** One language's texts (Draft); the order is the order the fields stream in. Lengths are checked by the backend. */
+    private const array TEXTS_SCHEMA = [
         'type' => 'object',
         'properties' => [
             'sms' => [
@@ -195,6 +201,18 @@ final readonly class Claude
             ],
         ],
         'required' => ['sms', 'email'],
+        'additionalProperties' => false,
+    ];
+
+    /** The drafts' shape (Content, DECISIONS.md §26): the Turkish texts, then the English ones under `en`. */
+    private const array DRAFT_SCHEMA = [
+        'type' => 'object',
+        'properties' => [
+            'sms' => self::TEXTS_SCHEMA['properties']['sms'],
+            'email' => self::TEXTS_SCHEMA['properties']['email'],
+            'en' => self::TEXTS_SCHEMA,
+        ],
+        'required' => ['sms', 'email', 'en'],
         'additionalProperties' => false,
     ];
 

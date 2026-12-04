@@ -159,7 +159,7 @@ final readonly class DeliveryReport
             ->selectRaw('variant, count(distinct recipient_id) as people')
             ->pluck('people', 'variant');
         $revision = $campaign->approved_revision === null ? null : $campaign->revision($campaign->approved_revision);
-        $texts = ['a' => $revision?->draft(), 'b' => $revision?->variantB()];
+        $texts = ['a' => $revision?->content(), 'b' => $revision?->variantB()];
 
         foreach ($variants as $key => $variant) {
             $variant['people'] = (int) ($people[$key] ?? 0);
@@ -222,6 +222,7 @@ final readonly class DeliveryReport
                 'id' => $message->id,
                 'channel' => $message->channel->value,
                 'variant' => $message->variant,
+                'language' => $message->language,
                 'recipient_id' => $message->recipient_id,
                 'recipient_name' => $message->recipient_name,
                 'address' => $message->address,

@@ -1,3 +1,5 @@
+import type { Language, Texts } from '@/types/campaign';
+
 // Shapes of GET /api/campaigns/{id}/delivery (DECISIONS.md §17).
 
 export type DeliveryState = 'draft' | 'not_sent' | 'scheduled' | 'cancelled' | 'sending' | 'done';
@@ -15,7 +17,8 @@ export type VariantCounts = Record<MessageStatus | 'people' | 'total' | 'pending
         sms: Omit<ChannelCounts, 'calls' | 'rate_limited'>;
         email: Omit<ChannelCounts, 'calls' | 'rate_limited'>;
     };
-    texts: { sms: { text: string }; email: { subject: string; body: string } } | null;
+    /** The approved texts: Turkish at the top, English under `en` (DECISIONS.md §26). */
+    texts: Texts | null;
 };
 
 export interface DeliveryReason {
@@ -60,6 +63,8 @@ export interface DeliveryMessage {
     id: number;
     channel: 'sms' | 'email';
     variant: 'a' | 'b' | null;
+    /** The language the message was written in; null for messages written before languages existed. */
+    language: Language | null;
     recipient_id: number;
     recipient_name: string;
     address: string;

@@ -3,6 +3,7 @@
 namespace App\Generation;
 
 use App\Audience\AudienceState;
+use App\Enums\Language;
 use App\Support\TextLength;
 
 /**
@@ -14,6 +15,12 @@ use App\Support\TextLength;
  *   are filled in;
  * - variables whose value is blank for some recipients are reported with a count. That is not an error, and no
  *   fallback text is used.
+ *
+ * Every language's texts are checked (DECISIONS.md §26), each against the people who get that language: English
+ * texts with the English speakers, Turkish ones with everyone else. A language nobody gets still has to pass the
+ * checks that need no recipient, since the audience may change until approval.
+ *
+ * @phpstan-import-type Member from \App\Audience\AudienceMembers
  */
 final class DraftChecker
 {
@@ -23,7 +30,18 @@ final class DraftChecker
 
     public const array LABELS = ['sms.text' => 'SMS', 'email.subject' => 'E-posta konusu', 'email.body' => 'E-posta gövdesi'];
 
-    public function check(Draft $draft, AudienceState $audience): DraftCheck
+    public function check(Content $content, AudienceState $audience): ContentCheck
+    {
+        return new ContentCheck(
+            self::checkDraft($content->tr, $audience->membersIn(Language::Tr)),
+            self::checkDraft($content->en, $audience->membersIn(Language::En)),
+        );
+    }
+
+    /**
+     * @param  list<Member>  $members  the people who get these texts
+     */
+    private static function checkDraft(Draft $draft, array $members): DraftCheck
     {
         $problems = [];
 
@@ -42,7 +60,7 @@ final class DraftChecker
         /** @var list<array<string, string|null>> $email */
         $email = [];
 
-        foreach ($audience->members as $member) {
+        foreach ($members as $member) {
             $values = ['first_name' => $member['first_name'], 'last_name' => $member['last_name'], 'city' => $member['city']];
 
             if ($member['sms_reachable']) {

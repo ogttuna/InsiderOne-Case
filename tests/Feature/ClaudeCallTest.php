@@ -31,6 +31,10 @@ class ClaudeCallTest extends TestCase
     private const array DRAFT = [
         'sms' => ['text' => 'Merhaba {{first_name}}! Sepetin seni bekliyor.'],
         'email' => ['subject' => '{{first_name}}, sepetin seni bekliyor', 'body' => 'Merhaba {{first_name}}, %30 indirim.'],
+        'en' => [
+            'sms' => ['text' => 'Hi {{first_name}}! Your cart is waiting.'],
+            'email' => ['subject' => '{{first_name}}, your cart is waiting', 'body' => 'Hi {{first_name}}, 30% off.'],
+        ],
     ];
 
     protected function setUp(): void
@@ -58,7 +62,10 @@ class ClaudeCallTest extends TestCase
         $this->assertSame(['claude-sonnet-5-5', 8000, 'low', true], [
             $content['model'], $content['max_tokens'], $content['output_config']['effort'], $content['stream'],
         ]);
-        $this->assertSame(['sms', 'email'], $content['output_config']['format']['schema']['required']);
+        // Both languages, Turkish first (DECISIONS.md §26).
+        $this->assertSame(['sms', 'email', 'en'], $content['output_config']['format']['schema']['required']);
+        $this->assertSame(['sms', 'email'], $content['output_config']['format']['schema']['properties']['en']['required']);
+        $this->assertStringContainsString('in Turkish and in English', (string) json_encode($content['system'], JSON_UNESCAPED_UNICODE));
         $this->assertArrayNotHasKey('thinking', $segment);
 
         // The brief cannot close or open the tags it is put in.

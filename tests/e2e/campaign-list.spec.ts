@@ -1,8 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { isolatedDatabase } from './isolated-database';
 
 // The campaigns screen with more campaigns than one page holds (20), on the isolated stack of compose.e2e.yaml: every
 // campaign is reachable page by page, the filters show counts over every campaign, and the page and filter survive a
 // reload and the back button. Other tests share this database, so the expectations come from the API's own counts.
+//
+// The list is under test here, not generation: one campaign is generated through the API and the rest are copies of
+// it written straight into the isolated database. Streaming a generation for each of 20 or more campaigns took longer
+// than a test may run on a fresh stack.
 
 const BRIEF =
     "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması " +
@@ -38,6 +43,45 @@ async function generate(request: APIRequestContext): Promise<number> {
     return Number(events.at(-1)?.campaign?.id);
 }
 
+/**
+ * Copies of a campaign, as new campaigns: its row and its revisions, every column but the ids, so each copy is the
+ * same draft the app saved. Returns the copies' ids, oldest first.
+ */
+async function copies(source: number, count: number): Promise<number[]> {
+    const db = await isolatedDatabase();
+    try {
+        // The column names, quoted: they come from the database itself, and postgres.js reads an array placed in an
+        // insert as rows to insert, not as names.
+        const columns = async (table: string): Promise<string> =>
+            (
+                await db<{ name: string }[]>`
+                    select column_name as name from information_schema.columns
+                    where table_schema = current_schema() and table_name = ${table} and column_name not in ('id', 'campaign_id')
+                    order by ordinal_position`
+            )
+                .map((column) => `"${column.name.replaceAll('"', '""')}"`)
+                .join(', ');
+        const [campaign, revision] = [await columns('campaigns'), await columns('campaign_revisions')];
+        // Data-modifying CTEs run once and to completion, so every copy gets its revisions in the same statement.
+        const rows = await db.unsafe<{ id: number }[]>(
+            `with copy as (
+                insert into campaigns (${campaign})
+                select ${campaign} from campaigns, generate_series(1, $1::int) where campaigns.id = $2
+                returning id
+            ), revisions as (
+                insert into campaign_revisions (campaign_id, ${revision})
+                select copy.id, ${revision} from copy, campaign_revisions where campaign_revisions.campaign_id = $2
+            )
+            select id from copy order by id`,
+            [count, source],
+        );
+        expect(rows).toHaveLength(count);
+        return rows.map((row) => Number(row.id));
+    } finally {
+        await db.end();
+    }
+}
+
 async function approve(request: APIRequestContext, id: number): Promise<void> {
     const campaign = (await (await request.get(`/api/campaigns/${id}`)).json()) as {
         data: { audience: { version: string } };
@@ -62,15 +106,12 @@ test('more campaigns than a page holds are all reachable page by page, with coun
     page,
     request,
 }) => {
-    // At least 23 campaigns, some approved: more than one page whatever other tests left behind.
+    // At least 23 campaigns, some approved: more than one page whatever other tests left behind. One generated, the
+    // rest copies of it; one of each kind is approved through the API.
     const before = (await list(request)).meta.counts.all;
-    // Four at a time: `artisan serve` handles five requests at once, and each generation streams for a few seconds.
     const missing = Math.max(3, 23 - before);
-    const created: number[] = [];
-    while (created.length < missing) {
-        const batch = Math.min(4, missing - created.length);
-        created.push(...(await Promise.all(Array.from({ length: batch }, () => generate(request)))));
-    }
+    const generated = await generate(request);
+    const created = [generated, ...(await copies(generated, missing - 1))];
     await approve(request, created[0] ?? 0);
     await approve(request, created[1] ?? 0);
     const { meta } = await list(request);

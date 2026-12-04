@@ -3,7 +3,8 @@
 namespace App\Generation;
 
 /**
- * The outcome of DraftChecker. With problems the draft is invalid; missing values are only reported.
+ * DraftChecker's outcome for one language's texts (ContentCheck has every language). With problems the texts are
+ * invalid; missing values are only reported.
  *
  * @phpstan-type Length array{limit: int, longest: int, over: int, recipients: int}
  * @phpstan-type Problem array{field: string, message: string}
@@ -25,38 +26,5 @@ final readonly class DraftCheck
     public function isValid(): bool
     {
         return $this->problems === [];
-    }
-
-    /**
-     * @return array<string, list<string>> problems keyed by field, in the shape of Laravel's validation errors
-     */
-    public function problemsByField(): array
-    {
-        $byField = [];
-
-        foreach ($this->problems as $problem) {
-            $byField[$problem['field']][] = $problem['message'];
-        }
-
-        return $byField;
-    }
-
-    /**
-     * @return list<string> e.g. "SMS: boş olamaz."
-     */
-    public function labelledProblems(): array
-    {
-        return array_map(
-            fn (array $problem): string => (DraftChecker::LABELS[$problem['field']] ?? $problem['field']).': '.$problem['message'],
-            $this->problems,
-        );
-    }
-
-    /**
-     * @return array{problems: list<Problem>, lengths: array{sms: Length, email_subject: Length}, missing_values: list<MissingValue>}
-     */
-    public function toArray(): array
-    {
-        return ['problems' => $this->problems, 'lengths' => $this->lengths, 'missing_values' => $this->missingValues];
     }
 }

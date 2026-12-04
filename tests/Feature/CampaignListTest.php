@@ -9,6 +9,7 @@ use App\Models\Campaign;
 use Database\Seeders\ReferenceAudienceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\ExampleBrief;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -85,7 +86,7 @@ class CampaignListTest extends TestCase
         return app(CampaignReview::class)->create(
             $brief,
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}!', 'Konu', 'Gövde'),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}!', 'Konu', 'Gövde')),
         );
     }
 

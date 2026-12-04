@@ -132,7 +132,8 @@ Hard limits (details in REQUIREMENTS):
   (409 / 422) and carry the current campaign. Model drafts, edits, previews and approvals all use the same
   `DraftChecker`, checked against an `AudienceState`.
 - An audience version (`App\Audience\AudienceState`) hashes every member's id, channel reachability, used address,
-  first/last name and city: counts are never enough. Every state shown is recorded in `campaign_audiences`
+  first/last name, city and language (only when not the default `tr`, so older versions keep their hash): counts are
+  never enough. Every state shown is recorded in `campaign_audiences`
   (`CampaignAudiences`); the approved one is `campaigns.approved_audience_id`, and sending must use it (Ö-09). A field
   that starts to affect messages must join the hash. The screen never marks a changed audience as reviewed by
   itself.
@@ -163,10 +164,17 @@ Hard limits (details in REQUIREMENTS):
   call writes `{a, b}`, deltas carry `variant`, `done` adds `draft_b` / `checks_b`). A revision's own texts are A, B
   is in its `b_*` columns (all set or all null); edits send both (`b`, else 422) and both pass `DraftChecker` against
   the whole reachable audience before saving or approval. `App\Delivery\VariantSplit` is the only place that assigns
-  variants: reachable people grouped by channels, ordered by `sha256("campaign:recipient")`, dealt alternately
-  (people within 1). `DeliveryScheduler` writes the variant on each message at approval; it never changes, so
+  variants: reachable people grouped by channels, then language, ordered by `sha256("campaign:recipient")`, dealt
+  alternately (people within 1). `DeliveryScheduler` writes the variant on each message at approval; it never changes, so
   retries and restarts send the same text, and a person's channels share one variant. After approval, the split and a
   previewed person's variant come from the messages. Results per variant are delivery results only (no winner).
+- Languages (DECISIONS.md §26): `App\Enums\Language` (`tr`, `en`). A person's language is the primary subtag of
+  `recipients.locale` (`Language::forLocale`); blank or unsupported is `tr`. A content (`App\Generation\Content`) is
+  both languages: Turkish at the top, English under `en`, in the model's answer, revisions (`en_*`, `b_en_*`), edits
+  and previews alike (`en` missing → 422). `DraftChecker` checks each language against the people who get it
+  (`AudienceState::membersIn`) and returns a `ContentCheck` (English problems as `en.sms.text`). `DeliveryScheduler`
+  writes each message in the person's language from the approved audience and stores it (`messages.language`); it
+  never changes. Older revisions without English read as blank English texts and cannot be approved until written.
 - Watching delivery (DECISIONS.md §21): `GET /api/metrics` and `GET /api/health` (readiness: database down → 503
   `unhealthy`; queue and delivery warnings → `degraded`, 200); liveness stays `/up`. Both read through
   `App\Monitoring\DeliveryWatch`, so they agree. Readiness answers within `readiness_timeout_seconds` (3 s) however

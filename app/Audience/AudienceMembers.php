@@ -2,6 +2,7 @@
 
 namespace App\Audience;
 
+use App\Enums\Language;
 use App\Support\DemoReferenceDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -12,7 +13,10 @@ use stdClass;
  * The people a rule matches, with the values a message can use and whether each channel can reach them. A missing
  * address makes a reachability expression NULL rather than false; it is read as false.
  *
- * @phpstan-type Member array{id: int, first_name: string, last_name: string, city: string, phone: string|null, email: string|null, sms_reachable: bool, email_reachable: bool}
+ * `locale` is the recipient's stored value as it is; `language` the language their messages are written in
+ * (DECISIONS.md §26). A state stored before languages existed has neither: AudienceState reads it as Turkish.
+ *
+ * @phpstan-type Member array{id: int, first_name: string, last_name: string, city: string, phone: string|null, email: string|null, sms_reachable: bool, email_reachable: bool, locale: string|null, language: 'tr'|'en'}
  */
 final class AudienceMembers
 {
@@ -26,6 +30,7 @@ final class AudienceMembers
                 'recipients.city',
                 'recipients.phone',
                 'recipients.email',
+                'recipients.locale',
             ])
             ->selectRaw(AudienceCounter::SMS_REACHABLE.' as sms_reachable')
             ->selectRaw(AudienceCounter::EMAIL_REACHABLE.' as email_reachable');
@@ -56,6 +61,8 @@ final class AudienceMembers
             'email' => $row->email === null ? null : (string) $row->email,
             'sms_reachable' => (bool) $row->sms_reachable,
             'email_reachable' => (bool) $row->email_reachable,
+            'locale' => (string) $row->locale,
+            'language' => Language::forLocale((string) $row->locale)->value,
         ];
     }
 }

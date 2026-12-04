@@ -20,6 +20,7 @@ use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
 use Tests\Support\Race;
 use Tests\Support\RunsQueue;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -48,7 +49,7 @@ class DeliveryConcurrencyTest extends TestCase
         $campaign = app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde'),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde')),
         );
         $this->approve($campaign);
     }

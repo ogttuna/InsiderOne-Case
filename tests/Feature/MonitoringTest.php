@@ -18,6 +18,7 @@ use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
 use Tests\Support\RunsQueue;
 use Tests\Support\SilentServer;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -56,7 +57,7 @@ class MonitoringTest extends TestCase
         $this->campaign = app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde'),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde')),
         );
     }
 

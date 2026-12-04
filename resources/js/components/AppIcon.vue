@@ -17,6 +17,7 @@ export type IconName =
     | 'chevron'
     | 'sparkle'
     | 'split'
+    | 'globe'
     | 'x';
 
 defineProps<{ name: IconName }>();
@@ -45,6 +46,12 @@ const PATHS: Record<IconName, string[]> = {
         'M19 16l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z',
     ],
     split: ['M12 20v-6', 'M12 14 6 8', 'M12 14l6-6', 'M6 4v4h4', 'M18 4v4h-4'],
+    globe: [
+        'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z',
+        'M3.5 9h17',
+        'M3.5 15h17',
+        'M12 3c2.3 2.4 3.5 5.4 3.5 9s-1.2 6.6-3.5 9c-2.3-2.4-3.5-5.4-3.5-9s1.2-6.6 3.5-9Z',
+    ],
     x: ['M6 6l12 12', 'M18 6 6 18'],
 };
 </script>

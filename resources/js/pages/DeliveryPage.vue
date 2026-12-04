@@ -645,6 +645,7 @@ onBeforeUnmount(dispose);
                         :data-status="message.status"
                         :data-address="message.address"
                         :data-variant="message.variant ?? undefined"
+                        :data-language="message.language ?? undefined"
                         class="px-4 py-3"
                     >
                         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -657,6 +658,12 @@ onBeforeUnmount(dispose);
                                 :class="message.variant === 'a' ? 'bg-variant-a' : 'bg-variant-b'"
                                 :title="`Varyant ${message.variant.toUpperCase()}`"
                                 >{{ message.variant.toUpperCase() }}</span
+                            >
+                            <span
+                                v-if="message.language"
+                                class="lang-code"
+                                :title="message.language === 'en' ? 'İngilizce yazıldı' : 'Türkçe yazıldı'"
+                                >{{ message.language.toUpperCase() }}</span
                             >
                             <span class="ml-auto flex items-center gap-2">
                                 <span class="hint tabular-nums">{{ message.attempts }} deneme</span>

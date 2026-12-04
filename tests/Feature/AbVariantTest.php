@@ -6,7 +6,7 @@ use App\Audience\SegmentRule;
 use App\Campaigns\CampaignAudiences;
 use App\Campaigns\CampaignReview;
 use App\Delivery\VariantSplit;
-use App\Generation\Draft;
+use App\Generation\Content;
 use App\Generation\MessageTemplate;
 use App\Models\Campaign;
 use App\Models\Message;
@@ -23,6 +23,7 @@ use Tests\Support\ExampleBrief;
 use Tests\Support\FakeClaude;
 use Tests\Support\FakeProvider;
 use Tests\Support\RunsQueue;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -41,11 +42,19 @@ class AbVariantTest extends TestCase
     private const array A = [
         'sms' => ['text' => 'A: Merhaba {{first_name}}, sepetin seni bekliyor!'],
         'email' => ['subject' => 'A: {{first_name}}, %30 indirim', 'body' => "A gövdesi, {{first_name}}.\n{{city}}"],
+        'en' => [
+            'sms' => ['text' => 'A: Hi {{first_name}}, your cart is waiting!'],
+            'email' => ['subject' => 'A: {{first_name}}, 30% off', 'body' => "A body, {{first_name}}.\n{{city}}"],
+        ],
     ];
 
     private const array B = [
         'sms' => ['text' => 'B: {{first_name}}, %30 indirim sepetinde ⏰'],
         'email' => ['subject' => 'B: Sepetine özel %30', 'body' => 'B gövdesi, {{first_name}} {{last_name}}.'],
+        'en' => [
+            'sms' => ['text' => 'B: {{first_name}}, 30% off in your cart ⏰'],
+            'email' => ['subject' => 'B: 30% off for your cart', 'body' => 'B body, {{first_name}} {{last_name}}.'],
+        ],
     ];
 
     private FakeProvider $provider;
@@ -76,12 +85,14 @@ class AbVariantTest extends TestCase
         $joined = [];
         foreach (array_slice($events, 1) as $delta) {
             $this->assertSame('delta', $delta['type']);
-            $joined[$delta['variant']][$delta['field']] = ($joined[$delta['variant']][$delta['field']] ?? '').$delta['text'];
+            $key = $delta['language'] === 'en' ? "en.{$delta['field']}" : $delta['field'];
+            $joined[$delta['variant']][$key] = ($joined[$delta['variant']][$key] ?? '').$delta['text'];
         }
-        $this->assertSame([
-            'a' => ['sms.text' => self::A['sms']['text'], 'email.subject' => self::A['email']['subject'], 'email.body' => self::A['email']['body']],
-            'b' => ['sms.text' => self::B['sms']['text'], 'email.subject' => self::B['email']['subject'], 'email.body' => self::B['email']['body']],
-        ], $joined);
+        $fields = fn (array $texts): array => [
+            'sms.text' => $texts['sms']['text'], 'email.subject' => $texts['email']['subject'], 'email.body' => $texts['email']['body'],
+            'en.sms.text' => $texts['en']['sms']['text'], 'en.email.subject' => $texts['en']['email']['subject'], 'en.email.body' => $texts['en']['email']['body'],
+        ];
+        $this->assertSame(['a' => $fields(self::A), 'b' => $fields(self::B)], $joined);
 
         // One content call, asking for both variants with their own schema.
         $this->assertCount(2, $claude->requests);
@@ -92,7 +103,7 @@ class AbVariantTest extends TestCase
         $campaign = Campaign::query()->sole();
         $this->assertTrue($campaign->ab_test);
         $revision = $campaign->currentRevision();
-        $this->assertSame([self::A, self::B], [$revision->draft()->toArray(), $revision->variantB()?->toArray()]);
+        $this->assertSame([self::A, self::B], [$revision->content()->toArray(), $revision->variantB()?->toArray()]);
     }
 
     public function test_a_generation_without_ab_test_asks_for_one_content_as_before(): void
@@ -140,12 +151,16 @@ class AbVariantTest extends TestCase
         yield 'variant B misses a field' => [['a' => self::A, 'b' => $b], '`b.email.body` eksik.'];
         yield 'only one content' => [self::A, '`a` eksik.'];
         yield 'variant B over the SMS limit' => [
-            ['a' => self::A, 'b' => ['sms' => ['text' => str_repeat('x', 161)], 'email' => self::B['email']]],
-            'B varyantı · SMS: değerler yerleşince en fazla 161 karakter',
+            ['a' => self::A, 'b' => [...self::B, 'sms' => ['text' => str_repeat('x', 161)]]],
+            'B varyantı · Türkçe SMS: değerler yerleşince en fazla 161 karakter',
         ];
         yield 'variant A with an unknown variable' => [
-            ['a' => ['sms' => ['text' => '{{code}}'], 'email' => self::A['email']], 'b' => self::B],
-            'A varyantı · SMS',
+            ['a' => [...self::A, 'sms' => ['text' => '{{code}}']], 'b' => self::B],
+            'A varyantı · Türkçe SMS',
+        ];
+        yield 'variant B without English texts' => [
+            ['a' => self::A, 'b' => ['sms' => self::B['sms'], 'email' => self::B['email']]],
+            '`b.en` eksik.',
         ];
     }
 
@@ -159,7 +174,7 @@ class AbVariantTest extends TestCase
         $this->postJson($url, ['base_revision' => 1, ...self::A])->assertUnprocessable()->assertJsonValidationErrors(['b']);
 
         // Variant B over the limit: refused with the problem on B's field.
-        $tooLong = ['sms' => ['text' => str_repeat('y', 155).' {{first_name}}'], 'email' => self::B['email']];
+        $tooLong = [...self::B, 'sms' => ['text' => str_repeat('y', 155).' {{first_name}}']];
         $this->postJson($url, ['base_revision' => 1, ...self::A, 'b' => $tooLong])
             ->assertUnprocessable()
             ->assertJsonPath('code', 'invalid_draft')
@@ -168,7 +183,7 @@ class AbVariantTest extends TestCase
         $this->assertSame(1, $campaign->refresh()->current_revision);
 
         // A valid edit of B saves both as revision 2; sending the same texts again saves nothing.
-        $edited = ['sms' => ['text' => 'B2: {{first_name}}, son gün!'], 'email' => self::B['email']];
+        $edited = [...self::B, 'sms' => ['text' => 'B2: {{first_name}}, son gün!']];
         $this->postJson($url, ['base_revision' => 1, ...self::A, 'b' => $edited])->assertCreated()
             ->assertJsonPath('data.revision.number', 2)
             ->assertJsonPath('data.revision.b.sms.text', 'B2: {{first_name}}, son gün!')
@@ -185,7 +200,7 @@ class AbVariantTest extends TestCase
     {
         $this->seed(ReferenceAudienceSeeder::class);
         // Variant B fits on its own but not once "Mehmet Demir" is filled in.
-        $campaign = $this->abCampaign(b: ['sms' => ['text' => str_repeat('z', 155).' {{first_name}}'], 'email' => self::B['email']]);
+        $campaign = $this->abCampaign(b: [...self::B, 'sms' => ['text' => str_repeat('z', 155).' {{first_name}}']]);
 
         $details = $this->getJson("/api/campaigns/{$campaign->id}")->assertOk();
         $this->assertSame([false, ['invalid_draft']], [$details->json('data.approval.allowed'), $details->json('data.approval.blockers')]);
@@ -247,11 +262,13 @@ class AbVariantTest extends TestCase
         $this->assertLessThanOrEqual(2, abs($split['a']['email'] - $split['b']['email']));
         $this->assertSame(count($reachable), $split['a']['people'] + $split['b']['people']);
 
-        // Each message was written from its person's variant, with that person's values.
+        // Each message was written from its person's variant, in their language, with that person's values.
         $members = array_column($reachable, null, 'id');
         foreach (Message::query()->where('campaign_id', $campaign->id)->get() as $message) {
-            $texts = $message->variant === 'a' ? self::A : self::B;
             $member = $members[$message->recipient_id];
+            $texts = $message->variant === 'a' ? self::A : self::B;
+            $texts = $member['language'] === 'en' ? $texts['en'] : $texts;
+            $this->assertSame($member['language'], $message->language);
             $values = ['first_name' => $member['first_name'], 'last_name' => $member['last_name'], 'city' => $member['city']];
             $expected = $message->channel->value === 'sms' ? $texts['sms']['text'] : $texts['email']['body'];
             $this->assertSame(MessageTemplate::render($expected, $values), $message->body);
@@ -328,7 +345,7 @@ class AbVariantTest extends TestCase
     }
 
     /**
-     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}}  $b
+     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}, en: array{sms: array{text: string}, email: array{subject: string, body: string}}}  $b
      */
     private function abCampaign(array $b = self::B): Campaign
     {
@@ -336,11 +353,11 @@ class AbVariantTest extends TestCase
     }
 
     /**
-     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}}  $texts
+     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}, en: array{sms: array{text: string}, email: array{subject: string, body: string}}}  $texts
      */
-    private function draft(array $texts): Draft
+    private function draft(array $texts): Content
     {
-        return Draft::normalized($texts['sms']['text'], $texts['email']['subject'], $texts['email']['body']);
+        return Texts::fromArray($texts);
     }
 
     /**

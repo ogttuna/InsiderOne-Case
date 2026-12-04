@@ -7,7 +7,7 @@ import EmailPreview from '@/components/EmailPreview.vue';
 import SmsPreview from '@/components/SmsPreview.vue';
 import StateMessage from '@/components/StateMessage.vue';
 import { useCampaign } from '@/composables/useCampaign';
-import { BLOCKER_TEXT, isVariantDirty } from '@/lib/campaignEditor';
+import { BLOCKER_TEXT, isLanguageDirty, isVariantDirty } from '@/lib/campaignEditor';
 import {
     browserTimeZone,
     formatInZone,
@@ -21,7 +21,17 @@ import {
     zoneLabel,
 } from '@/lib/schedule';
 import { textLength } from '@/lib/textLength';
-import type { DraftChecks, LengthCheck, Member, Texts, Variant } from '@/types/campaign';
+import type {
+    DraftChecks,
+    Language,
+    LanguageChecks,
+    LengthCheck,
+    Member,
+    MessageTexts,
+    RecipientLanguage,
+    Texts,
+    Variant,
+} from '@/types/campaign';
 
 const props = defineProps<{ id: number }>();
 
@@ -118,9 +128,23 @@ const variant = ref<Variant>('a');
 const shownVariant = computed<Variant>(() => (abTest.value ? variant.value : 'a'));
 const prefix = computed(() => (shownVariant.value === 'b' ? 'b.' : ''));
 
-/** The texts being edited: the variant on screen. */
-const texts = computed<Texts | null>(() =>
+// Languages (DECISIONS.md §26): every content has Turkish and English texts, edited one language at a time. The
+// English ones are under `en` in the texts, the checks and the field errors (`en.sms.text`, `b.en.sms.text`).
+const LANGUAGES: { key: Language; label: string }[] = [
+    { key: 'tr', label: 'Türkçe' },
+    { key: 'en', label: 'İngilizce' },
+];
+const FIELDS = ['sms.text', 'email.subject', 'email.body'];
+const language = ref<Language>('tr');
+const languagePath = (lang: Language): string => (lang === 'en' ? 'en.' : '');
+
+/** The content of the variant on screen, in both languages. */
+const content = computed<Texts | null>(() =>
     editor.value === null ? null : shownVariant.value === 'b' ? editor.value.textsB : editor.value.texts,
+);
+/** The texts being edited: the variant and the language on screen. */
+const texts = computed<MessageTexts | null>(() =>
+    content.value === null ? null : language.value === 'en' ? content.value.en : content.value,
 );
 
 // Live checks of the texts on screen come with the preview; the saved revision's checks come with the campaign.
@@ -130,24 +154,59 @@ function checksOf(which: Variant): DraftChecks | null {
         : (preview.value?.checks ?? campaign.value?.checks ?? null);
 }
 const checks = computed(() => checksOf(shownVariant.value));
+/** Lengths and blank values of the language on screen, measured with the people who get it. */
+const languageChecks = computed<LanguageChecks | null>(() =>
+    checks.value === null ? null : language.value === 'en' ? checks.value.en : checks.value,
+);
 
-function fieldErrors(field: string, which: Variant = shownVariant.value): string[] {
+function fieldErrors(field: string, which: Variant = shownVariant.value, lang: Language = language.value): string[] {
+    // An approved campaign's texts can no longer change: there is nothing to fix.
+    if (approved.value) {
+        return [];
+    }
+    const path = `${languagePath(lang)}${field}`;
     const live = (checksOf(which)?.problems ?? [])
-        .filter((problem) => problem.field === field)
+        .filter((problem) => problem.field === path)
         .map((problem) => problem.message);
-    return [...new Set([...(saveErrors.value[`${which === 'b' ? 'b.' : ''}${field}`] ?? []), ...live])];
+    return [...new Set([...(saveErrors.value[`${which === 'b' ? 'b.' : ''}${path}`] ?? []), ...live])];
 }
 
-/** Problems in a variant, for the mark on its tab. */
+/** Problems in one language of a variant, for the marks on the tabs. */
+function languageProblems(lang: Language, which: Variant = shownVariant.value): number {
+    return FIELDS.reduce((sum, field) => sum + fieldErrors(field, which, lang).length, 0);
+}
+
+/** Problems in a variant, in either language. */
 function variantProblems(which: Variant): number {
-    return ['sms.text', 'email.subject', 'email.body'].reduce(
-        (sum, field) => sum + fieldErrors(field, which).length,
-        0,
-    );
+    return languageProblems('tr', which) + languageProblems('en', which);
+}
+
+function languageDirty(lang: Language): boolean {
+    if (editor.value === null) {
+        return false;
+    }
+    return shownVariant.value === 'b'
+        ? isLanguageDirty(editor.value.textsB, editor.value.baseTextsB, lang)
+        : isLanguageDirty(editor.value.texts, editor.value.baseTexts, lang);
 }
 
 function edited(field: string): void {
-    clearSaveError(`${prefix.value}${field}`);
+    clearSaveError(`${prefix.value}${languagePath(language.value)}${field}`);
+}
+
+const LANGUAGE_NAME: Record<Language, string> = { tr: 'Türkçe', en: 'İngilizce' };
+
+/** Why a previewed person gets the language they get: their stored locale, and whether Turkish is the default. */
+function localeText(value: RecipientLanguage): string {
+    if (value.locale === null) {
+        return 'kayıtlı dil bilgisi yok';
+    }
+    if (value.locale.trim() === '') {
+        return 'kayıtlı dili boş; varsayılan Türkçe';
+    }
+    return value.fallback
+        ? `kayıtlı dili „${value.locale}“ desteklenmiyor; varsayılan Türkçe`
+        : `kayıtlı dili „${value.locale}“`;
 }
 
 const rendered = computed(() =>
@@ -165,7 +224,7 @@ function lengthText(check: LengthCheck | undefined): string {
 
 function memberLabel(member: Member): string {
     const channels = [member.sms_reachable ? 'SMS' : null, member.email_reachable ? 'e-posta' : null].filter(Boolean);
-    return `${member.first_name} ${member.last_name} (${member.city}): ${channels.length ? channels.join(', ') : 'ulaşılamıyor'}`;
+    return `${member.first_name} ${member.last_name} (${member.city}): ${channels.length ? channels.join(', ') : 'ulaşılamıyor'} · ${LANGUAGE_NAME[member.language]}`;
 }
 
 function variable(name: string): string {
@@ -325,6 +384,27 @@ onBeforeUnmount(() => {
                         <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
                     </div>
                 </dl>
+                <p
+                    data-testid="languages"
+                    :data-tr="campaign.audience.languages.tr"
+                    :data-en="campaign.audience.languages.en"
+                    :data-fallback="campaign.audience.languages.fallback"
+                    class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft"
+                >
+                    <AppIcon name="globe" class="text-ink-muted" />
+                    <span
+                        ><strong class="text-ink tabular-nums">{{ campaign.audience.languages.tr }}</strong> kişi
+                        Türkçe</span
+                    >
+                    <span
+                        ><strong class="text-ink tabular-nums">{{ campaign.audience.languages.en }}</strong> kişi
+                        İngilizce</span
+                    >
+                    <span v-if="campaign.audience.languages.fallback > 0" class="hint">
+                        Türkçe alanların {{ campaign.audience.languages.fallback }} kişisinin kayıtlı dili boş ya da
+                        desteklenmiyor.
+                    </span>
+                </p>
                 <div
                     v-if="campaign.split"
                     data-testid="split"
@@ -410,8 +490,42 @@ onBeforeUnmount(() => {
                         :role="abTest ? 'tabpanel' : undefined"
                         :aria-labelledby="abTest ? `variant-tab-${shownVariant}` : undefined"
                         :data-variant="shownVariant"
+                        :data-language="language"
                         class="space-y-5"
                     >
+                        <div class="flex flex-wrap items-center gap-3">
+                            <div class="tabs" role="tablist" aria-label="Dil">
+                                <button
+                                    v-for="item in LANGUAGES"
+                                    :id="`language-tab-${item.key}`"
+                                    :key="item.key"
+                                    type="button"
+                                    role="tab"
+                                    class="tab"
+                                    :data-testid="`language-tab-${item.key}`"
+                                    :aria-selected="language === item.key"
+                                    @click="language = item.key"
+                                >
+                                    <span class="lang-code">{{ item.key.toUpperCase() }}</span>
+                                    {{ item.label }}
+                                    <span
+                                        v-if="languageProblems(item.key) > 0"
+                                        class="size-1.5 rounded-full bg-red-600"
+                                        :title="`${languageProblems(item.key)} sorun`"
+                                    ></span>
+                                    <span
+                                        v-else-if="languageDirty(item.key)"
+                                        class="size-1.5 rounded-full bg-amber-500"
+                                        title="Kaydedilmemiş değişiklik"
+                                    ></span>
+                                </button>
+                            </div>
+                            <p class="hint">
+                                Herkes kayıtlı diline göre Türkçe ya da İngilizce metni alır; dili boş ya da
+                                desteklenmiyorsa Türkçe.
+                            </p>
+                        </div>
+
                         <div class="space-y-1.5">
                             <label for="edit-sms" class="label flex items-center gap-2"
                                 ><AppIcon name="sms" class="text-ink-muted" /> SMS</label
@@ -428,7 +542,7 @@ onBeforeUnmount(() => {
                             />
                             <p class="hint tabular-nums" data-testid="sms-counter">
                                 Şablon {{ textLength(texts.sms.text) }} karakter ·
-                                {{ lengthText(checks?.lengths.sms) }}
+                                {{ lengthText(languageChecks?.lengths.sms) }}
                             </p>
                             <ul
                                 v-if="fieldErrors('sms.text').length"
@@ -460,7 +574,7 @@ onBeforeUnmount(() => {
                             />
                             <p class="hint tabular-nums" data-testid="subject-counter">
                                 Şablon {{ textLength(texts.email.subject) }} karakter ·
-                                {{ lengthText(checks?.lengths.email_subject) }}
+                                {{ lengthText(languageChecks?.lengths.email_subject) }}
                             </p>
                             <ul
                                 v-if="fieldErrors('email.subject').length"
@@ -505,11 +619,11 @@ onBeforeUnmount(() => {
                         </div>
 
                         <ul
-                            v-if="checks?.missing_values.length"
+                            v-if="languageChecks?.missing_values.length && !approved"
                             data-testid="missing-values"
                             class="notice list-disc space-y-1 border-amber-300 bg-amber-50 pl-8 text-amber-900"
                         >
-                            <li v-for="item in checks.missing_values" :key="`${item.channel}-${item.field}`">
+                            <li v-for="item in languageChecks.missing_values" :key="`${item.channel}-${item.field}`">
                                 {{ item.channel === 'sms' ? 'SMS' : 'E-posta' }}: {{ item.recipients }} alıcıda
                                 <code>{{ variable(item.field) }}</code> boş; mesajda boş kalacak.
                             </li>
@@ -582,6 +696,31 @@ onBeforeUnmount(() => {
                                 Kitlede kimse yok; önizlenecek alıcı yok.
                             </p>
                         </div>
+                        <p
+                            v-if="preview?.recipient && preview.language"
+                            data-testid="preview-language"
+                            :data-language="preview.language.code"
+                            :data-fallback="preview.language.fallback"
+                            class="flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-xs text-ink-soft"
+                        >
+                            <span class="lang-code">{{ preview.language.code.toUpperCase() }}</span>
+                            <span>
+                                <strong class="font-medium text-ink">{{ preview.language.label }}</strong>
+                                {{ approved ? 'yazıldı' : 'gider' }} ({{ localeText(preview.language) }})<template
+                                    v-if="preview.language.code !== language"
+                                    >; düzenleyicide {{ LANGUAGE_NAME[language] }} metin açık</template
+                                >.
+                            </span>
+                            <button
+                                v-if="preview.language.code !== language"
+                                type="button"
+                                data-testid="show-recipient-language"
+                                class="link ml-auto shrink-0"
+                                @click="language = preview.language.code"
+                            >
+                                {{ preview.language.label }} metni aç
+                            </button>
+                        </p>
                         <p
                             v-if="abTest && preview?.recipient && preview.recipient_variant"
                             data-testid="preview-variant"

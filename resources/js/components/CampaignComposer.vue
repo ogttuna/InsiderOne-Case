@@ -5,7 +5,7 @@ import AppIcon from '@/components/AppIcon.vue';
 import EmailPreview from '@/components/EmailPreview.vue';
 import SmsPreview from '@/components/SmsPreview.vue';
 import { useCampaignGeneration, type DraftField } from '@/composables/useCampaignGeneration';
-import type { LengthCheck } from '@/types/campaign';
+import type { Language, LanguageChecks, LengthCheck } from '@/types/campaign';
 import { textLength } from '@/lib/textLength';
 import { claudeMode, claudeModeText } from '@/lib/claudeMode';
 
@@ -18,7 +18,15 @@ const brief = ref('');
 const withVariants = ref(false);
 const mode = claudeMode(document.querySelector<HTMLMetaElement>('meta[name="claude-mode"]'));
 const modeText = claudeModeText(mode);
-const { phase, error, audience, texts, textsB, abTest, result, failure, generate, cancel } = useCampaignGeneration();
+const { phase, error, audience, texts, textsB, writing, abTest, result, failure, generate, cancel } =
+    useCampaignGeneration();
+
+// Claude writes every content in Turkish and English (DECISIONS.md §26); one language is shown at a time.
+const LANGUAGES: { key: Language; label: string }[] = [
+    { key: 'tr', label: 'Türkçe' },
+    { key: 'en', label: 'İngilizce' },
+];
+const language = ref<Language>('tr');
 const router = useRouter();
 
 // A finished draft is saved by the server as a new campaign; continue on its own page, which survives a reload.
@@ -29,7 +37,9 @@ watch(result, (done) => {
 });
 
 const busy = computed(() => phase.value === 'segment' || phase.value === 'content');
-const hasDraftText = computed(() => [...Object.values(texts), ...Object.values(textsB)].some((text) => text !== ''));
+const hasDraftText = computed(() =>
+    [texts.tr, texts.en, textsB.tr, textsB.en].some((one) => Object.values(one).some((text) => text !== '')),
+);
 const draftUnusable = computed(() => hasDraftText.value && result.value === null && !busy.value);
 
 const statusText = computed(
@@ -56,15 +66,21 @@ const counts = computed(() => {
           ];
 });
 
-const missingValues = computed(() => result.value?.checks.missing_values ?? []);
+/** The shown language's measurements in a check: Turkish at the top, English under `en`. */
+function inLanguage(checks: (LanguageChecks & { en: LanguageChecks }) | null | undefined): LanguageChecks | null {
+    return checks === null || checks === undefined ? null : language.value === 'en' ? checks.en : checks;
+}
 
-/** The drafts on screen: one content, or variants A and B side by side. */
+const missingValues = computed(() => inLanguage(result.value?.checks)?.missing_values ?? []);
+
+/** The drafts on screen, in the shown language: one content, or variants A and B side by side. */
 const drafts = computed(() => {
+    const suffix = language.value === 'en' ? '-en' : '';
     const a = {
         key: 'a' as const,
-        texts,
-        checks: result.value?.checks ?? null,
-        ids: { sms: 'sms-text', subject: 'email-subject', body: 'email-body' },
+        texts: texts[language.value],
+        checks: inLanguage(result.value?.checks),
+        ids: { sms: `sms-text${suffix}`, subject: `email-subject${suffix}`, body: `email-body${suffix}` },
     };
     if (!abTest.value) {
         return [a];
@@ -73,9 +89,9 @@ const drafts = computed(() => {
         a,
         {
             key: 'b' as const,
-            texts: textsB,
-            checks: result.value?.checks_b ?? null,
-            ids: { sms: 'sms-text-b', subject: 'email-subject-b', body: 'email-body-b' },
+            texts: textsB[language.value],
+            checks: inLanguage(result.value?.checks_b),
+            ids: { sms: `sms-text-b${suffix}`, subject: `email-subject-b${suffix}`, body: `email-body-b${suffix}` },
         },
     ];
 });
@@ -344,7 +360,34 @@ function length(
                 Bu taslak tamamlanmadı ya da geçersiz; kullanılamaz. Yeniden üretin.
             </p>
 
-            <div class="grid gap-4" :class="{ 'lg:grid-cols-2': drafts.length === 2 }">
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="tabs" role="tablist" aria-label="Dil">
+                    <button
+                        v-for="item in LANGUAGES"
+                        :key="item.key"
+                        type="button"
+                        role="tab"
+                        class="tab"
+                        :data-testid="`draft-language-${item.key}`"
+                        :aria-selected="language === item.key"
+                        @click="language = item.key"
+                    >
+                        <span class="lang-code">{{ item.key.toUpperCase() }}</span>
+                        {{ item.label }}
+                        <span
+                            v-if="phase === 'content' && writing === item.key"
+                            class="size-2 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
+                            title="Yazılıyor"
+                        ></span>
+                    </button>
+                </div>
+                <p class="hint">
+                    Claude her metni Türkçe ve İngilizce yazar; alıcı kayıtlı diline göre birini alır, dili boş ya da
+                    desteklenmiyorsa Türkçe.
+                </p>
+            </div>
+
+            <div class="grid gap-4" :class="{ 'lg:grid-cols-2': drafts.length === 2 }" :data-language="language">
                 <div v-for="draft in drafts" :key="draft.key" class="space-y-3" :data-testid="`draft-${draft.key}`">
                     <h2 v-if="abTest" class="flex items-center gap-2 text-sm font-semibold">
                         <span class="variant-dot" :class="draft.key === 'a' ? 'bg-variant-a' : 'bg-variant-b'">{{

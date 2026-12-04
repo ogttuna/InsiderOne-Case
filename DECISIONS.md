@@ -539,8 +539,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - **Vue Router (Ö-20).** Kampanya sayfasının kendi adresi var: yenilenince ya da ikinci sekmede açılınca aynı
     kampanya gelir. Ana sayfada son kampanyalar listelenir.
 - **Claude'un notu:**
-  - Kitle sürümüne yalnızca kanalı, adresi ya da mesaj metnini değiştiren alanlar girer. `locale` bugün mesajı
-    etkilemediği için dahil değil. Mesajı etkileyen yeni bir alan eklenirse sürüme de eklenmeli.
+  - Kitle sürümüne yalnızca kanalı, adresi ya da mesaj metnini değiştiren alanlar girer. Mesajı etkileyen yeni bir
+    alan eklenirse sürüme de eklenmeli. Aşama 17'den beri kişinin alacağı dil de sürümdedir (§26).
   - Gösterilen her kitle hali saklandığı için kampanya okuma isteği de yazma yapabilir. Kayıt yalnızca yeni bir
     hal görüldüğünde olur. Veri sık değişirse tablo büyür; temizlik eklenmedi.
   - Saklanan onaylı kitle onay anındaki halidir. Gönderim anındaki izin kontrolü §17'de.
@@ -1060,8 +1060,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - Geniş ekranda solda menü vardır: yeni kampanya, kampanyalar, sistem durumu. Dar ekranda menü üstte bir bara
       dönüşür. Yeni `/campaigns` sayfası bütün kampanyaları listeler (filtre: tümü, taslak, onaylandı).
     - Renkler `resources/css/app.css`'te tanımlıdır: koyu lacivert zemin ve metin, tek vurgu rengi (deniz yeşili
-      `#0d7c74`), varyantlar için iki sabit renk (A mavi, B turuncu). Yazı tipi projede zaten olan Instrument
-      Sans'tır (build sırasında pakete girer). İkonlar satır içi SVG'dir (`AppIcon`); yeni bağımlılık eklenmedi.
+      `#0d7c74`), varyantlar için iki sabit renk (A mavi, B turuncu). Yazı tipi için aşağıdaki "Yazı tipi"
+      maddesine bakın. İkonlar satır içi SVG'dir (`AppIcon`); yeni bağımlılık eklenmedi.
     - Önizleme, mesajın alıcıda göründüğü gibidir: SMS telefon ekranında bir balon, e-posta bir okuma paneli
       (`SmsPreview`, `EmailPreview`). Üretim ekranındaki taslaklar da aynı bileşenlerle gösterilir.
     - Kampanya ekranında içerik solda, önizleme ve onay sağdadır.
@@ -1076,6 +1076,15 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - Geçersiz sayfa ya da durum 422 alır. Son sayfadan sonrası boş döner; ekran son sayfaya bir bağlantı gösterir.
     - Sayfa ve filtre adrestedir (`/campaigns?page=2&status=draft`): yenileme, paylaşılan bağlantı ve geri düğmesi
       aynı listeyi gösterir. Adresteki geçersiz bir değer ilk sayfa ve "Tümü" sayılır.
+  - **Yazı tipi (kullanıcı, 2026-12-04).** Kullanıcı yazı tipinde Türkçe karakterlerin sorunlu göründüğünü buldu ve
+    yazı tipinin değiştirilmesini istedi.
+    - Neden (Claude, dosyada doğrulandı): ilk yazı tipi projede zaten olan Instrument Sans'tı ve yalnızca `latin`
+      alt kümesiyle yükleniyordu. Bu dosyada ğ, İ, ş, Ğ, Ş yok; bu harfler sistemin başka bir yazı tipiyle
+      çiziliyordu.
+    - Yeni yazı tipi (Claude seçti; ayrıca konuşulmadı): IBM Plex Sans, 400–700 ağırlıklarında, `latin` ve Türkçe
+      harflerin bulunduğu `latin-ext` dosyalarıyla. Dosyalar lisansıyla (SIL OFL 1.1) `resources/fonts/`'tadır;
+      `@font-face` kuralları `app.css`'tedir ve build onları pakete koyar. Build artık bir yazı tipi servisine
+      bağlanmaz: önceki ayar yazı tipini build sırasında fonts.bunny.net'ten indiriyordu.
   - **Claude'un notu:**
     - Görünüm başsız Chromium'da 1280 ve 390 piksel genişlikte ekran görüntüleriyle kontrol edildi; gerçek mobil
       cihazda denenmedi.
@@ -1201,8 +1210,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
       (§16).
   - **Bölme (`App\Delivery\VariantSplit`).**
     - Onaylanan kitlede bir kanaldan ulaşılabilir olan kişiler bölünür.
-    - Kişiler kanallarına göre gruplanır: iki kanaldan ulaşılabilir olanlar, yalnızca e-posta, yalnızca SMS. Her
-      grubun içinde sıra `sha256("kampanya id:kişi id")` ile belirlenir. A ve B sırayla dağıtılır; sayaç gruplar
+    - Kişiler kanallarına göre gruplanır: iki kanaldan ulaşılabilir olanlar, yalnızca e-posta, yalnızca SMS. Aşama
+      17'den beri kanal grubunun içinde dile göre de (§26). Her grubun içinde sıra `sha256("kampanya id:kişi id")` ile
+      belirlenir. A ve B sırayla dağıtılır; sayaç gruplar
       arasında devam eder.
     - Sonuç: iki varyanttaki kişi sayısı en çok 1 farklıdır, her kanaldaki sayı en çok 2.
     - Aynı kampanya ve aynı kitle her zaman aynı bölmeyi verir. Onaydan önce gösterilen bölme, kitle değişmediyse
@@ -1237,6 +1247,64 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Mock provider açılma ve tıklama bildirmediği için hangi varyantın daha iyi olduğu ölçülemez. Ekran bunu söyler.
   - Varyant sayısı ikidir ve oran yarı yarıyadır; ayarlanamaz.
 - **Durum:** Uygulandı, doğrulandı (2026-12-04; PLAN Aşama 16 kanıtı).
+
+## 26. Kullanıcının diline göre içerik (Aşama 17; Ö-32, B-3)
+
+- **Karar (kullanıcı, 2026-12-04):**
+  - İlk desteklenen diller Türkçe ve İngilizcedir. Dili boş ya da desteklenmeyen alıcıya Türkçe gider.
+  - Önizlemede seçilen kişiye hangi dilin gideceği görünür.
+  - Onaylanan içerik sonradan değişmez.
+  - A/B varyantları ve zamanlanmış gönderim korunur.
+  - Testler mock ile yapılır; ücretli çağrı yapılmaz.
+  - Claude her kampanyada iki dili de yazar (A/B'de dört metin).
+  - Demo verisine yeni alıcılar eklenir: İngilizce konuşanlar ve dili boş ya da desteklenmeyenler. Mevcut 3.000 kişi
+    değişmez.
+  - Bölgeli dil kodları ana dile göre sayılır: `en-GB`, `en-US`, `EN` İngilizce, `tr-TR` Türkçe.
+- **Gerekçe (kullanıcı, 2026-12-04):**
+  - Kullanıcının diline göre içerik şartnamede bonus olarak istenir (B-3).
+  - İki dil baştan hazırlanır: alıcının dili onaydan önce değişirse yeniden üretim gerekmez.
+  - Demo verisine yeni alıcılar eklenir: dil desteği mevcut kişileri bozmadan gösterilebilir.
+  - `en-US`, `en-GB` gibi kodlar ana dile göre yorumlanır: bu kişilere yanlışlıkla Türkçe gönderilmez.
+  - Son üç seçim Claude'un sunduğu seçeneklerden seçildi; gerekçeleri kullanıcı sonradan verdi.
+- **Ek kararlar (Claude, Aşama 17).** Ayrıntıları ayrıca konuşulmadı.
+  - **Dil.** `App\Enums\Language` (`tr`, `en`). `recipients.locale`'in yalnızca ana dili sayılır, büyük-küçük harf ve
+    `-` / `_` fark etmez. Boş, tanınmayan ya da desteklenmeyen her değer Türkçedir. Kolon değişmedi (varsayılanı
+    `tr`).
+  - **İçerik.** Bir içerik (`App\Generation\Content`) iki dildeki metinlerdir: Türkçe en üstte, İngilizce `en`
+    altında. Bu şekil her yerde aynıdır: Claude'un cevabı, revizyon, düzenleme, önizleme isteği. İngilizce metinler
+    revizyonda `en_*`, B varyantınınki `b_en_*` kolonlarındadır.
+  - **Kitle sürümü.** Üyelerde saklanan `locale` ve kişinin alacağı `language` vardır. Sürüme `language` girer
+    (§16), `locale` girmez: aynı dilin iki yazılışı aynı mesajları verir. Varsayılan dil sürüme hiç yazılmaz; bu yüzden
+    dil desteğinden önce hesaplanan sürümler (herkes Türkçe) değişmedi. Kitle farkında dil de bir alandır.
+  - **Kontroller.** Her dil yalnızca o dili alacak kişilerle kontrol edilir (`DraftChecker`). Kimsenin almadığı dil
+    de alıcı gerektirmeyen kontrollerden (boş metin, değişkenler, değersiz uzunluk) geçmelidir, çünkü kitle onaya
+    kadar değişebilir. İngilizce hatalar `en.sms.text` gibi alanlarda döner.
+  - **Gönderim.** Onayda her mesaj kişinin onaylanan kitledeki diliyle yazılır ve dil mesaja kaydedilir
+    (`messages.language`). Onaydan sonra değişen `locale` hiçbir mesajı değiştirmez. Onaylanmış kampanyanın
+    önizlemesi de onaylanan kitledeki dili kullanır.
+  - **A/B.** Bölmede kişiler önce kanallarına, kanal grubunun içinde diline göre gruplanır (§25). Kişi ve kanal
+    farkı eskisi gibi en çok 1 ve 2; dil içindeki fark en çok 3. Tek dilli kitlede bölme eskisiyle aynıdır.
+  - **Üretim.** İçerik çağrısı iki dili tek JSON'da ister; prompt İngilizcenin kelimesi kelimesine çeviri değil,
+    aynı teklifle doğal yazılmasını ister. `delta` olayları `language` taşır.
+  - **API.** Kampanya ayrıntısında `audience.languages` (dil başına ulaşılabilir kişi ve varsayılan dili alan
+    sayısı), `checks.en`; önizlemede `language` (dil, saklanan `locale`, varsayılan mı); gönderim raporunda mesaj
+    başına `language`. `en` gönderilmeyen düzenleme 422 alır.
+  - **Demo verisi.** `DemoRecipientSeeder` yalnızca ekler: `seed-en-00001` … `00300` (`en`, `en-GB`, `en-US`,
+    `EN` sırayla) ve `seed-xx-00001` … `00030` (boş, `de`, `fr-FR`, `es`). İsimler kişinin diline uygun Faker
+    dilinden gelir. İlk 3.000 kişinin üretimi değişmedi.
+  - **Eski kayıtlar.** Dil desteğinden önceki revizyonların İngilizce metni yoktur; boş sayılır ve böyle bir taslak
+    İngilizce metinleri yazılmadan onaylanmaz. Eski mesajların `language` değeri boştur (hepsi Türkçe yazılmıştı).
+    Onaylanmış kampanyanın metinleri artık değişmediği için ekran onda düzeltilecek sorun göstermez; eski onaylı
+    kampanyaların boş İngilizce metinleri de bu yüzden hata olarak görünmez.
+  - **Ekran.** Üretim ve kampanya ekranlarında dil sekmeleri; kitle kartında dil sayıları; önizlemede kişinin
+    alacağı dil, saklanan dili ve neden Türkçe aldığı; kişinin dili açık sekmeden farklıysa o dilin metnini açan
+    düğme; takip ekranında her mesajda dil işareti.
+- **Claude'un notu:**
+  - İki dili her zaman yazmak, gerçek Claude'da içerik çağrısının çıktı token'ını yaklaşık iki katına çıkarır.
+    Gerçek Claude ile bu aşamada deneme yapılmadı; prompt ve şema yalnızca sahte servisle denendi.
+  - Dil sayısı sabittir. Yeni bir dil enum'a, revizyon kolonlarına, şemaya ve ekrana eklenmelidir.
+- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 17 kanıtı). İki dil isteyen
+  prompt ve şema gerçek Claude ile denenmedi: seçildi, doğrulanacak.
 
 ## Gerekçesi netleştirilecekler
 

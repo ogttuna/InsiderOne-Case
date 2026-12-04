@@ -1,4 +1,4 @@
-import type { Campaign, ServerBlocker, Texts } from '@/types/campaign';
+import type { Campaign, Language, MessageTexts, ServerBlocker, Texts } from '@/types/campaign';
 
 /**
  * What the editor is working on: the revision it started from, the texts on screen and the audience state the
@@ -27,17 +27,34 @@ export const BLOCKER_TEXT: Record<Blocker, string> = {
     busy: 'Bir işlem sürüyor.',
 };
 
-export function copyTexts(texts: Texts): Texts {
+function copyMessage(texts: MessageTexts): MessageTexts {
     return { sms: { text: texts.sms.text }, email: { subject: texts.email.subject, body: texts.email.body } };
 }
 
-export function sameTexts(a: Texts, b: Texts): boolean {
+/** A copy of a content in both languages (DECISIONS.md §26). */
+export function copyTexts(texts: Texts): Texts {
+    return { ...copyMessage(texts), en: copyMessage(texts.en) };
+}
+
+function sameMessage(a: MessageTexts, b: MessageTexts): boolean {
     const norm = (value: string): string => value.normalize('NFC');
     return (
         norm(a.sms.text) === norm(b.sms.text) &&
         norm(a.email.subject) === norm(b.email.subject) &&
         norm(a.email.body) === norm(b.email.body)
     );
+}
+
+export function sameTexts(a: Texts, b: Texts): boolean {
+    return sameMessage(a, b) && sameMessage(a.en, b.en);
+}
+
+/** Unsaved changes in one language of a content. */
+export function isLanguageDirty(texts: Texts | null, base: Texts | null, language: Language): boolean {
+    if (texts === null || base === null) {
+        return texts !== base;
+    }
+    return language === 'en' ? !sameMessage(texts.en, base.en) : !sameMessage(texts, base);
 }
 
 function sameVariant(a: Texts | null, b: Texts | null): boolean {

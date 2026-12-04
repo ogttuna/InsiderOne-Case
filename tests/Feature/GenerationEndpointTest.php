@@ -42,6 +42,7 @@ class GenerationEndpointTest extends TestCase
             sms: 'Merhaba {{first_name}}! Sepetin seni bekliyor 🛒 "%30" indirim şimdi.',
             subject: '{{first_name}}, sepetin seni bekliyor',
             body: "Merhaba {{first_name}},\n\n{{city}} için %30 indirim.",
+            en: self::english('Hi {{first_name}}! Your cart is waiting 🛒 "30%" off now.', '{{first_name}}, your cart is waiting', "Hi {{first_name}},\n\n30% off in {{city}}."),
         );
         $claude = (new FakeClaude(ExampleBrief::answer(), $draft))->bind($this->app);
 
@@ -61,20 +62,22 @@ class GenerationEndpointTest extends TestCase
         $this->assertSame('done', $done['type']);
         $this->assertSame($draft, $done['draft']);
 
-        // The pieces shown while streaming add up to the final draft.
+        // The pieces shown while streaming name their language and add up to the final draft: Turkish, then English.
         $deltas = array_slice($events, 1);
         $this->assertNotEmpty($deltas);
         $this->assertSame(['delta'], array_values(array_unique(array_column($deltas, 'type'))));
+        $this->assertSame(['tr', 'en'], array_values(array_unique(array_column($deltas, 'language'))));
         $this->assertSame([
-            'sms.text' => $draft['sms']['text'],
-            'email.subject' => $draft['email']['subject'],
-            'email.body' => $draft['email']['body'],
+            'tr' => ['sms.text' => $draft['sms']['text'], 'email.subject' => $draft['email']['subject'], 'email.body' => $draft['email']['body']],
+            'en' => ['sms.text' => $draft['en']['sms']['text'], 'email.subject' => $draft['en']['email']['subject'], 'email.body' => $draft['en']['email']['body']],
         ], $this->joined($deltas));
 
         // Measured after the values are filled in: "Mehmet" makes the longest SMS, "Zeynep" the longest subject.
         $this->assertSame(['limit' => 160, 'longest' => 60, 'over' => 0, 'recipients' => 2], $done['checks']['lengths']['sms']);
         $this->assertSame(['limit' => 80, 'longest' => 29, 'over' => 0, 'recipients' => 2], $done['checks']['lengths']['email_subject']);
         $this->assertSame([], $done['checks']['missing_values']);
+        // Nobody in this audience speaks English: the English texts are checked without recipients.
+        $this->assertSame(['limit' => 160, 'longest' => 42, 'over' => 0, 'recipients' => 0], $done['checks']['en']['lengths']['sms']);
 
         $this->assertCount(2, $claude->requests);
         $this->assertStringContainsString(self::BRIEF, (string) json_encode($claude->requests[1], JSON_UNESCAPED_UNICODE));
@@ -84,7 +87,7 @@ class GenerationEndpointTest extends TestCase
         $this->assertSame(['id' => $campaign->id, 'revision' => 1], $done['campaign']);
         $this->assertSame([self::BRIEF, ExampleBrief::rule(), 'draft'], [$campaign->brief, $campaign->rule, $campaign->status->value]);
         $revision = $campaign->currentRevision();
-        $this->assertSame([1, RevisionSource::Generated, $draft], [$revision->number, $revision->source, $revision->draft()->toArray()]);
+        $this->assertSame([1, RevisionSource::Generated, $draft], [$revision->number, $revision->source, $revision->content()->toArray()]);
     }
 
     public function test_an_unsupported_or_unclear_brief_stops_before_any_rule_audience_or_content(): void
@@ -178,8 +181,11 @@ class GenerationEndpointTest extends TestCase
         $valid = self::draft('Merhaba {{first_name}}!', 'Konu', 'Gövde');
 
         yield 'broken JSON' => [substr(FakeClaude::json($valid), 0, -3), 'geçerli bir JSON değil'];
-        yield 'missing field' => [['sms' => $valid['sms'], 'email' => ['subject' => 'Konu']], '`email.body` eksik'];
-        yield 'wrong type' => [['sms' => ['text' => 160], 'email' => $valid['email']], '`sms.text` boş olmayan bir metin olmalı'];
+        yield 'missing field' => [['sms' => $valid['sms'], 'email' => ['subject' => 'Konu'], 'en' => $valid['en']], '`email.body` eksik'];
+        yield 'wrong type' => [['sms' => ['text' => 160], 'email' => $valid['email'], 'en' => $valid['en']], '`sms.text` boş olmayan bir metin olmalı'];
+        yield 'no English texts' => [['sms' => $valid['sms'], 'email' => $valid['email']], '`en` eksik'];
+        yield 'English field missing' => [[...$valid, 'en' => ['sms' => $valid['en']['sms'], 'email' => ['body' => 'Body']]], '`en.email.subject` eksik'];
+        yield 'blank English SMS' => [self::draft('Merhaba', 'Konu', 'Gövde', self::english(' ', 'Subject', 'Body')), '`en.sms.text` boş olmayan bir metin olmalı'];
         yield 'unknown variable' => [self::draft('Merhaba {{first_name}}, kodun {{discount_code}}', 'Konu', 'Gövde'), '{{discount_code}}'];
 
         // 148 more characters after the names: "Ayşe Yılmaz" gives 160, "Mehmet Demir" 161. The family emoji is five
@@ -187,11 +193,16 @@ class GenerationEndpointTest extends TestCase
         $padding = str_repeat('ş', 147).'👨‍👩‍👧';
         yield 'SMS over 160 for one of two recipients' => [
             self::draft("{{first_name}} {{last_name}} {$padding}", 'Konu', 'Gövde'),
-            'SMS: değerler yerleşince en fazla 161 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.',
+            'Türkçe SMS: değerler yerleşince en fazla 161 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.',
         ];
         yield 'subject over 80' => [
             self::draft('Merhaba', '{{city}} '.str_repeat('a', 72), 'Gövde'),
-            'E-posta konusu: değerler yerleşince en fazla 81 karakter oluyor (sınır 80); 2 / 2 alıcıda sınırı aşıyor.',
+            'Türkçe E-posta konusu: değerler yerleşince en fazla 81 karakter oluyor (sınır 80); 2 / 2 alıcıda sınırı aşıyor.',
+        ];
+        // English texts are measured too; with no English speaker in the audience, as written.
+        yield 'English SMS over 160' => [
+            self::draft('Merhaba', 'Konu', 'Gövde', self::english(str_repeat('a', 161), 'Subject', 'Body')),
+            'İngilizce SMS: 161 karakter (sınır 160).',
         ];
     }
 
@@ -280,9 +291,20 @@ class GenerationEndpointTest extends TestCase
     }
 
     /**
+     * The model's answer: Turkish texts, and English ones under `en` (plain ones unless given).
+     *
+     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}}|null  $en
+     * @return array{sms: array{text: string}, email: array{subject: string, body: string}, en: array{sms: array{text: string}, email: array{subject: string, body: string}}}
+     */
+    private static function draft(string $sms, string $subject, string $body, ?array $en = null): array
+    {
+        return ['sms' => ['text' => $sms], 'email' => ['subject' => $subject, 'body' => $body], 'en' => $en ?? self::english('Hi {{first_name}}!', 'Subject', 'Body')];
+    }
+
+    /**
      * @return array{sms: array{text: string}, email: array{subject: string, body: string}}
      */
-    private static function draft(string $sms, string $subject, string $body): array
+    private static function english(string $sms, string $subject, string $body): array
     {
         return ['sms' => ['text' => $sms], 'email' => ['subject' => $subject, 'body' => $body]];
     }
@@ -313,14 +335,15 @@ class GenerationEndpointTest extends TestCase
 
     /**
      * @param  list<array<string, mixed>>  $deltas
-     * @return array<string, string>
+     * @return array<string, array<string, string>> language => field => text
      */
     private function joined(array $deltas): array
     {
-        $joined = ['sms.text' => '', 'email.subject' => '', 'email.body' => ''];
+        $empty = ['sms.text' => '', 'email.subject' => '', 'email.body' => ''];
+        $joined = ['tr' => $empty, 'en' => $empty];
 
         foreach ($deltas as $delta) {
-            $joined[(string) $delta['field']] .= (string) $delta['text'];
+            $joined[(string) $delta['language']][(string) $delta['field']] .= (string) $delta['text'];
         }
 
         return $joined;

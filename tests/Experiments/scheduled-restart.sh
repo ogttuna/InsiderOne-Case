@@ -14,6 +14,11 @@
 # that each person has one variant on both channels, that the split is even within one person, and that the provider
 # received each message with its own variant's text.
 #
+# Since Stage 17 (DECISIONS.md §26) every run also checks languages: the demo data has English speakers and people
+# whose language is blank or unsupported. Every message's language is the one its person's locale gives (English for
+# `en…`, Turkish otherwise), it is the same after the restart and after delivery as at approval, and the provider
+# received each message in its language (every Turkish text says "deney", every English one "experiment").
+#
 # Usage, from the repository root (Docker running):
 #
 #   tests/Experiments/scheduled-restart.sh        # LEAD=120 for a longer wait; KEEP=1 leaves the stack running;
@@ -89,6 +94,7 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 use App\Audience\SegmentRule;
 use App\Campaigns\CampaignReview;
+use App\Generation\Content;
 use App\Generation\Draft;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -102,11 +108,21 @@ if ($cluster !== getenv('E2E_DB_CLUSTER') || $cluster === '' || DB::table('campa
 }
 
 $rule = SegmentRule::fromArray(['conditions' => [['type' => 'activity', 'event' => 'cart_add', 'happened' => true, 'within_days' => 365]]]);
-$draft = Draft::normalized('Merhaba {{first_name}}, planlı gönderim deneyi.', '{{first_name}}, planlı deney', "Merhaba {{first_name}},\n{{city}} için planlı deney e-postası.");
+// Turkish and English texts (Stage 17, DECISIONS.md §26): the demo data has English speakers too.
+$draft = new Content(
+    Draft::normalized('Merhaba {{first_name}}, planlı gönderim deneyi.', '{{first_name}}, planlı deney', "Merhaba {{first_name}},\n{{city}} için planlı deney e-postası."),
+    Draft::normalized('Hi {{first_name}}, a scheduled delivery experiment.', '{{first_name}}, scheduled experiment', "Hi {{first_name}},\na scheduled experiment email for {{city}}."),
+);
 $variantB = null;
 if (getenv('AB') === '1') {
-    $draft = Draft::normalized('[A] Merhaba {{first_name}}, planlı A/B deneyi.', '[A] {{first_name}}, planlı deney', "[A] Merhaba {{first_name}},\n{{city}} için A varyantı.");
-    $variantB = Draft::normalized('[B] {{first_name}}, bu B varyantı.', '[B] Planlı deney, {{first_name}}', "[B] {{first_name}},\n{{city}} için B varyantı.");
+    $draft = new Content(
+        Draft::normalized('[A] Merhaba {{first_name}}, planlı A/B deneyi.', '[A] {{first_name}}, planlı deney', "[A] Merhaba {{first_name}},\n{{city}} için A varyantı deneyi."),
+        Draft::normalized('[A] Hi {{first_name}}, a scheduled A/B experiment.', '[A] {{first_name}}, scheduled experiment', "[A] Hi {{first_name}},\nvariant A experiment for {{city}}."),
+    );
+    $variantB = new Content(
+        Draft::normalized('[B] {{first_name}}, bu B varyantı deneyi.', '[B] Planlı deney, {{first_name}}', "[B] {{first_name}},\n{{city}} için B varyantı deneyi."),
+        Draft::normalized('[B] {{first_name}}, this is the variant B experiment.', '[B] Scheduled experiment, {{first_name}}', "[B] {{first_name}},\nvariant B experiment for {{city}}."),
+    );
 }
 $id = app(CampaignReview::class)->create('Planlı gönderim deneyi', $rule, $draft, $variantB)->id;
 
@@ -131,6 +147,10 @@ echo "campaign $ID scheduled for $AT_UTC: $TOTAL messages; queued, delayed jobs,
 # Every message's variant, as written at approval (A/B only).
 variants() { sql "select md5(string_agg(id || ':' || coalesce(variant, '-'), ',' order by id)) from messages where campaign_id = $ID"; }
 VARIANTS_BEFORE=$(variants)
+# Every message's language, as written at approval (DECISIONS.md §26).
+languages() { sql "select md5(string_agg(id || ':' || coalesce(language, '-'), ',' order by id)) from messages where campaign_id = $ID"; }
+LANGUAGES_BEFORE=$(languages)
+echo "languages at approval: $(sql "select string_agg(coalesce(language, '-') || ' ' || people || ' people', ', ' order by language) from (select language, count(distinct recipient_id) as people from messages where campaign_id = $ID group by language) l")"
 if [ "$AB" = 1 ]; then
     echo "variants at approval: $(sql "select string_agg(variant || ' ' || people || ' people', ', ' order by variant) from (select variant, count(distinct recipient_id) as people from messages where campaign_id = $ID group by variant) v")"
 fi
@@ -144,6 +164,7 @@ echo "up again at $(date -u +%H:%M:%S), $((AT_EPOCH - $(date +%s))) s before the
 [ "$(date +%s)" -lt "$AT_EPOCH" ] || { echo "FAIL  the restart took past the scheduled time; run again with a larger LEAD"; exit 1; }
 check "plan after the restart (queued messages, delayed jobs, scheduled time)" "$(plan)" "$PLAN_BEFORE"
 [ "$AB" != 1 ] || check "every message's variant after the restart (hash)" "$(variants)" "$VARIANTS_BEFORE"
+check "every message's language after the restart (hash)" "$(languages)" "$LANGUAGES_BEFORE"
 
 step "4. Until the time: no call may reach the provider (checked every 2 s)"
 # The last readings are the loop's own, each known to have finished before the time: a reading taken after the loop
@@ -180,6 +201,24 @@ check "provider's first call not before the time (provider clock)" "$(in_app 'ec
 check "app's first call not before the time (app clock)" "$(sql "select (min(created_at) >= to_timestamp($AT_EPOCH))::text from provider_calls")" "true"
 check "provider accepted each message once" "$(in_app '$d = json_decode(file_get_contents("http://mock-provider:8090/v1/messages?limit=1000000"), true)["data"]; echo count($d), "/", count(array_unique(array_column($d, "idempotency_key")));')" "$TOTAL/$TOTAL"
 check "every message finished within the hour from the time" "$(sql "select (max(finished_at) <= to_timestamp($AT_EPOCH) + interval '60 minutes')::text from messages where campaign_id = $ID")" "true"
+check "every message's language after delivery (hash)" "$(languages)" "$LANGUAGES_BEFORE"
+# The language a person's locale gives: the primary subtag, English for "en", Turkish for anything else (blank too).
+check "messages whose language is not the one their person's locale gives" "$(sql "select count(*) from messages m join recipients r on r.id = m.recipient_id where m.campaign_id = $ID and m.language is distinct from (case when lower(split_part(replace(trim(coalesce(r.locale, '')), '_', '-'), '-', 1)) = 'en' then 'en' else 'tr' end)")" "0"
+check "people per language (en, tr from a Turkish locale, tr from a blank or unsupported one)" "$(sql "select (count(distinct m.recipient_id) filter (where m.language = 'en') > 0 and count(distinct m.recipient_id) filter (where m.language = 'tr' and lower(r.locale) like 'tr%') > 0 and count(distinct m.recipient_id) filter (where m.language = 'tr' and lower(coalesce(r.locale, '')) not like 'tr%') > 0)::text from messages m join recipients r on r.id = m.recipient_id where m.campaign_id = $ID")" "true"
+# The provider's records joined to ours by idempotency key: each text is in its message's language.
+sql "copy (select idempotency_key, language from messages where campaign_id = $ID) to stdout with csv" >"$RECORDS/languages.csv"
+check "provider records whose texts are in their message's language" "$("${E2E[@]}" exec -T app php -r '
+    $ours = [];
+    foreach (array_filter(explode("
+", stream_get_contents(STDIN))) as $line) { [$key, $language] = explode(",", $line); $ours[$key] = $language; }
+    $theirs = json_decode(file_get_contents("http://mock-provider:8090/v1/messages?limit=1000000"), true)["data"];
+    $ok = 0;
+    foreach ($theirs as $record) {
+        [$word, $other] = ($ours[$record["idempotency_key"]] ?? "?") === "en" ? ["experiment", "deney"] : ["deney", "experiment"];
+        $texts = array_filter([$record["subject"] ?? null, $record["body"]]);
+        $ok += count($texts) === count(array_filter($texts, fn ($text) => str_contains($text, $word) && ! str_contains($text, $other))) ? 1 : 0;
+    }
+    echo $ok, "/", count($theirs);' <"$RECORDS/languages.csv")" "$TOTAL/$TOTAL"
 if [ "$AB" = 1 ]; then
     check "every message's variant after delivery (hash)" "$(variants)" "$VARIANTS_BEFORE"
     check "people with more than one variant" "$(sql "select count(*) from (select recipient_id from messages where campaign_id = $ID group by recipient_id having count(distinct variant) <> 1) x")" "0"

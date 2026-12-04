@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
 use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
 use Tests\Support\RunsQueue;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -32,7 +33,7 @@ class DeliveryRateTest extends TestCase
     {
         $this->seed(ReferenceAudienceSeeder::class);
         $provider = FakeProvider::install();
-        $campaign = app(CampaignReview::class)->create('Hız sınırı', SegmentRule::fromArray(ExampleBrief::rule()), Draft::normalized('Merhaba', 'Konu', 'Gövde'));
+        $campaign = app(CampaignReview::class)->create('Hız sınırı', SegmentRule::fromArray(ExampleBrief::rule()), Texts::same(Draft::normalized('Merhaba', 'Konu', 'Gövde')));
 
         for ($i = 1; $i <= self::MESSAGES; $i++) {
             $phone = sprintf('+99980000%05d', $i);

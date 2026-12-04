@@ -21,7 +21,10 @@ const FIELD_LABEL: Record<MemberField, string> = {
     first_name: 'Ad',
     last_name: 'Soyad',
     city: 'Şehir',
+    language: 'Dil',
 };
+
+const LANGUAGE_NAME: Record<Member['language'], string> = { tr: 'Türkçe', en: 'İngilizce' };
 
 function name(member: Member): string {
     return `${member.first_name} ${member.last_name}`.trim() || `#${member.id}`;
@@ -33,6 +36,9 @@ function channels(member: Member): string {
 }
 
 function value(member: Member, field: MemberField): string {
+    if (field === 'language') {
+        return LANGUAGE_NAME[member.language];
+    }
     const raw = member[field];
     if (typeof raw === 'boolean') {
         return raw ? 'ulaşılabilir' : 'ulaşılamaz';

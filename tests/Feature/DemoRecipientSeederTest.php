@@ -26,14 +26,21 @@ class DemoRecipientSeederTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-12-01 15:30:00', 'UTC'));
     }
 
-    public function test_it_seeds_3000_mock_recipients_with_history_before_the_reference_date(): void
+    public function test_it_seeds_mock_recipients_in_three_language_groups_with_history_before_the_reference_date(): void
     {
         $this->seed(DemoRecipientSeeder::class);
         $reference = DemoReferenceDate::get();
 
         $this->assertSame('2026-12-01T00:00:00+00:00', $reference->toIso8601String());
-        $this->assertSame(3000, Recipient::count());
-        $this->assertSame(3000, Recipient::where('locale', 'tr')->count());
+        $this->assertSame(3330, Recipient::count());
+        // 3,000 Turkish speakers; 300 English speakers, their locale written four ways; 30 people whose locale is
+        // blank or not a supported language (DECISIONS.md §26).
+        $this->assertSame(3000, Recipient::where('external_ref', 'like', 'seed-0%')->where('locale', 'tr')->count());
+        $this->assertSame(['EN' => 75, 'en' => 75, 'en-GB' => 75, 'en-US' => 75], Recipient::where('external_ref', 'like', 'seed-en-%')
+            ->groupBy('locale')->orderBy('locale')->selectRaw('locale, count(*) as n')->pluck('n', 'locale')->map(fn ($n): int => (int) $n)->all());
+        $this->assertSame(['' => 7, 'de' => 8, 'es' => 7, 'fr-FR' => 8], Recipient::where('external_ref', 'like', 'seed-xx-%')
+            ->groupBy('locale')->orderBy('locale')->selectRaw('locale, count(*) as n')->pluck('n', 'locale')->map(fn ($n): int => (int) $n)->all());
+        $this->assertSame(3330, Recipient::query()->distinct()->count('phone') + Recipient::whereNull('phone')->count());
         $this->assertSame(0, Recipient::whereNotNull('email')->where('email', 'not like', '%@example.com')->count());
         $this->assertSame(0, Recipient::whereNotNull('phone')->where('phone', 'not like', '+999%')->count());
         $this->assertGreaterThan(0, RecipientEvent::count());
@@ -70,12 +77,14 @@ class DemoRecipientSeederTest extends TestCase
     {
         $this->seed(DemoRecipientSeeder::class);
         $original = $this->describe('seed-00042');
-        Recipient::where('external_ref', 'seed-00042')->delete();
+        $english = $this->describe('seed-en-00007');
+        Recipient::whereIn('external_ref', ['seed-00042', 'seed-en-00007'])->delete();
 
         $this->seed(DemoRecipientSeeder::class);
 
-        $this->assertSame(3000, Recipient::count());
+        $this->assertSame(3330, Recipient::count());
         $this->assertSame($original, $this->describe('seed-00042'));
+        $this->assertSame($english, $this->describe('seed-en-00007'));
     }
 
     /**

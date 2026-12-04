@@ -2,7 +2,7 @@
 
 namespace App\Campaigns;
 
-use App\Generation\DraftCheck;
+use App\Generation\ContentCheck;
 use App\Models\Campaign;
 use Illuminate\Http\JsonResponse;
 use RuntimeException;
@@ -53,9 +53,10 @@ final class CampaignRejected extends RuntimeException
     }
 
     /**
-     * Variant B's problems (A/B campaigns, §25) are keyed like its request fields: `b.sms.text`, …
+     * Problems are keyed like the request fields: `sms.text`, `en.sms.text` (§26); variant B's (A/B campaigns, §25)
+     * under `b`: `b.sms.text`, `b.en.sms.text`, …
      */
-    public static function invalidDraft(Campaign $campaign, DraftCheck $check, ?DraftCheck $checkB = null): self
+    public static function invalidDraft(Campaign $campaign, ContentCheck $check, ?ContentCheck $checkB = null): self
     {
         $errors = $check->problemsByField();
 

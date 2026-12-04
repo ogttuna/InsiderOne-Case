@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
 use Tests\Support\Race;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -102,7 +103,7 @@ class ScheduleCancellationRaceTest extends TestCase
     private function scheduledCampaign(): Campaign
     {
         $review = app(CampaignReview::class);
-        $campaign = $review->create('Örnek brief', SegmentRule::fromArray(ExampleBrief::rule()), Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde'));
+        $campaign = $review->create('Örnek brief', SegmentRule::fromArray(ExampleBrief::rule()), Texts::same(Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde')));
         $version = $this->getJson("/api/campaigns/{$campaign->id}")->json('data.audience.version');
         $this->postJson("/api/campaigns/{$campaign->id}/approval", [
             'revision' => 1, 'audience_version' => $version, 'scheduled_for' => '2026-12-02T06:00:00Z',

@@ -11,15 +11,31 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * 3,000 mock recipients with consents and shopping history, relative to the demo reference date.
+ * Mock recipients with consents and shopping history, relative to the demo reference date: 3,000 Turkish speakers,
+ * and since languages exist (DECISIONS.md §26) 300 English speakers and 30 people whose locale is blank or not a
+ * supported language (they get Turkish).
  *
  * Insert-only: a recipient that already exists (matched by `external_ref`) is never changed, so consents or events
  * edited after seeding stay as they are. Every recipient comes from its own fixed random seed, so a missing one is
- * added back with exactly the data it had. Mock addresses only: phones start with +999, emails use example.com.
+ * added back with exactly the data it had; the groups added later do not change the first 3,000. Mock addresses
+ * only: phones start with +999, emails use example.com.
  */
 final class DemoRecipientSeeder extends Seeder
 {
-    public const int COUNT = 3000;
+    /**
+     * Each group: its `external_ref` prefix and size, the first number of its phones, the tag in its email
+     * addresses, and the locales its people have in turn, each with the Faker locale their names come from.
+     *
+     * @var array<string, array{prefix: string, count: int, phone: int, tag: string, seed: int, locales: array<string, string>}>
+     */
+    public const array GROUPS = [
+        'tr' => ['prefix' => 'seed-', 'count' => 3000, 'phone' => 5_550_000_000, 'tag' => '', 'seed' => 0, 'locales' => ['tr' => 'tr_TR']],
+        // The locale written the ways profiles write it: all of these are English.
+        'en' => ['prefix' => 'seed-en-', 'count' => 300, 'phone' => 5_560_000_000, 'tag' => 'en', 'seed' => 100_000,
+            'locales' => ['en' => 'en_US', 'en-GB' => 'en_GB', 'en-US' => 'en_US', 'EN' => 'en_US']],
+        'other' => ['prefix' => 'seed-xx-', 'count' => 30, 'phone' => 5_570_000_000, 'tag' => 'xx', 'seed' => 200_000,
+            'locales' => ['' => 'tr_TR', 'de' => 'de_DE', 'fr-FR' => 'fr_FR', 'es' => 'es_ES']],
+    ];
 
     private const int FAKER_SEED = 20_261_201;
 
@@ -36,64 +52,75 @@ final class DemoRecipientSeeder extends Seeder
     {
         $reference = DemoReferenceDate::get();
 
-        $added = DB::transaction(function () use ($reference): int {
+        $added = DB::transaction(function () use ($reference): array {
             DB::select('select pg_advisory_xact_lock(?)', [self::LOCK_KEY]);
 
             $existing = DB::table('recipients')->where('external_ref', 'like', 'seed-%')->pluck('external_ref')->flip();
-            $faker = FakerFactory::create('tr_TR');
+            /** @var array<string, Generator> $fakers */
+            $fakers = [];
             $now = CarbonImmutable::now();
-            $added = 0;
+            $added = array_fill_keys(array_keys(self::GROUPS), 0);
 
-            foreach (array_chunk(range(1, self::COUNT), 500) as $numbers) {
-                $recipients = [];
-                $events = [];
+            foreach (self::GROUPS as $key => $group) {
+                $locales = array_map(fn (int|string $locale, string $faker): array => [(string) $locale, $faker], array_keys($group['locales']), $group['locales']);
 
-                foreach ($numbers as $number) {
-                    $ref = sprintf('seed-%05d', $number);
-                    if ($existing->has($ref)) {
+                foreach (array_chunk(range(1, $group['count']), 500) as $numbers) {
+                    $recipients = [];
+                    $events = [];
+
+                    foreach ($numbers as $number) {
+                        $ref = sprintf('%s%05d', $group['prefix'], $number);
+                        if ($existing->has($ref)) {
+                            continue;
+                        }
+
+                        [$locale, $fakerLocale] = $locales[$number % count($locales)];
+                        $faker = $fakers[$fakerLocale] ??= FakerFactory::create($fakerLocale);
+                        $faker->seed(self::FAKER_SEED + $group['seed'] + $number);
+                        $recipients[] = $this->recipient($faker, $group, $number, $ref, $locale) + ['created_at' => $now, 'updated_at' => $now];
+                        $events[$ref] = $this->events($faker, $reference);
+                    }
+
+                    if ($recipients === []) {
                         continue;
                     }
 
-                    $faker->seed(self::FAKER_SEED + $number);
-                    $recipients[] = $this->recipient($faker, $number, $ref) + ['created_at' => $now, 'updated_at' => $now];
-                    $events[$ref] = $this->events($faker, $reference);
-                }
+                    DB::table('recipients')->insert($recipients);
+                    $ids = DB::table('recipients')->whereIn('external_ref', array_keys($events))->pluck('id', 'external_ref');
 
-                if ($recipients === []) {
-                    continue;
-                }
-
-                DB::table('recipients')->insert($recipients);
-                $ids = DB::table('recipients')->whereIn('external_ref', array_keys($events))->pluck('id', 'external_ref');
-
-                $rows = [];
-                foreach ($events as $ref => $list) {
-                    foreach ($list as $event) {
-                        $rows[] = ['recipient_id' => $ids[$ref]] + $event;
+                    $rows = [];
+                    foreach ($events as $ref => $list) {
+                        foreach ($list as $event) {
+                            $rows[] = ['recipient_id' => $ids[$ref]] + $event;
+                        }
                     }
-                }
-                foreach (array_chunk($rows, 1000) as $chunk) {
-                    DB::table('recipient_events')->insert($chunk);
-                }
+                    foreach (array_chunk($rows, 1000) as $chunk) {
+                        DB::table('recipient_events')->insert($chunk);
+                    }
 
-                $added += count($recipients);
+                    $added[$key] += count($recipients);
+                }
             }
 
             return $added;
         });
 
-        $this->command?->info(sprintf(
-            'Demo recipients: %d added, %d already present (reference date %s).',
-            $added,
-            self::COUNT - $added,
-            $reference->toDateString(),
-        ));
+        foreach (self::GROUPS as $key => $group) {
+            $this->command?->info(sprintf(
+                'Demo recipients (%s): %d added, %d already present (reference date %s).',
+                $key,
+                $added[$key],
+                $group['count'] - $added[$key],
+                $reference->toDateString(),
+            ));
+        }
     }
 
     /**
+     * @param  array{prefix: string, count: int, phone: int, tag: string, seed: int, locales: array<string, string>}  $group
      * @return array<string, mixed>
      */
-    private function recipient(Generator $faker, int $number, string $ref): array
+    private function recipient(Generator $faker, array $group, int $number, string $ref, string $locale): array
     {
         $firstName = $faker->firstName();
         $lastName = $faker->lastName();
@@ -103,10 +130,11 @@ final class DemoRecipientSeeder extends Seeder
             'first_name' => $firstName,
             'last_name' => $lastName,
             'email' => $faker->boolean(95)
-                ? sprintf('%s.%05d@example.com', Str::slug("{$firstName} {$lastName}", '.'), $number)
+                ? sprintf('%s.%s%05d@example.com', Str::slug("{$firstName} {$lastName}", '.'), $group['tag'], $number)
                 : null,
-            'phone' => $faker->boolean(95) ? sprintf('+999%010d', 5_550_000_000 + $number) : null,
+            'phone' => $faker->boolean(95) ? sprintf('+999%010d', $group['phone'] + $number) : null,
             'city' => $this->city($faker),
+            'locale' => $locale,
             'sms_consent' => $faker->boolean(70),
             'email_consent' => $faker->boolean(80),
         ];

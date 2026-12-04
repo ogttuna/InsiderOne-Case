@@ -22,6 +22,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
 use Tests\Support\RunsQueue;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -57,7 +58,7 @@ class DeliveryTest extends TestCase
         $this->campaign = app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}, sepetin seni bekliyor!', '{{first_name}}, %30 indirim', "Merhaba {{first_name}} {{last_name}},\n{{city}} için indirim."),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}, sepetin seni bekliyor!', '{{first_name}}, %30 indirim', "Merhaba {{first_name}} {{last_name}},\n{{city}} için indirim.")),
         );
     }
 
@@ -103,6 +104,7 @@ class DeliveryTest extends TestCase
             'recipient_id' => $mehmet,
             'sms' => ['text' => 'Merhaba {{first_name}}, sepetin seni bekliyor!'],
             'email' => ['subject' => 'x', 'body' => 'y'],
+            'en' => ['sms' => ['text' => 'Hi'], 'email' => ['subject' => 'Subject', 'body' => 'Body']],
         ])->assertOk()->json('data.rendered.sms.text');
         $this->assertSame('Merhaba Mehmet, sepetin seni bekliyor!', $preview);
 
@@ -486,7 +488,7 @@ class DeliveryTest extends TestCase
         // 40 family emoji: 40 characters on screen (the subject allows 80), but 280 code points. 12,000 "ğ" in the body.
         $subject = str_repeat('👨‍👩‍👧‍👦', 40);
         $body = str_repeat('ğ', 12000);
-        $campaign = app(CampaignReview::class)->create('Uzun', SegmentRule::fromArray(ExampleBrief::rule()), Draft::normalized('Merhaba {{first_name}}', $subject, $body));
+        $campaign = app(CampaignReview::class)->create('Uzun', SegmentRule::fromArray(ExampleBrief::rule()), Texts::same(Draft::normalized('Merhaba {{first_name}}', $subject, $body)));
         $version = $this->getJson("/api/campaigns/{$campaign->id}")->assertJsonPath('data.checks.problems', [])->json('data.audience.version');
 
         $this->postJson("/api/campaigns/{$campaign->id}/approval", ['revision' => 1, 'audience_version' => $version])->assertOk();
@@ -511,7 +513,7 @@ class DeliveryTest extends TestCase
         $this->assertSame('draft', $this->getJson('/api/campaigns/'.app(CampaignReview::class)->create(
             'Taslak',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('a', 'b', 'c'),
+            Texts::same(Draft::normalized('a', 'b', 'c')),
         )->id.'/delivery')->json('data.state'));
     }
 

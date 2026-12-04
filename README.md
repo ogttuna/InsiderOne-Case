@@ -14,12 +14,14 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 >
 > Açık kalanlar: yük deneyinin 3. çalıştırmasındaki hatanın nedeni bilinmiyor (DECISIONS.md §18); metrics ve
 > health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14), zamanlanmış
-> gönderim (Aşama 15) ve A/B varyantları (Aşama 16) tamamlandı:
+> gönderim (Aşama 15), A/B varyantları (Aşama 16) ve kullanıcının diline göre içerik (Aşama 17) tamamlandı:
 > - her push ve pull request'te `make check` ve `make e2e` GitHub Actions'ta çalışır;
 > - onayda gönderim ileri bir tarih ve saate planlanabilir, saati gelmeden iptal edilebilir (sınırlamaları
 >   [DECISIONS.md](DECISIONS.md) §24'te);
 > - bir kampanya iki içerik varyantıyla onaylanabilir; kitle kişi bazında yarıya bölünür ve sonuçlar varyant bazında
->   görünür ([DECISIONS.md](DECISIONS.md) §25).
+>   görünür ([DECISIONS.md](DECISIONS.md) §25);
+> - Claude her içeriği Türkçe ve İngilizce yazar; her alıcı kayıtlı diline göre birini alır, dili boş ya da
+>   desteklenmiyorsa Türkçe. Önizleme kişinin alacağı dili gösterir ([DECISIONS.md](DECISIONS.md) §26).
 >
 > Arayüz Aşama 16'da yeniden tasarlandı (sol menü, kampanyalar sayfası, mesaj önizlemeleri). Aşamalar ve kanıtları
 > için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
@@ -96,8 +98,10 @@ yaptığı çağrıları ve nasıl bittiklerini `GET /calls` ile listeler (e2e t
 
 ## Demo verisi ve referans tarihi
 
-- **Alıcılar:** İlk açılışta 3.000 sahte alıcı ve alışveriş geçmişleri (sepete ekleme ve satın alma) yüklenir.
-  Telefonlar `+999` ile başlar, e-postalar `example.com` alan adındadır; hepsi mock veridir.
+- **Alıcılar:** İlk açılışta 3.330 sahte alıcı ve alışveriş geçmişleri (sepete ekleme ve satın alma) yüklenir:
+  3.000 Türkçe, 300 İngilizce (`en`, `en-GB`, `en-US`, `EN`) ve dili boş ya da desteklenmeyen 30 kişi (boş, `de`,
+  `fr-FR`, `es`; bunlara Türkçe gider). Telefonlar `+999` ile başlar, e-postalar `example.com` alan adındadır; hepsi
+  mock veridir.
 - **Referans tarihi:** İlk kurulumda o günün tarihi demo referans tarihi olarak saklanır. Örnek olaylar bu tarihten
   önceki 90 güne yayılır. "Son 30 gün" gibi kitle pencereleri de bu tarihe göre hesaplanır. Böylece uygulama haftalar
   sonra açılsa da aynı kitleyi bulur.
@@ -152,13 +156,13 @@ Servisler:
 | Endpoint                   | Ne yapar                                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `POST /api/audience/count` | Kuralın eşleşen, ulaşılabilir, SMS ve e-posta sayılarını ve demo referans tarihini döndürür. Kural biçimi [DECISIONS.md](DECISIONS.md) §13'te. |
-| `POST /api/generations`    | Brief'ten kitle ve taslak üretir; NDJSON akışı (`audience`, `delta`, `done` ya da `error`). Tamamlanan taslak kampanya olarak kaydedilir. `ab_test: true` ile Claude iki varyant (A ve B) yazar. Ayrıntı [DECISIONS.md](DECISIONS.md) §15–16 ve §25'te. |
-| `GET /api/campaigns`, `GET /api/campaigns/{id}` | Kampanyalar, en yenisi önce, 20'şerlik sayfalarla (`?page=`, `?status=draft\|approved`); `meta`'da sayfa sayısı ve bütün kampanyalar için toplam, taslak ve onaylı sayıları. Bir kampanyanın son revizyonu, kitlesi ve kitle sürümü, kontrolleri, onaylanabilirliği ve önizleme için örnek kişiler. A/B kampanyasında B varyantı (`revision.b`, `checks_b`) ve kitlenin varyantlara bölünmesi (`split`). `?audience_since=` ile incelenen sürümden bu yana kitlede ne değiştiği |
-| `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409). A/B kampanyasında B varyantı da `b` altında gönderilir |
-| `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle doldurur; metin kaydetmez. A/B kampanyasında iki varyantı ve kişinin alacağı varyantı da döndürür |
+| `POST /api/generations`    | Brief'ten kitle ve taslak üretir; NDJSON akışı (`audience`, `delta`, `done` ya da `error`). Tamamlanan taslak kampanya olarak kaydedilir. Metinler Türkçe ve İngilizcedir (`delta`'da `language`). `ab_test: true` ile Claude iki varyant (A ve B) yazar. Ayrıntı [DECISIONS.md](DECISIONS.md) §15–16, §25 ve §26'da. |
+| `GET /api/campaigns`, `GET /api/campaigns/{id}` | Kampanyalar, en yenisi önce, 20'şerlik sayfalarla (`?page=`, `?status=draft\|approved`); `meta`'da sayfa sayısı ve bütün kampanyalar için toplam, taslak ve onaylı sayıları. Bir kampanyanın son revizyonu, kitlesi ve kitle sürümü, kontrolleri, onaylanabilirliği ve önizleme için örnek kişiler. İngilizce metinler `revision.en` ve `checks.en` altında; `audience.languages` dil başına kişi sayısı. A/B kampanyasında B varyantı (`revision.b`, `checks_b`) ve kitlenin varyantlara bölünmesi (`split`). `?audience_since=` ile incelenen sürümden bu yana kitlede ne değiştiği |
+| `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409). İngilizce metinler `en` altında gönderilir. A/B kampanyasında B varyantı da `b` altında gönderilir |
+| `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle, kişinin alacağı dilde doldurur; metin kaydetmez. Kişinin dilini (`language`: dil, kayıtlı dil, varsayılan mı) döndürür. A/B kampanyasında iki varyantı ve kişinin alacağı varyantı da döndürür |
 | `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Aynı transaction'da mesajları ve kuyruk işlerini yazar. İsteğe bağlı `scheduled_for`: UTC farkı olan bir ISO 8601 zaman, 1 dakika – 30 gün ileri; gönderim o saatte başlar. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16–17 ve §24'te |
 | `POST /api/campaigns/{id}/schedule-cancellation` | Planlanan gönderimi saati gelmeden iptal eder; hiçbir mesaj gönderilmez. Gönderim başladıysa 409 `sending_started` ([DECISIONS.md](DECISIONS.md) §24) |
-| `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, provider çağrıları ve 429'lar, gönderilemeyenlerin nedenleri, bitince provider kayıtlarıyla karşılaştırma, sorunlular önce mesajlar. A/B kampanyasında varyant bazında sonuçlar (`variants`) ve mesaj başına varyant ([DECISIONS.md](DECISIONS.md) §17, §21, §25) |
+| `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, provider çağrıları ve 429'lar, gönderilemeyenlerin nedenleri, bitince provider kayıtlarıyla karşılaştırma, sorunlular önce mesajlar. A/B kampanyasında varyant bazında sonuçlar (`variants`) ve mesaj başına varyant; mesaj başına dil (`language`) ([DECISIONS.md](DECISIONS.md) §17, §21, §25, §26) |
 | `GET /api/metrics` | Bütün kampanyalar için gönderim metrikleri: kanal ve durum bazında mesajlar, denemeler, provider çağrıları (429, yanıtsız, …) ve çağrı hızı, kuyruk ve kuyrukta dönen işler, süresi geçmiş ve sonucu bilinmeyen mesajlar, provider karşılaştırması ([DECISIONS.md](DECISIONS.md) §21). Ekranda: `/system` |
 | `GET /api/health` | Hazır olma: veritabanı (3 sn içinde yanıt vermezse 503 `unhealthy`), kuyruk ve gönderim uyarıları (`degraded`). Canlılık için `/up` |
 
@@ -202,10 +206,14 @@ ai-sessions/         Claude oturum export'ları
 - A/B testleri (`AbVariantTest`): iki varyantın üretimi, düzenlenmesi, kontrolü ve onayı; demo verisinde her kişinin
   tek bir varyant aldığı ve bölmenin dengeli olduğu; yeniden denemede varyantın değişmediği; planlı A/B kampanyasının
   iptali ([DECISIONS.md](DECISIONS.md) §25).
+- Dil testleri (`tests/Unit/LanguageTest.php`, `tests/Feature/LanguageTest.php`): `locale`'in dile çevrilmesi, dilin
+  kitle sürümüne girmesi (eski sürümler değişmeden), her dilin kendi alıcılarıyla kontrolü, her kişiye kendi dilinde
+  gönderim, onaydan sonra değişen dilin mesajı değiştirmemesi, A/B ile planlı gönderimde dil
+  ([DECISIONS.md](DECISIONS.md) §26).
 - `node tests/Browser/generation-check.mjs` (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
   üretim akışının tarayıcı kontrolü. **Geliştirme verisine yazar** (kampanya oluşturur). Kullanıcı testlerin
   geliştirme verisine dokunmamasını istediği için çalıştırılmıyor; ana akış `make e2e` ile ayrı veride sınanıyor.
-- `make e2e`: Playwright testleri (23 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
+- `make e2e`: Playwright testleri (25 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
   - `delivery.spec.ts`: örnek brief, SMS'i düzenleme, onay, takip ekranı ve provider'a ulaşan 2 SMS ile 2 e-posta;
     cevabı kaybolan onay, gönderim sırasında yenileme ve kapanan sekme; 40 aile emojili konu ve 12.000 "ğ"li gövde.
   - `campaign.spec.ts`: yenileme, düzenleme, önizleme, geçersiz düzenleme; iki sekme ve çift tık; inceleme sonrası
@@ -213,7 +221,11 @@ ai-sessions/         Claude oturum export'ları
   - `approval-answer.spec.ts`: gövdesi yarım kalan 200; ilk onay sürerken dönen kontrol; kontrollerden sonra da
     belirsiz kalan onay; cevap gelmeden başka sayfaya geçen kullanıcı orada kalır, gönderim sürer.
   - `campaign-list.spec.ts`: 20'den fazla kampanyayla kampanyalar sayfası; sayfa sayfa her kampanyaya ulaşılması,
-    bütün kampanyalardan sayılan filtre sayıları, yenileme ve geri düğmesinde sayfanın korunması.
+    bütün kampanyalardan sayılan filtre sayıları, yenileme ve geri düğmesinde sayfanın korunması. Bir kampanya
+    API ile üretilir, gerisi izole veritabanında onun kopyalarıdır.
+  - `language.spec.ts`: İngilizce (`en-GB`) ve desteklenmeyen dilli (`de`) iki alıcıyla üretim; önizlemede
+    kişinin alacağı dil ve nedeni; İngilizce SMS'i düzenleyip kaydetme; takip ekranında mesaj başına dil ve
+    provider'a ulaşan, her kişinin kendi dilindeki metinler.
   - `ab.spec.ts`: iki varyantla üretim, B'yi düzenleyip kaydetme, seçilen kişinin varyantını önizleme, onay; takip
     ekranında varyant bazında sonuçlar ve provider'a ulaşan, her kişinin kendi varyantındaki metinler.
   - `scheduled.spec.ts`: New York saatiyle planlanan gönderim (ekranda saat dilimi, sunucuda UTC, saatinden önce
@@ -224,11 +236,12 @@ ai-sessions/         Claude oturum export'ları
   - `monitoring.spec.ts`: gönderim sürerken takip isteklerinin düşmesi ve ağın dönmesi; panoda ve sistem
     sayfasında 429'lar, hazır olma ve provider karşılaştırması; cevap vermeyen metrics ve sağlık kontrolü karşısında
     sistem sayfası (eski "sağlıklı" durumu güncelmiş gibi göstermez).
-  - `interface.spec.ts`: kaydedilmemiş düzenlemeyle sayfadan çıkış; olmayan kampanya adresi.
+  - `interface.spec.ts`: kaydedilmemiş düzenlemeyle sayfadan çıkış; olmayan kampanya adresi; Türkçe harflerin
+    (ğ, İ, ş …) başka bir yazı tipine düşmeden arayüzün yazı tipiyle çizilmesi.
 
   Ortam: ayrı bir Docker projesinde (`campaign-composer-e2e`, kendi volume'leri, host'a port açmadan) çalışır
   ve sonunda silinir; geliştirme verisine dokunmaz. Servisleri, bağlandıkları veritabanının bu ortamınki
-  olduğunu doğrulamadan başlamaz. Kitle senaryosu bu veritabanına kendi alıcılarını yazar ve sonunda siler.
+  olduğunu doğrulamadan başlamaz. Kitle ve dil senaryoları bu veritabanına kendi alıcılarını yazar ve sonunda siler.
 
 ## Deneyler
 

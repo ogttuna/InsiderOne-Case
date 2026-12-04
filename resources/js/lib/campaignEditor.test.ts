@@ -5,7 +5,9 @@ import {
     approvalOutcome,
     audienceChanged,
     hasConflict,
+    copyTexts,
     isDirty,
+    isLanguageDirty,
     isVariantDirty,
     receive,
     reviewAudience,
@@ -13,7 +15,15 @@ import {
 } from '@/lib/campaignEditor';
 import type { Campaign, Texts } from '@/types/campaign';
 
-const texts = (sms: string): Texts => ({ sms: { text: sms }, email: { subject: 'Konu', body: 'Gövde' } });
+const texts = (sms: string, en = 'Hi'): Texts => ({
+    sms: { text: sms },
+    email: { subject: 'Konu', body: 'Gövde' },
+    en: { sms: { text: en }, email: { subject: 'Subject', body: 'Body' } },
+});
+const lengths = {
+    sms: { limit: 160, longest: 0, over: 0, recipients: 2 },
+    email_subject: { limit: 80, longest: 0, over: 0, recipients: 2 },
+};
 
 function campaign(revision: number, sms: string, overrides: Partial<Campaign> = {}): Campaign {
     return {
@@ -32,16 +42,10 @@ function campaign(revision: number, sms: string, overrides: Partial<Campaign> = 
             summary: [],
             version: 'kitle-1',
             counts: { matching: 4, reachable: 3, sms: 2, email: 2, reference_date: '' },
+            languages: { tr: 3, en: 0, fallback: 0 },
             changes: null,
         },
-        checks: {
-            problems: [],
-            lengths: {
-                sms: { limit: 160, longest: 0, over: 0, recipients: 2 },
-                email_subject: { limit: 80, longest: 0, over: 0, recipients: 2 },
-            },
-            missing_values: [],
-        },
+        checks: { problems: [], lengths, missing_values: [], en: { lengths, missing_values: [] } },
         checks_b: null,
         split: null,
         approval: { allowed: true, blockers: [] },
@@ -182,5 +186,26 @@ describe('approvalOutcome', () => {
     it('has no variant B for a campaign with one content', () => {
         const state = receive(null, campaign(1, 'Tek'));
         expect([state.textsB, state.baseTextsB, isVariantDirty(state, 'b')]).toEqual([null, null, false]);
+    });
+
+    it('counts an edit of the English texts as unsaved, in that language only (DECISIONS.md §26)', () => {
+        const saved = receive(null, campaign(1, 'Bir'));
+        const state: EditorState = { ...saved, texts: texts('Bir', 'Hello there') };
+
+        expect(isDirty(state)).toBe(true);
+        expect([
+            isLanguageDirty(state.texts, state.baseTexts, 'tr'),
+            isLanguageDirty(state.texts, state.baseTexts, 'en'),
+        ]).toEqual([false, true]);
+        expect(approvalBlockers(state, campaign(1, 'Bir'), false)).toEqual(['unsaved_changes']);
+    });
+
+    it('copies both languages, so editing the copy leaves the saved English texts alone', () => {
+        const saved = texts('Bir', 'One');
+        const copy = copyTexts(saved);
+        copy.en.sms.text = 'Changed';
+
+        expect([saved.en.sms.text, copy.sms.text]).toEqual(['One', 'Bir']);
+        expect(adopt(null, campaign(1, 'Bir')).texts.en).toEqual(texts('Bir').en);
     });
 });

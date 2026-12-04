@@ -2,14 +2,19 @@
 
 namespace App\Http\Requests;
 
+use App\Generation\Content;
 use App\Generation\Draft;
 use App\Models\Campaign;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Message texts sent by the screen: {"sms": {"text"}, "email": {"subject", "body"}}, the shape the model's draft
- * has. Only the shape is checked here; blank texts, variables and length limits are DraftChecker's job, so an edit
- * gets the same checks as the model's draft.
+ * Message texts sent by the screen, in the shape the model's answer has: Turkish at the top, English under `en`
+ * (DECISIONS.md §26):
+ *
+ *     {"sms": {"text"}, "email": {"subject", "body"}, "en": {"sms": {"text"}, "email": {"subject", "body"}}}
+ *
+ * Only the shape is checked here; blank texts, variables and length limits are DraftChecker's job, so an edit gets
+ * the same checks as the model's draft. Both languages are always sent.
  *
  * An A/B campaign's texts also carry variant B in the same shape under `b` (DECISIONS.md §25): required there,
  * refused for a campaign with one content.
@@ -21,22 +26,38 @@ abstract class DraftTextsRequest extends FormRequest
 
     private const array FIELDS = ['sms.text', 'email.subject', 'email.body'];
 
+    /** Where each language's texts are: Turkish at the top, English under `en`. */
+    private const array LANGUAGES = ['', 'en.'];
+
     /**
      * @return array<string, list<string>>
      */
     protected function draftRules(): array
     {
-        $field = ['present', 'nullable', 'string', 'max:'.self::TEXT_MAX];
-        $rules = array_fill_keys(self::FIELDS, $field);
+        $rules = $this->contentRules('');
 
         if ($this->isAbTest()) {
             $rules['b'] = ['required', 'array'];
-
-            foreach (self::FIELDS as $name) {
-                $rules["b.{$name}"] = $field;
-            }
+            $rules = [...$rules, ...$this->contentRules('b.')];
         } else {
             $rules['b'] = ['prohibited'];
+        }
+
+        return $rules;
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    private function contentRules(string $variant): array
+    {
+        $field = ['present', 'nullable', 'string', 'max:'.self::TEXT_MAX];
+        $rules = ["{$variant}en" => ['required', 'array']];
+
+        foreach (self::LANGUAGES as $language) {
+            foreach (self::FIELDS as $name) {
+                $rules["{$variant}{$language}{$name}"] = $field;
+            }
         }
 
         return $rules;
@@ -49,13 +70,16 @@ abstract class DraftTextsRequest extends FormRequest
     {
         $messages = [];
 
-        foreach (self::FIELDS as $field) {
-            $messages["{$field}.present"] = 'eksik.';
-            $messages["{$field}.string"] = 'metin olmalı.';
-            $messages["{$field}.max"] = 'en fazla :max karakter olabilir.';
-            $messages["b.{$field}.present"] = 'eksik.';
-            $messages["b.{$field}.string"] = 'metin olmalı.';
-            $messages["b.{$field}.max"] = 'en fazla :max karakter olabilir.';
+        foreach (['', 'b.'] as $variant) {
+            foreach (self::LANGUAGES as $language) {
+                foreach (self::FIELDS as $field) {
+                    $messages["{$variant}{$language}{$field}.present"] = 'eksik.';
+                    $messages["{$variant}{$language}{$field}.string"] = 'metin olmalı.';
+                    $messages["{$variant}{$language}{$field}.max"] = 'en fazla :max karakter olabilir.';
+                }
+            }
+            $messages["{$variant}en.required"] = 'İngilizce metinler (en) de gönderilmeli; her kampanya iki dilde yazılır.';
+            $messages["{$variant}en.array"] = 'İngilizce metinler SMS ve e-posta metinlerinden oluşmalı.';
         }
 
         $messages['b.required'] = 'Bu bir A/B kampanyası; B varyantının metinleri de gönderilmeli.';
@@ -65,26 +89,30 @@ abstract class DraftTextsRequest extends FormRequest
         return $messages;
     }
 
-    /**
-     * Empty strings arrive as null (ConvertEmptyStringsToNull); they are blank texts, which the checks report.
-     */
-    public function draft(): Draft
+    /** The texts in every language; in an A/B campaign, variant A. */
+    public function draft(): Content
     {
-        return Draft::normalized(
-            (string) $this->validated('sms.text'),
-            (string) $this->validated('email.subject'),
-            (string) $this->validated('email.body'),
-        );
+        return $this->content('');
     }
 
     /** Variant B of an A/B campaign; null for a campaign with one content. */
-    public function variantB(): ?Draft
+    public function variantB(): ?Content
     {
-        return $this->isAbTest() ? Draft::normalized(
-            (string) $this->validated('b.sms.text'),
-            (string) $this->validated('b.email.subject'),
-            (string) $this->validated('b.email.body'),
-        ) : null;
+        return $this->isAbTest() ? $this->content('b.') : null;
+    }
+
+    /**
+     * Empty strings arrive as null (ConvertEmptyStringsToNull); they are blank texts, which the checks report.
+     */
+    private function content(string $variant): Content
+    {
+        $draft = fn (string $at): Draft => Draft::normalized(
+            (string) $this->validated("{$at}sms.text"),
+            (string) $this->validated("{$at}email.subject"),
+            (string) $this->validated("{$at}email.body"),
+        );
+
+        return new Content($draft($variant), $draft("{$variant}en."));
     }
 
     private function isAbTest(): bool

@@ -1,6 +1,6 @@
 import { computed, reactive, ref } from 'vue';
 import { useNdjsonStream } from '@/composables/useNdjsonStream';
-import type { AudienceCounts, DraftChecks } from '@/types/campaign';
+import type { AudienceCounts, DraftChecks, Language, Texts } from '@/types/campaign';
 
 export type DraftField = 'sms.text' | 'email.subject' | 'email.body';
 
@@ -15,6 +15,8 @@ export interface DeltaEvent {
     type: 'delta';
     /** Which variant the piece belongs to, in an A/B generation (DECISIONS.md §25). */
     variant?: 'a' | 'b';
+    /** Which language's texts the piece belongs to (DECISIONS.md §26): Turkish first, then English. */
+    language: Language;
     field: DraftField;
     text: string;
 }
@@ -23,10 +25,11 @@ export interface DoneEvent {
     type: 'done';
     /** The campaign the checked draft was saved as (revision 1). */
     campaign: { id: number; revision: number };
-    draft: { sms: { text: string }; email: { subject: string; body: string } };
+    /** Turkish texts at the top, English ones under `en`. */
+    draft: Texts;
     checks: DraftChecks;
     /** Variant B of an A/B generation. */
-    draft_b?: { sms: { text: string }; email: { subject: string; body: string } };
+    draft_b?: Texts;
     checks_b?: DraftChecks;
 }
 
@@ -64,9 +67,13 @@ export function useCampaignGeneration() {
     const audience = ref<AudienceEvent | null>(null);
     const result = ref<DoneEvent | null>(null);
     const failure = ref<ErrorEvent | null>(null);
-    const texts = reactive<Record<DraftField, string>>({ 'sms.text': '', 'email.subject': '', 'email.body': '' });
+    const empty = (): Record<DraftField, string> => ({ 'sms.text': '', 'email.subject': '', 'email.body': '' });
+    /** The texts as they stream, per language. */
+    const texts = reactive<Record<Language, Record<DraftField, string>>>({ tr: empty(), en: empty() });
     /** Variant B's texts while an A/B generation streams. */
-    const textsB = reactive<Record<DraftField, string>>({ 'sms.text': '', 'email.subject': '', 'email.body': '' });
+    const textsB = reactive<Record<Language, Record<DraftField, string>>>({ tr: empty(), en: empty() });
+    /** The language whose texts arrived last, while the drafts stream. */
+    const writing = ref<Language | null>(null);
     /** Whether the latest generation asked for two variants. */
     const abTest = ref(false);
 
@@ -77,10 +84,15 @@ export function useCampaignGeneration() {
         return stream.status.value;
     });
 
-    function fill(target: Record<DraftField, string>, draft: DoneEvent['draft'] | null): void {
-        target['sms.text'] = draft?.sms.text ?? '';
-        target['email.subject'] = draft?.email.subject ?? '';
-        target['email.body'] = draft?.email.body ?? '';
+    function fill(target: Record<Language, Record<DraftField, string>>, draft: Texts | null): void {
+        for (const [language, one] of [
+            ['tr', draft],
+            ['en', draft?.en ?? null],
+        ] as const) {
+            target[language]['sms.text'] = one?.sms.text ?? '';
+            target[language]['email.subject'] = one?.email.subject ?? '';
+            target[language]['email.body'] = one?.email.body ?? '';
+        }
     }
 
     function generate(brief: string, withVariants = false): Promise<void> {
@@ -88,6 +100,7 @@ export function useCampaignGeneration() {
         result.value = null;
         failure.value = null;
         abTest.value = withVariants;
+        writing.value = null;
         fill(texts, null);
         fill(textsB, null);
 
@@ -97,16 +110,19 @@ export function useCampaignGeneration() {
                     audience.value = event;
                     break;
                 case 'delta':
-                    (event.variant === 'b' ? textsB : texts)[event.field] += event.text;
+                    (event.variant === 'b' ? textsB : texts)[event.language][event.field] += event.text;
+                    writing.value = event.language;
                     break;
                 case 'done':
                     // The checked draft is authoritative, not the text assembled from the pieces.
                     fill(texts, event.draft);
                     fill(textsB, event.draft_b ?? null);
                     result.value = event;
+                    writing.value = null;
                     break;
                 case 'error':
                     failure.value = event;
+                    writing.value = null;
                     break;
             }
         });
@@ -118,6 +134,7 @@ export function useCampaignGeneration() {
         audience,
         texts,
         textsB,
+        writing,
         abTest,
         result,
         failure,

@@ -13,7 +13,7 @@ namespace App\Audience;
 final readonly class AudienceChanges
 {
     /** The fields that change what is sent, where, or how a message reads (see AudienceState). */
-    public const array FIELDS = ['sms_reachable', 'email_reachable', 'phone', 'email', 'first_name', 'last_name', 'city'];
+    public const array FIELDS = ['sms_reachable', 'email_reachable', 'phone', 'email', 'first_name', 'last_name', 'city', 'language'];
 
     /** How many people of each kind a response lists; the totals are always given. */
     public const int LISTED = 20;

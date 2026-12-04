@@ -42,9 +42,9 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ✅    |
 | 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | ✅    |
-| 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ⬜    |
-| 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
-| 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ⬜    |
+| 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ✅    |
+| 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ✅    |
+| 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ✅    |
 | 18    | Teslim provası                                                         | G · Teslim                             | ⬜    |
 
 Sıranın kimden geldiği ve gerekçesi [DECISIONS.md](../DECISIONS.md) §11'dedir.
@@ -1235,18 +1235,86 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
 
 **Kabul senaryoları:** BN-2
 
-### Aşama 17 · Bonus: kullanıcının diline göre içerik (B-3) ⬜
+### Aşama 17 · Bonus: kullanıcının diline göre içerik (B-3) ✅
 
 **Amaç:** Alıcının diline göre içerik üretmek ve göndermek.
 
 **Kapsam:** Alıcı dili, dil bazında içerik üretimi ve doğrulaması, varsayılan dil.
 
-**Karara bağlanacaklar:** Ö-32
+**Karara bağlananlar:** Ö-32 (DECISIONS §26)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-04; hepsi sahte Claude ve sahte ya da mock provider ile, ücretli çağrı yok):
 
-- [ ] Feature test: farklı dillerdeki alıcılar kendi dillerindeki içeriği alıyor; dili desteklenmeyen alıcıya
-      varsayılan dil gidiyor.
+- [x] **Feature test** (`tests/Feature/LanguageTest.php`, 5 test, 60 doğrulama). Referans veri setinde K1'in dili
+      `en-GB`, K2'ninki boş, K3'ünki `de` yapıldı:
+      - Dil sayıları Türkçe 2, İngilizce 1, varsayılan 2. Önizleme kişinin dilini ve kayıtlı dilini söyler. Onaydan
+        sonra K1'e İngilizce, K2 ile K3'e Türkçe metinler kendi değerleriyle gider; rapordaki mesajlar dili taşır.
+      - K1'in dili `tr` yapılınca kitle sürümü değişir, fark `language` alanını gösterir ve eski sürümle onay 409
+        alır; `EN` yapılınca sürüm eskisine döner. Planlı onaydan sonra dil değişse de K1'e İngilizce gider, mesajlar
+        değişmez.
+      - Her dil kendi alıcılarıyla ölçülür: İngilizce 159 karakterlik SMS geçer, aynı metin Türkçede 161 karakterle
+        reddedilir. `en` gönderilmeyen düzenleme ve boş İngilizce konu 422 alır.
+      - İngilizce metni olmayan eski bir revizyon `invalid_draft` ile onaylanmaz; İngilizce metinler yazılınca onay
+        geçer.
+      - A/B'de K1 A'yı İngilizce, K2 A'yı Türkçe, K3 B'yi Türkçe alır; rapor B'nin İngilizce metnini de verir.
+- [x] **Birim test** (`tests/Unit/LanguageTest.php`, 16 test): `locale`'in dile çevrilmesi (bölgeli kodlar,
+      büyük harf, `_`, boş, desteklenmeyen); yalnızca Türkçe konuşanlardan oluşan kitlenin sürümü dil desteğinden
+      öncekiyle aynı, dil değişince farklı, aynı dilin başka yazılışında aynı; örnek kişilerde önce her dilden ve
+      varsayılandan biri; dil sayıları; bir dili alacak kişiler.
+- [x] **Var olan testler iki dile uyarlandı.** Üretim testleri (`GenerationEndpointTest`, `ClaudeCallTest`,
+      `AbVariantTest`): şema `en`'i ister, `delta` olayları `language` taşır. Geçersiz cevap durumları eklendi:
+      `en` yok, İngilizce alan eksik, İngilizce SMS boş, İngilizce SMS 160'ı aşıyor. `DemoRecipientSeederTest`:
+      3.330 kişi, dillerin dağılımı, telefonların tekliği, yalnızca eksiklerin eklenmesi.
+- [x] **Testler hatayı yakalıyor.** Kod geçici olarak bozuldu, her seferinde geri alındı ve testler yeniden geçti:
+      - `DeliveryScheduler` herkese Türkçe yazınca 3 test kırmızı oldu.
+      - Dil kitle sürümünden çıkarılınca 2 test kırmızı oldu.
+      - İngilizce metin herkesle ölçülünce 2 test kırmızı oldu.
+- [x] **Ekran birimleri** (Vitest, `lib/campaignEditor.test.ts`'e 2 test): yalnızca İngilizce metnin düzenlenmesi
+      kaydedilmemiş değişiklik sayılır ve onayı kapatır, yalnızca o dilde işaretlenir; metinlerin kopyası iki dili de
+      ayrı kopyalar.
+- [x] **İzole tarayıcı testi** (`tests/e2e/language.spec.ts`, referans veri seti ve testin kendi eklediği iki alıcı,
+      geçti): Emma (`en-GB`) ve Hans (`de`).
+      - Üretim ekranında İngilizce sekmesi İngilizce taslağı akarken gösterdi.
+      - Kampanya ekranında dil sayıları İngilizce 1, Türkçe 4, varsayılan 1.
+      - Hans önizlenince ekran Türkçe gideceğini ve „de“nin desteklenmediğini söyledi.
+      - İngilizce SMS düzenlendi; Emma'nın önizlemesi kaydetmeden önce yeni metni gösterdi; kayıt revizyon 2 oldu.
+        Türkçe sekmesindeyken Emma için "İngilizce metni aç" düğmesi İngilizce sekmesini açtı.
+      - Onaydan sonra takip ekranında Emma'nın mesajı `en`, Hans'ınki `tr` işaretliydi. Provider'a Emma'nın
+        düzenlenen İngilizce SMS'i ve İngilizce konusu, Hans'a Türkçe metinler ulaştı.
+- [x] **Yeniden başlatma deneyi, A/B ve dil** (`AB=1 tests/Experiments/scheduled-restart.sh`, izole yığın, 3.330
+      kişilik demo verisi, provider hatasız; kayıtlar `storage/experiments/scheduled-restart/20261204T113838Z-ab/`):
+      RESULT: PASS. Betiğe dil kontrolleri eklendi.
+      - Planlanan kampanyada 2.525 mesaj; 161 kişi İngilizce, 1.485 kişi Türkçe; A 823, B 823 kişi. Dil içinde de
+        dengeli: İngilizcede A 81 / B 80, Türkçede A 742 / B 743 kişi.
+      - Saatten 88 sn önce bütün yığın kapatılıp açıldı; plan, varyant özeti ve dil özeti aynıydı. Saate kadar 36
+        kontrolde provider'a 0 çağrı.
+      - Gönderimden sonra dil ve varyant özetleri aynıydı. Dili kayıtlı dilinden beklenenden farklı mesaj 0; Türkçe
+        alanlar arasında kayıtlı dili boş ya da desteklenmeyen kişiler vardı. Provider kayıtlarının 2.525'inin de
+        metni kendi mesajının dilinde ve varyantındaydı.
+      - `delivery-load.sh`'deki kampanya da iki dilli metinlerle kuruluyor; bu betik bu aşamada çalıştırılmadı.
+- [x] `make check` geçti (çıkış kodu 0): Pint, ESLint, Prettier, Larastan, vue-tsc; PHPUnit 267 test (5.673
+      doğrulama), Vitest 68 test.
+- [x] `make e2e`: 24 test geçti, 1 test atlandı (gerçek Claude ekran testi), 7,2 dk, ilk çalıştırmada. Yeni test:
+      `language.spec.ts`.
+- [x] Geliştirme yığını (`make restart`): migration `2026_12_04_000002` uygulandı, seed 300 İngilizce ve 30 dili
+      boş ya da desteklenmeyen kişi ekledi (3.330 kişi, 7.201 olay). İlk 3.000 kişinin özeti (md5) öncesi ve sonrası
+      aynı. Kampanya (35), revizyon (54) ve mesaj (1.504) sayıları değişmedi; eski mesajların hepsinin dili boş;
+      `jobs` ve `failed_jobs` boş; health `ok`.
+- [x] **Kullanıcının bağımsız kontrolünden sonra** (2026-12-04):
+      - `campaign-list.spec.ts` temiz ortamda kampanyaları hazırlarken 120 sn sınırını aştı (veri hazırken
+        geçiyordu). Her kampanya akışlı üretimle hazırlanıyordu; iki dille üretim uzadı. Şimdi bir kampanya API ile
+        üretiliyor, gerisi izole veritabanında onun kopyası (bütün sütunlar, id'ler hariç); onaylar yine API'den.
+        Kontroller değişmedi. Yeni izole yığında, öncesinde hiç kampanya yokken (1 üretim, 22 kopya) 11,9 sn'de
+        geçti; tam koşuda 11,7 sn (önceki tam koşuda 1,9 dk).
+      - Kullanıcı yazı tipinde Türkçe karakterlerin sorunlu olduğunu buldu. Neden: Instrument Sans yalnızca `latin`
+        alt kümesiyle yükleniyordu; dosyada ğ, İ, ş, Ğ, Ş yoktu (fontTools ile bakıldı). Yazı tipi IBM Plex Sans
+        oldu, `latin` ve `latin-ext` dosyaları repoda (DECISIONS §22); build artık yazı tipi servisine bağlanmıyor.
+        `interface.spec.ts`'e Chromium'un hangi yazı tipiyle çizdiğini soran bir test eklendi. `latin-ext`
+        kuralları geçici olarak çıkarılınca test kırmızı oldu (Türkçe harfler "Liberation Sans" ile çizildi); geri
+        alınınca geçti.
+      - `make check` geçti (PHPUnit 267 test, Vitest 68 test). `make e2e`: 25 test geçti, 1 test atlandı, 5,5 dk.
+- [ ] **Yapılmadı:** iki dili isteyen prompt gerçek Claude ile denenmedi (ücretli çağrı yapılmadı). Ekran
+      görüntüsüyle görsel inceleme yapılmadı; ekranlar yalnızca tarayıcı testiyle sınandı.
 
 **Kabul senaryoları:** BN-3
 

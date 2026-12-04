@@ -14,6 +14,7 @@ use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ExampleBrief;
 use Tests\Support\Race;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -35,7 +36,7 @@ class CampaignConcurrencyTest extends TestCase
         $this->campaign = app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde'),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde')),
         );
     }
 
@@ -67,6 +68,7 @@ class CampaignConcurrencyTest extends TestCase
             'base_revision' => 1,
             'sms' => ['text' => "{$tab}: {{first_name}}"],
             'email' => ['subject' => 'Konu', 'body' => 'Gövde'],
+            'en' => ['sms' => ['text' => 'Hi'], 'email' => ['subject' => 'Subject', 'body' => 'Body']],
         ]));
 
         $race = Race::run('select id from campaigns where id = ? for update', [$this->campaign->id], [$save('A'), $save('B')]);

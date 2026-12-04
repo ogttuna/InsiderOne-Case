@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\DB;
  * whether it can be approved. The audience state shown is recorded (CampaignAudiences); its `version` is what an
  * approval names.
  *
+ * The texts and checks are in every language (§26): Turkish at the top, English under `en`; `audience.languages`
+ * says how many reachable people get each language.
+ *
  * An A/B campaign (§25) also has `revision.b` and `checks_b`, and `split`: how many people, and of them how many SMS
  * and email recipients, each variant has. Before approval that is the split of the current audience; afterwards the
  * one stored on the messages.
@@ -39,7 +42,7 @@ final readonly class CampaignDetails
         $audience = $this->audiences->now($campaign);
         $this->audiences->record($campaign, $audience);
         $counts = $audience->counts();
-        $check = $this->checker->check($revision->draft(), $audience);
+        $check = $this->checker->check($revision->content(), $audience);
         $variantB = $revision->variantB();
         $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
         $blockers = CampaignReview::blockers($campaign, $counts, $check, $checkB);
@@ -63,6 +66,7 @@ final readonly class CampaignDetails
                 'summary' => $rule->describe(),
                 'version' => $audience->version,
                 'counts' => $counts->toArray(),
+                'languages' => $audience->languages(),
                 'changes' => $changes?->toArray(),
             ],
             'checks' => $check->toArray(),
@@ -140,7 +144,7 @@ final readonly class CampaignDetails
             'number' => $revision->number,
             'source' => $revision->source->value,
             'created_at' => $revision->created_at->toIso8601String(),
-            ...$revision->draft()->toArray(),
+            ...$revision->content()->toArray(),
             'b' => $revision->variantB()?->toArray(),
         ];
     }

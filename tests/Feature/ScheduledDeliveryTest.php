@@ -19,6 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
 use Tests\Support\RunsQueue;
+use Tests\Support\Texts;
 use Tests\TestCase;
 
 /**
@@ -55,7 +56,7 @@ class ScheduledDeliveryTest extends TestCase
         $this->campaign = app(CampaignReview::class)->create(
             'Örnek brief',
             SegmentRule::fromArray(ExampleBrief::rule()),
-            Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde'),
+            Texts::same(Draft::normalized('Merhaba {{first_name}}', 'Konu', 'Gövde')),
         );
         $this->at = CarbonImmutable::parse(self::SCHEDULED_UTC);
     }
@@ -202,7 +203,7 @@ class ScheduledDeliveryTest extends TestCase
     {
         $this->approve('2026-12-31T18:30:00+03:00')->assertOk()->assertJsonPath('data.scheduled_for', '2026-12-31T15:30:00+00:00');
 
-        $other = app(CampaignReview::class)->create('İkinci', SegmentRule::fromArray(ExampleBrief::rule()), Draft::normalized('Selam', 'Konu', 'Gövde'));
+        $other = app(CampaignReview::class)->create('İkinci', SegmentRule::fromArray(ExampleBrief::rule()), Texts::same(Draft::normalized('Selam', 'Konu', 'Gövde')));
         $this->approve('2026-12-01T15:31:00Z', $other)->assertOk()->assertJsonPath('data.scheduled_for', '2026-12-01T15:31:00+00:00');
     }
 

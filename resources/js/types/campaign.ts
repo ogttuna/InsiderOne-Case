@@ -1,8 +1,17 @@
 // Shapes of the campaign API (DECISIONS.md §16).
 
-export interface Texts {
+/** The languages messages are written in (DECISIONS.md §26). */
+export type Language = 'tr' | 'en';
+
+/** One language's texts. */
+export interface MessageTexts {
     sms: { text: string };
     email: { subject: string; body: string };
+}
+
+/** A content: Turkish texts at the top, English ones under `en`, as in every request and answer. */
+export interface Texts extends MessageTexts {
+    en: MessageTexts;
 }
 
 export interface AudienceCounts {
@@ -26,10 +35,16 @@ export interface MissingValue {
     recipients: number;
 }
 
-export interface DraftChecks {
-    problems: { field: string; message: string }[];
+/** One language's measurements: lengths with that language's people filled in, and blank values among them. */
+export interface LanguageChecks {
     lengths: { sms: LengthCheck; email_subject: LengthCheck };
     missing_values: MissingValue[];
+}
+
+/** Turkish measurements at the top, English under `en`; problems name their field (`sms.text`, `en.sms.text`). */
+export interface DraftChecks extends LanguageChecks {
+    problems: { field: string; message: string }[];
+    en: LanguageChecks;
 }
 
 export interface Member {
@@ -41,10 +56,15 @@ export interface Member {
     email: string | null;
     sms_reachable: boolean;
     email_reachable: boolean;
+    /** The stored locale as it is; null in an audience stored before languages existed. */
+    locale: string | null;
+    /** The language this person's messages are written in. */
+    language: Language;
 }
 
 /** The member fields that change what is sent, where, or how a message reads. */
-export type MemberField = 'sms_reachable' | 'email_reachable' | 'phone' | 'email' | 'first_name' | 'last_name' | 'city';
+export type MemberField =
+    'sms_reachable' | 'email_reachable' | 'phone' | 'email' | 'first_name' | 'last_name' | 'city' | 'language';
 
 /** What changed between the audience state the screen reviewed (`since`) and the current one (`version`). */
 export interface AudienceChanges {
@@ -83,6 +103,8 @@ export interface Campaign {
         summary: string[];
         version: string;
         counts: AudienceCounts;
+        /** Reachable people per language; `fallback`: of them, Turkish only because their locale is blank or unsupported. */
+        languages: { tr: number; en: number; fallback: number };
         changes: AudienceChanges | null;
     };
     checks: DraftChecks;
@@ -121,10 +143,21 @@ export interface Rendered {
     email: { subject: string; subject_length: number; subject_limit: number; body: string };
 }
 
+/** The language a previewed person gets, and why. */
+export interface RecipientLanguage {
+    code: Language;
+    label: string;
+    locale: string | null;
+    /** Turkish only because the stored locale is blank or not a supported language. */
+    fallback: boolean;
+}
+
 export interface Preview {
     audience_version: string;
     checks: DraftChecks;
     recipient: Member | null;
+    language: RecipientLanguage | null;
+    /** The person's messages, in their language. */
     rendered: Rendered | null;
     /** A/B campaigns only. */
     checks_b?: DraftChecks;
