@@ -1,10 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router';
 import AudienceChangesPanel from '@/components/AudienceChangesPanel.vue';
 import StateMessage from '@/components/StateMessage.vue';
 import { useCampaign } from '@/composables/useCampaign';
 import { BLOCKER_TEXT } from '@/lib/campaignEditor';
+import {
+    browserTimeZone,
+    formatInZone,
+    fromLocalInput,
+    latestTime,
+    MIN_LEAD_MS,
+    scheduleProblem,
+    suggestedTime,
+    toLocalInput,
+    utcOffset,
+    zoneLabel,
+} from '@/lib/schedule';
 import { textLength } from '@/lib/textLength';
 import type { LengthCheck, Member } from '@/types/campaign';
 
@@ -40,9 +52,44 @@ const {
 const router = useRouter();
 const approved = computed(() => campaign.value?.status === 'approved');
 
-/** An approval queues the messages; follow the delivery on its own screen. */
+/** Set once this screen is gone: a late answer must not take the user away from where they went. */
+let left = false;
+
+// When delivery starts (DECISIONS.md §24): at approval, or at a time the user picks on their own clock. The zone is
+// always named; the server gets the absolute time.
+const zone = browserTimeZone();
+const timing = ref<'now' | 'later'>('now');
+const sendAtInput = ref('');
+const clock = ref(new Date());
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+const sendAt = computed(() => (timing.value === 'later' ? fromLocalInput(sendAtInput.value) : null));
+const scheduleError = computed(() => (timing.value === 'later' ? scheduleProblem(sendAt.value, clock.value) : null));
+/** The time typed does not exist on that day (summer time starts): the clock moves it forward. */
+const shifted = computed(() => sendAt.value !== null && toLocalInput(sendAt.value) !== sendAtInput.value.slice(0, 16));
+const earliestInput = computed(() => toLocalInput(new Date(clock.value.getTime() + MIN_LEAD_MS + 60_000)));
+const latestInput = computed(() => toLocalInput(latestTime(clock.value)));
+
+function chooseLater(): void {
+    clearSaveError('scheduled_for');
+    if (sendAtInput.value === '') {
+        sendAtInput.value = toLocalInput(suggestedTime(new Date()));
+    }
+}
+
+function utcText(at: Date | string): string {
+    return `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/**
+ * An approval queues the messages; follow the delivery on its own screen, but only from this screen. If the user has
+ * gone elsewhere meanwhile, they stay there: the approval itself is never cancelled and its delivery goes on.
+ */
 async function approveAndFollow(): Promise<void> {
-    if (await approve()) {
+    clock.value = new Date();
+    if (scheduleError.value !== null) {
+        return;
+    }
+    if ((await approve(sendAt.value?.toISOString() ?? null)) && !left) {
         await router.push({ name: 'delivery', params: { id: props.id } });
     }
 }
@@ -107,11 +154,14 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('Kaydedilmemiş değişi
 
 onMounted(() => {
     void load();
+    clockTimer = setInterval(() => (clock.value = new Date()), 15_000);
     window.addEventListener('beforeunload', warnBeforeUnload);
     document.addEventListener('visibilitychange', onVisible);
 });
 
 onBeforeUnmount(() => {
+    left = true;
+    clearInterval(clockTimer);
     window.removeEventListener('beforeunload', warnBeforeUnload);
     document.removeEventListener('visibilitychange', onVisible);
     dispose();
@@ -451,6 +501,17 @@ onBeforeUnmount(() => {
                             new Date(campaign.approved_at ?? '').toLocaleString('tr-TR')
                         }}). Metinler artık değiştirilemez; önizleme onaylanan kitleyle yapılır.
                     </p>
+                    <p v-if="campaign.scheduled_for" data-testid="approved-schedule" class="text-sm">
+                        <template v-if="campaign.schedule_cancelled_at">
+                            {{ formatInZone(campaign.scheduled_for, zone) }} için planlanan gönderim iptal edildi;
+                            hiçbir mesaj gönderilmedi.
+                        </template>
+                        <template v-else>
+                            Gönderim <strong>{{ formatInZone(campaign.scheduled_for, zone) }}</strong> ({{
+                                zoneLabel(new Date(campaign.scheduled_for), zone)
+                            }}) için planlandı.
+                        </template>
+                    </p>
                     <RouterLink
                         :to="{ name: 'delivery', params: { id: campaign.id } }"
                         data-testid="delivery-link"
@@ -466,14 +527,88 @@ onBeforeUnmount(() => {
                     </p>
                 </template>
                 <template v-else>
+                    <fieldset data-testid="send-timing" class="space-y-2" :disabled="approving">
+                        <legend class="label">Gönderim zamanı</legend>
+                        <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                            <label class="flex items-center gap-2">
+                                <input
+                                    v-model="timing"
+                                    type="radio"
+                                    name="send-timing"
+                                    value="now"
+                                    data-testid="send-now"
+                                    @change="clearSaveError('scheduled_for')"
+                                />
+                                Onaylayınca hemen gönder
+                            </label>
+                            <label class="flex items-center gap-2">
+                                <input
+                                    v-model="timing"
+                                    type="radio"
+                                    name="send-timing"
+                                    value="later"
+                                    data-testid="send-later"
+                                    @change="chooseLater"
+                                />
+                                İleri bir tarih ve saate planla
+                            </label>
+                        </div>
+                        <div v-if="timing === 'later'" class="space-y-1.5">
+                            <label for="send-at" class="label">Tarih ve saat</label>
+                            <input
+                                id="send-at"
+                                v-model="sendAtInput"
+                                data-testid="send-at"
+                                type="datetime-local"
+                                step="60"
+                                :min="earliestInput"
+                                :max="latestInput"
+                                class="field max-w-xs"
+                                :aria-invalid="scheduleError !== null"
+                                aria-describedby="send-at-zone"
+                                @input="clearSaveError('scheduled_for')"
+                            />
+                            <p id="send-at-zone" data-testid="send-at-zone" class="hint">
+                                Saat dilimi: <strong>{{ zone }} ({{ utcOffset(clock, zone) }})</strong>, bu tarayıcının
+                                saati. En az 1 dakika, en çok 30 gün ileri bir zaman seçilebilir.
+                            </p>
+                            <p
+                                v-if="sendAt && scheduleError === null"
+                                data-testid="send-at-summary"
+                                class="text-sm text-stone-700"
+                            >
+                                Gönderim <strong>{{ formatInZone(sendAt, zone) }}</strong> ({{
+                                    zoneLabel(sendAt, zone)
+                                }}; {{ utcText(sendAt) }}) başlar. O saate kadar hiçbir mesaj gönderilmez ve plan iptal
+                                edilebilir; 60 dakikalık gönderim süresi o saatte başlar.
+                            </p>
+                            <p v-if="shifted" data-testid="send-at-shifted" class="text-xs text-amber-800">
+                                Seçtiğiniz saat o gün saat değişikliği nedeniyle yok; gönderim yukarıdaki saatte başlar.
+                            </p>
+                            <ul
+                                v-if="scheduleError || saveErrors.scheduled_for"
+                                data-testid="send-at-error"
+                                class="space-y-0.5 text-xs text-red-700"
+                            >
+                                <li v-if="scheduleError">{{ scheduleError }}</li>
+                                <li v-for="error in saveErrors.scheduled_for ?? []" :key="error">{{ error }}</li>
+                            </ul>
+                        </div>
+                    </fieldset>
                     <button
                         type="button"
                         data-testid="approve"
-                        :disabled="blockers.length > 0"
+                        :disabled="blockers.length > 0 || scheduleError !== null"
                         class="btn btn-approve"
                         @click="approveAndFollow"
                     >
-                        {{ approving ? 'Onaylanıyor…' : `Onayla (revizyon ${editor.baseRevision})` }}
+                        {{
+                            approving
+                                ? 'Onaylanıyor…'
+                                : timing === 'later'
+                                  ? `Onayla ve planla (revizyon ${editor.baseRevision})`
+                                  : `Onayla ve gönder (revizyon ${editor.baseRevision})`
+                        }}
                     </button>
                     <ul
                         v-if="blockers.length"
@@ -488,7 +623,12 @@ onBeforeUnmount(() => {
                         Onay, son kaydedilen metne ve incelediğiniz kitleye verilir:
                         {{ campaign.audience.counts.matching }} kişi; {{ campaign.audience.counts.sms }} SMS,
                         {{ campaign.audience.counts.email }} e-posta alıcısı. Onay anında kitle farklıysa onay verilmez
-                        ve değişiklikler gösterilir. Onaylanınca mesajlar hemen kuyruğa alınır ve gönderim başlar.
+                        ve değişiklikler gösterilir.
+                        {{
+                            timing === 'later'
+                                ? 'Onaylanınca mesajlar kuyruğa alınır ve seçtiğiniz saati bekler.'
+                                : 'Onaylanınca mesajlar hemen kuyruğa alınır ve gönderim başlar.'
+                        }}
                     </p>
                 </template>
             </section>

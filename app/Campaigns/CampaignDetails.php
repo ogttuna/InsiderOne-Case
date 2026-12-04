@@ -46,6 +46,8 @@ final readonly class CampaignDetails
             'revision' => self::revision($revision),
             'approved_revision' => $campaign->approved_revision,
             'approved_at' => $campaign->approved_at?->toIso8601String(),
+            'scheduled_for' => $campaign->scheduled_for?->toIso8601String(),
+            'schedule_cancelled_at' => $campaign->schedule_cancelled_at?->toIso8601String(),
             'approved_audience' => self::approvedAudience($campaign->approvedAudience),
             'audience' => [
                 'rule' => $rule->toArray(),

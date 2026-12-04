@@ -5,12 +5,14 @@ namespace App\Campaigns;
 use App\Audience\AudienceCount;
 use App\Audience\SegmentRule;
 use App\Delivery\DeliveryScheduler;
+use App\Delivery\MessageSender;
 use App\Enums\CampaignStatus;
 use App\Enums\RevisionSource;
 use App\Generation\Draft;
 use App\Generation\DraftCheck;
 use App\Generation\DraftChecker;
 use App\Models\Campaign;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -24,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  *   reviewed one (the same people, channels, addresses and message values), the texts still pass the checks and
  *   someone can be reached. The approved audience is stored person by person, and in the same transaction one
  *   message per person and channel is written and queued (DeliveryScheduler): all of it, or nothing.
+ * - An approval may name a later time for the delivery (§24). Everything above happens at approval all the same; the
+ *   messages only wait for their time. Until then the schedule can be cancelled, never once a message was tried.
  *
  * Edits and approvals lock the campaign row first, so two requests for the same campaign run one after the other:
  * of two simultaneous approvals exactly one succeeds, and of two simultaneous edits on the same revision exactly
@@ -41,6 +45,7 @@ final readonly class CampaignReview
         private DraftChecker $checker,
         private CampaignAudiences $audiences,
         private DeliveryScheduler $scheduler,
+        private MessageSender $sender,
     ) {}
 
     public function create(string $brief, SegmentRule $rule, Draft $draft): Campaign
@@ -99,9 +104,9 @@ final readonly class CampaignReview
     /**
      * @throws CampaignRejected
      */
-    public function approve(Campaign $campaign, int $revision, string $audienceVersion): Campaign
+    public function approve(Campaign $campaign, int $revision, string $audienceVersion, ?CarbonImmutable $scheduledFor = null): Campaign
     {
-        return DB::transaction(function () use ($campaign, $revision, $audienceVersion): Campaign {
+        return DB::transaction(function () use ($campaign, $revision, $audienceVersion, $scheduledFor): Campaign {
             $campaign = $this->lock($campaign);
 
             if ($campaign->isApproved()) {
@@ -136,8 +141,41 @@ final readonly class CampaignReview
             $campaign->approved_revision = $revision;
             $campaign->approved_audience_id = $this->audiences->record($campaign, $audience);
             $campaign->approved_at = now()->toImmutable();
+            $campaign->scheduled_for = $scheduledFor;
             $campaign->save();
-            $this->scheduler->schedule($campaign, $audience, $draft);
+            $this->scheduler->schedule($campaign, $audience, $draft, $scheduledFor ?? $campaign->approved_at);
+
+            return $campaign;
+        });
+    }
+
+    /**
+     * Cancels a scheduled delivery before its time (§24): every message ends as skipped and nothing is ever sent.
+     * Refused once the time has come or any message was tried; a cancellation already made is simply returned, so
+     * asking again after a lost answer is safe.
+     *
+     * @throws CampaignRejected
+     */
+    public function cancelSchedule(Campaign $campaign): Campaign
+    {
+        return DB::transaction(function () use ($campaign): Campaign {
+            $campaign = $this->lock($campaign);
+
+            if ($campaign->schedule_cancelled_at !== null) {
+                return $campaign;
+            }
+
+            if (! $campaign->isApproved() || $campaign->scheduled_for === null) {
+                throw CampaignRejected::notScheduled($campaign);
+            }
+
+            // Thrown inside the transaction: messages already marked by cancelUnstarted() are rolled back.
+            if (! now()->lessThan($campaign->scheduled_for) || ! $this->sender->cancelUnstarted($campaign->id)) {
+                throw CampaignRejected::sendingStarted($campaign);
+            }
+
+            $campaign->schedule_cancelled_at = now()->toImmutable();
+            $campaign->save();
 
             return $campaign;
         });

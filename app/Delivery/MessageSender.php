@@ -9,6 +9,7 @@ use App\Models\Message;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
+use LogicException;
 
 /**
  * One attempt to deliver one approved message (DECISIONS.md §17-§19). A job may run more than once (T-15), even on
@@ -19,16 +20,16 @@ use Illuminate\Support\Sleep;
  *    number; a run that finds the message being sent by another one, or loses the claim, comes back later instead
  *    of calling beside it. A message being sent by a run that stopped has its last call looked up, not repeated,
  *    once its attempts are used up.
- * 3. Never before the message's backoff or the provider's Retry-After, and only with a slot of the channel's shared
- *    rate limit.
+ * 3. Never before the delivery's start (the approval, or the time it was scheduled for), the message's backoff or the
+ *    provider's Retry-After, and only with a slot of the channel's shared rate limit.
  * 4. Right before the call, after any wait, the person's current consent and address are checked. If the channel may
  *    no longer be used, or the address is not the approved one, the message is skipped. Nobody is ever added.
  * 5. The call carries the message's idempotency key: the provider accepts a key once, so a repeated call can never
  *    deliver the message twice. A call without a usable answer is followed by a status lookup by that key.
  * 6. Temporary failures are retried with exponential backoff. A 429, from a call or a lookup, pauses the whole
  *    channel for the provider's Retry-After, which is never shortened. A wait that would end after the delivery
- *    deadline ends the message now instead, and so does a run that starts after it. Permanent failures are not
- *    retried.
+ *    deadline (counted from the delivery's start) ends the message now instead, and so does a run that starts after
+ *    it. Permanent failures are not retried.
  *
  * "Failed" and "skipped" claim the provider never accepted the message. Once a call went unanswered that claim
  * cannot be made any more: the call may still be under way at the provider (a lookup right after a timeout can miss
@@ -45,6 +46,8 @@ final readonly class MessageSender
     public const string SKIP_ADDRESS_CHANGED = 'address_changed';
 
     public const string SKIP_DELETED = 'recipient_deleted';
+
+    public const string SKIP_SCHEDULE_CANCELLED = 'schedule_cancelled';
 
     public function __construct(
         private ProviderClient $provider,
@@ -137,6 +140,37 @@ final readonly class MessageSender
         }
 
         return $this->record($message->refresh(), $attempt, $answer);
+    }
+
+    /**
+     * The marketer cancelled a scheduled delivery before its time (DECISIONS.md §24): every message of the campaign
+     * ends as skipped, never tried. All or nothing: false when any message was already tried or changed, and then the
+     * caller rolls back. Runs in the caller's transaction, which holds the campaign's lock.
+     *
+     * A run that claims an attempt at the same moment races on the same rows: if its claim commits first, this
+     * update misses that message and the cancellation is refused; if this update comes first, the claim finds the
+     * message final and calls nobody. Jobs that run later find their message final and leave.
+     */
+    public function cancelUnstarted(int $campaignId): bool
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('A cancellation must run in the transaction that holds the campaign.');
+        }
+
+        $total = Message::query()->where('campaign_id', $campaignId)->count();
+        $cancelled = Message::query()
+            ->where('campaign_id', $campaignId)
+            ->where('status', MessageStatus::Queued)
+            ->where('attempts', 0)
+            ->update([
+                'status' => MessageStatus::Skipped,
+                'skip_reason' => self::SKIP_SCHEDULE_CANCELLED,
+                'finished_at' => now(),
+                'next_attempt_at' => null,
+                'updated_at' => now(),
+            ]);
+
+        return $total > 0 && $cancelled === $total;
     }
 
     /**
@@ -294,16 +328,16 @@ final readonly class MessageSender
     }
 
     /**
-     * Seconds until the message may be tried again, or null when it may be now. A wait under `max_slot_wait_ms` is
-     * slept here instead.
+     * Seconds until the message may be tried: not before the delivery's start, nor before its backoff or Retry-After.
+     * Null when it may be now. A wait under `max_slot_wait_ms` is slept here instead.
      */
     private function untilDue(Message $message): ?int
     {
-        if ($message->next_attempt_at === null) {
-            return null;
-        }
+        $due = $message->next_attempt_at === null || $message->next_attempt_at->lessThan($message->not_before)
+            ? $message->not_before
+            : $message->next_attempt_at;
 
-        $left = (int) $message->next_attempt_at->getPreciseTimestamp(6) - (int) now()->getPreciseTimestamp(6);
+        $left = (int) $due->getPreciseTimestamp(6) - (int) now()->getPreciseTimestamp(6);
 
         if ($left <= 0) {
             return null;
@@ -319,11 +353,12 @@ final readonly class MessageSender
     }
 
     /**
-     * Whether $seconds from now is past the delivery deadline, `job_deadline_minutes` after the approval.
+     * Whether $seconds from now is past the delivery deadline, `job_deadline_minutes` after the delivery's start: the
+     * approval, or the time it was scheduled for (§24). A delivery waiting for its time is never late.
      */
     private function pastDeadline(Message $message, int $seconds): bool
     {
-        return now()->addSeconds($seconds)->greaterThan($message->created_at->addMinutes((int) config('delivery.job_deadline_minutes')));
+        return now()->addSeconds($seconds)->greaterThan($message->not_before->addMinutes((int) config('delivery.job_deadline_minutes')));
     }
 
     /**

@@ -89,10 +89,55 @@ test('an approval still unknown after the checks stays unknown; approving again 
 
     // The first request arrives after all; then the marketer approves again. The campaign is approved once, and
     // the second answer ("already approved") is recognised as the first approval's outcome.
-    expect((await request.post(`/api/campaigns/${campaign}/approval`, { data: held, headers: SAME_ORIGIN })).status()).toBe(
-        200,
-    );
+    expect(
+        (await request.post(`/api/campaigns/${campaign}/approval`, { data: held, headers: SAME_ORIGIN })).status(),
+    ).toBe(200);
     await page.getByTestId('approve').click();
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
     expect(approvals).toBe(2);
 });
+
+test('leaving while the approval answer is on its way keeps the user where they went; delivery goes on', async ({
+    page,
+    request,
+}) => {
+    const campaign = await generate(page);
+    // The server approves at once; its answer reaches the screen only once the user has gone elsewhere.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let answered = false;
+    await page.route(`**/api/campaigns/${campaign}/approval`, async (route: Route) => {
+        const response = await route.fetch();
+        await released;
+        await route.fulfill({ response });
+        answered = true;
+    });
+
+    await page.getByTestId('approve').click();
+    await expect
+        .poll(async () => ((await (await request.get(`/api/campaigns/${campaign}`)).json()) as Campaign).data.status)
+        .toBe('approved');
+    await page.getByTestId('nav-system').click();
+    await expect(page).toHaveURL('/system');
+
+    release();
+    await expect.poll(() => answered).toBe(true);
+    // Time for a late navigation to happen, if it were going to.
+    await page.waitForTimeout(2_000);
+    await expect(page).toHaveURL('/system');
+    await expect(page.getByTestId('system-health')).toBeVisible();
+
+    // The approval stands and its delivery runs to the end without the screen.
+    await expect
+        .poll(
+            async () =>
+                ((await (await request.get(`/api/campaigns/${campaign}/delivery`)).json()) as Delivery).data.state,
+            { timeout: 60_000 },
+        )
+        .toBe('done');
+    const delivery = ((await (await request.get(`/api/campaigns/${campaign}/delivery`)).json()) as Delivery).data;
+    expect([delivery.channels.sms.sent, delivery.channels.email.sent]).toEqual([2, 2]);
+});
+
+type Campaign = { data: { status: string } };
+type Delivery = { data: { state: string; channels: Record<'sms' | 'email', { sent: number }> } };

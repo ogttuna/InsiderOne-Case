@@ -10,6 +10,7 @@ use App\Generation\MessageTemplate;
 use App\Jobs\SendMessage;
 use App\Models\Campaign;
 use App\Models\Message;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -22,12 +23,16 @@ use LogicException;
  *
  * One message per person and channel that the approved audience reaches, with the approved revision filled in with
  * that person's approved values: exactly what the preview of the approved campaign shows. No one else is ever added.
+ *
+ * Every message carries when its delivery starts (`not_before`, §24): the approval, or the time the delivery was
+ * scheduled for. A scheduled delivery's jobs are queued with that delay, in the database like everything else, so a
+ * restart loses nothing; MessageSender never calls before that time anyway, and counts the deadline from it.
  */
 final readonly class DeliveryScheduler
 {
     private const int CHUNK = 500;
 
-    public function schedule(Campaign $campaign, AudienceState $audience, Draft $draft): int
+    public function schedule(Campaign $campaign, AudienceState $audience, Draft $draft, CarbonImmutable $startsAt): int
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('Messages and their jobs must be written in the approval transaction.');
@@ -43,6 +48,7 @@ final readonly class DeliveryScheduler
                 'recipient_id' => $member['id'],
                 'recipient_name' => trim("{$member['first_name']} {$member['last_name']}"),
                 'status' => MessageStatus::Queued->value,
+                'not_before' => $startsAt,
                 'created_at' => $now,
                 'updated_at' => $now,
             ];
@@ -64,9 +70,12 @@ final readonly class DeliveryScheduler
         }
 
         $queue = Queue::connection('database');
+        $delayed = $startsAt->isFuture();
         Message::query()->where('campaign_id', $campaign->id)->orderBy('id')->pluck('id')
             ->chunk(self::CHUNK)
-            ->each(fn ($ids) => $queue->bulk($ids->map(fn (int $id): SendMessage => new SendMessage($id))->values()->all()));
+            ->each(fn ($ids) => $queue->bulk($ids->map(
+                fn (int $id): SendMessage => $delayed ? (new SendMessage($id))->delay($startsAt) : new SendMessage($id),
+            )->values()->all()));
 
         return count($rows);
     }

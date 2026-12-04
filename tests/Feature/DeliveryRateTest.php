@@ -42,7 +42,7 @@ class DeliveryRateTest extends TestCase
             ]);
             $message = DB::table('messages')->insertGetId([
                 'campaign_id' => $campaign->id, 'recipient_id' => $recipient, 'recipient_name' => "Hız {$i}", 'channel' => 'sms',
-                'address' => $phone, 'body' => 'Merhaba', 'idempotency_key' => (string) Str::uuid(), 'status' => 'queued',
+                'address' => $phone, 'body' => 'Merhaba', 'idempotency_key' => (string) Str::uuid(), 'status' => 'queued', 'not_before' => now(),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             $provider->sends($phone, 'lose');

@@ -13,9 +13,10 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 > - canlı takip, metrics, health ve arayüz.
 >
 > Açık kalanlar: yük deneyinin 3. çalıştırmasındaki hatanın nedeni bilinmiyor (DECISIONS.md §18); metrics ve
-> health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14) tamamlandı: her push
-> ve pull request'te `make check` ve `make e2e` GitHub Actions'ta çalışır. Aşamalar ve kanıtları için
-> [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14) ve zamanlanmış
+> gönderim (Aşama 15) tamamlandı: her push ve pull request'te `make check` ve `make e2e` GitHub Actions'ta çalışır;
+> onayda gönderim ileri bir tarih ve saate planlanabilir, saati gelmeden iptal edilebilir (sınırlamaları
+> [DECISIONS.md](DECISIONS.md) §24'te). Aşamalar ve kanıtları için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
 
 ## Belgeler
 
@@ -40,7 +41,10 @@ Uygulama <http://localhost:8000> adresinde açılır; yalnızca bu makineden eri
 başka sitelerden gelen yazma isteklerini reddeder ([DECISIONS.md](DECISIONS.md) §16). İlk açılışta şunlar otomatik yapılır: Composer bağımlılıkları,
 `npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi.
 
-Onaylanan kampanyanın mesajları mock provider'a gider; gönderim `/campaigns/{id}/delivery` ekranında izlenir.
+Onaylanan kampanyanın mesajları mock provider'a gider; gönderim `/campaigns/{id}/delivery` ekranında izlenir. Onayda
+gönderim hemen başlatılabilir ya da ileri bir tarih ve saate (1 dakika – 30 gün) planlanabilir. Saat, tarayıcının
+saat dilimine göre seçilir ve ekranda bu dilim yazar. Planlanan gönderim, saati gelene kadar takip ekranından iptal
+edilebilir.
 Provider'ın aldıkları <http://localhost:8090/v1/messages> adresinde (`?campaign_id=` ile süzülür), çağrı
 istatistikleri <http://localhost:8090/_stats> adresinde görünür. Provider hataları `PROVIDER_*` ortam
 değişkenleriyle ya da `PUT /_control` ile açılır (`docker/mock-provider/provider.mjs`).
@@ -142,7 +146,8 @@ Servisler:
 | `GET /api/campaigns`, `GET /api/campaigns/{id}` | Son kampanyalar; bir kampanyanın son revizyonu, kitlesi ve kitle sürümü, kontrolleri, onaylanabilirliği ve önizleme için örnek kişiler. `?audience_since=` ile incelenen sürümden bu yana kitlede ne değiştiği |
 | `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409) |
 | `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle doldurur; metin kaydetmez |
-| `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Aynı transaction'da mesajları ve kuyruk işlerini yazar. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16–17'de |
+| `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Aynı transaction'da mesajları ve kuyruk işlerini yazar. İsteğe bağlı `scheduled_for`: UTC farkı olan bir ISO 8601 zaman, 1 dakika – 30 gün ileri; gönderim o saatte başlar. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16–17 ve §24'te |
+| `POST /api/campaigns/{id}/schedule-cancellation` | Planlanan gönderimi saati gelmeden iptal eder; hiçbir mesaj gönderilmez. Gönderim başladıysa 409 `sending_started` ([DECISIONS.md](DECISIONS.md) §24) |
 | `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, provider çağrıları ve 429'lar, gönderilemeyenlerin nedenleri, bitince provider kayıtlarıyla karşılaştırma, sorunlular önce mesajlar ([DECISIONS.md](DECISIONS.md) §17, §21) |
 | `GET /api/metrics` | Bütün kampanyalar için gönderim metrikleri: kanal ve durum bazında mesajlar, denemeler, provider çağrıları (429, yanıtsız, …) ve çağrı hızı, kuyruk ve kuyrukta dönen işler, süresi geçmiş ve sonucu bilinmeyen mesajlar, provider karşılaştırması ([DECISIONS.md](DECISIONS.md) §21). Ekranda: `/system` |
 | `GET /api/health` | Hazır olma: veritabanı (3 sn içinde yanıt vermezse 503 `unhealthy`), kuyruk ve gönderim uyarıları (`degraded`). Canlılık için `/up` |
@@ -180,16 +185,22 @@ ai-sessions/         Claude oturum export'ları
   `ChannelRateLimiterRaceTest`): provider HTTP katmanında taklit edilir, işler Laravel'in gerçek worker'ıyla
   çalışır. Kapsam [DECISIONS.md](DECISIONS.md)
   §17–19 ve [docs/PLAN.md](docs/PLAN.md) Aşama 8, 10, 11'de.
+- Zamanlanmış gönderim testleri (`ScheduledDeliveryTest`, `ScheduleCancellationRaceTest`): saat testin
+  kontrolündedir. Saatinden önce çağrı olmadığı, sürenin planlanan saatte başladığı ve iptalin hepsi-ya-da-hiçbiri
+  işlediği sınanır. İptal ile o saatte çalışan worker iki ayrı süreçte yarıştırılır ([DECISIONS.md](DECISIONS.md)
+  §24).
 - `node tests/Browser/generation-check.mjs` (`make up` açıkken; makinede Node 24 ve Google Chrome gerekir):
   üretim akışının tarayıcı kontrolü. **Geliştirme verisine yazar** (kampanya oluşturur). Kullanıcı testlerin
   geliştirme verisine dokunmamasını istediği için çalıştırılmıyor; ana akış `make e2e` ile ayrı veride sınanıyor.
-- `make e2e`: Playwright testleri (18 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
+- `make e2e`: Playwright testleri (21 test; gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
   - `delivery.spec.ts`: örnek brief, SMS'i düzenleme, onay, takip ekranı ve provider'a ulaşan 2 SMS ile 2 e-posta;
     cevabı kaybolan onay, gönderim sırasında yenileme ve kapanan sekme; 40 aile emojili konu ve 12.000 "ğ"li gövde.
   - `campaign.spec.ts`: yenileme, düzenleme, önizleme, geçersiz düzenleme; iki sekme ve çift tık; inceleme sonrası
     değişen kitle; başka origin'lerden onay ve düzenleme denemesi.
   - `approval-answer.spec.ts`: gövdesi yarım kalan 200; ilk onay sürerken dönen kontrol; kontrollerden sonra da
-    belirsiz kalan onay.
+    belirsiz kalan onay; cevap gelmeden başka sayfaya geçen kullanıcı orada kalır, gönderim sürer.
+  - `scheduled.spec.ts`: New York saatiyle planlanan gönderim (ekranda saat dilimi, sunucuda UTC, saatinden önce
+    çağrı yok, iptal); geçmiş bir zamanın ekranda reddedilmesi.
   - `generation.spec.ts`: ekranda "Mock" modu; desteklenmeyen ve belirsiz brief'lerin listelenmesi.
   - `generation-leave.spec.ts`: üretim sürerken (kitle hazırlanırken ve içerik akarken) başka kampanyaya geçmek:
     istek iptal edilir, Claude çağrısı kesilir, kampanya kaydedilmez, açılan sayfa değişmez.
@@ -205,7 +216,7 @@ ai-sessions/         Claude oturum export'ları
 ## Deneyler
 
 Mimarinin iki varsayımı, üzerine özellik yazılmadan önce denendi; gönderim hattı da yük, hata ve çökme altında
-denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10 ve 11'de.
+denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10, 11 ve 15'te.
 
 | Deney                                   | Nasıl çalıştırılır                                                                                                                              |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -213,6 +224,7 @@ denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10 ve 11'de.
 | Worker çökmesi (SIGKILL)                | `tests/Experiments/worker-crash.sh [tries]`                                                                                                     |
 | Streaming (sahte Claude servisi ile)    | Deney sayfası Aşama 6'da gerçek üretim ekranı gelince kaldırıldı; sonuçları PLAN Aşama 3'te                                                     |
 | Gönderim: yük, hata, çökme, hız sınırı  | `tests/Experiments/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tamamı, iki kampanya; kayıtları `storage/experiments/`'te kalır)    |
+| Zamanlanmış gönderim ve yeniden başlatma | `tests/Experiments/scheduled-restart.sh` (ayrı ve geçici yığında; 90 sn sonrasına planlanan kampanya, saatinden önce bütün yığın kapatılıp açılır; kayıtları `storage/experiments/`'te kalır) |
 | Yanlış veritabanına giden eski ayarlar  | `tests/Experiments/wrong-database.sh` (geçici bir veritabanı sunucusunda; uçtan uca servisler ve testler yazmadan durmalı)                       |
 | Gerçek Claude (ücretli, birkaç kısa çağrı) | `CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh` (ayrı ve geçici yığında; `.env`'deki anahtarla). Her denemeyi beklenen sonuçla karşılaştırır, biri tutmazsa FAIL yazar ve 1 ile çıkar; kayıtlar her durumda `storage/experiments/claude-real/` altında kalır. Token'ları ve tahmini maliyeti yazar; Claude'un bildirmediği token'ı "?" gösterir, toplamı o zaman "en az" diye verir. Ücretsiz prova: `TRIAL_MODE=fake` |
 

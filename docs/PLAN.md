@@ -598,6 +598,11 @@ kalan bir testle gösterildi, sonra düzeltildi:
 - [x] `make e2e`: 10 test geçti (1,5 dk): `approval-answer` 3, `campaign` 4, `delivery` 3.
 - [x] Geliştirme yığını (`make restart`): migration `2026_12_03_000003` uygulandı, worker'lar yeni kodla çalışıyor.
       Öncesi ve sonrası aynı: 3.000 alıcı, 6.402 olay, 35 kampanya, 1.504 mesaj; `jobs` ve `failed_jobs` boş.
+- [x] **Sonradan düzeltme (2026-12-03, kullanıcının bulduğu hata).** Onay cevabı gelmeden Sistem durumu'na geçen
+      kullanıcıyı geç gelen cevap eski kampanyanın takip ekranına götürüyordu (DECISIONS §17). Yeni uçtan uca test
+      (`approval-answer.spec.ts`, son test) cevabı kullanıcı sayfadan çıkana kadar tutar. Eski kodda kırmızıydı:
+      beklenen `/system`, gelen `/campaigns/1/delivery`. Düzeltmeden sonra `approval-answer.spec.ts`'in 4 testi de
+      geçti; kullanıcı Sistem durumu'nda kaldı, gönderim 2 SMS ve 2 e-postayla tamamlandı.
 
 **Kabul senaryoları:** AK-5, AK-6, AK-7, AK-8, GN-1, GN-2, GN-10, GN-11, GN-13, KT-1, KT-2, KT-3, KT-4, KT-5,
 KT-7, KT-9, ON-3, ON-6, ON-7, TK-1, TK-2, TK-5, TK-6, IS-3, IS-9
@@ -1060,17 +1065,71 @@ isterse daha erken bir aşamaya alınabilir.
 
 **Kabul senaryoları:** BN-4
 
-### Aşama 15 · Bonus: zamanlanmış gönderim (B-1) ⬜
+### Aşama 15 · Bonus: zamanlanmış gönderim (B-1) ✅
 
 **Amaç:** Onaylanan kampanyanın ileri bir zamanda gönderilmesi.
 
 **Kapsam:** Gönderim zamanının seçilmesi, o zamana kadar gönderimin beklemesi ve dashboard'da gösterilmesi.
 
-**Karara bağlanacaklar:** Ö-30
+**Karara bağlananlar:** Ö-30 (DECISIONS §24)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-03):
 
-- [ ] Zamanı kontrol edilen feature test: zamandan önce gönderim yok, zamanı gelince gönderim başlıyor.
+- [x] **Zamanı kontrol edilen feature test** (`ScheduledDeliveryTest`, 16 test; saat 2026-12-01 15:30 UTC'de
+      sabit, gönderim İstanbul saatiyle ertesi gün 09:00'a planlı):
+      - Onay `2026-12-02T06:00:00+00:00` saklar. 4 mesaj ve 4 iş yazılır; işlerin `available_at`'i planlanan saattir.
+      - Saatten önce kuyruk hiçbir iş vermez. İşler elle öne alınsa da hiçbiri çağrı yapmaz, hepsi planlanan saate
+        geri döner. Saatten 1 sn önce de çağrı yoktur.
+      - Saat gelince 4 mesaj gönderilir; hiçbir çağrı planlanan saatten önce değildir. Takip durumu
+        `scheduled` → `done` olur.
+      - Süre planlanan saatte başlar. Onaydan 14,5 saat sonra, saatin 1 dk öncesinde metrics'te süresi geçmiş
+        mesaj 0, kuyrukta hazır iş 0, gecikmeli iş 4; health `ok`. Saatin 50. dakikasında 4 mesaj gönderilir.
+        Worker'lar 61 dakika çalışmazsa 4 mesaj süresi geçmiş görünür ve "Gönderim süresi doldu." ile kapanır.
+      - Onay ile saat arasında K1'in SMS izni kalkar, K3'ün adresi değişir, K5 kitleye uygun hale gelir. Saatte K1
+        SMS'i "izin geri alındı", K3 e-postası "adres değişti" ile atlanır; K5'e mesaj gitmez.
+      - Saat dilimi olmayan, geçmiş, 1 dakikadan yakın ve 30 günden uzak zamanlar 422 alır. Sınırların kendisi
+        (tam 1 dakika, tam 30 gün) kabul edilir. Reddedilen onayda mesaj ve iş yazılmaz.
+      - İptal saatten önce: 4 mesaj `schedule_cancelled` ile atlanır, onay geçerli kalır. İkinci iptal aynı sonucu
+        döner. Saat gelince işler çağrı yapmadan kuyruktan çıkar.
+      - Saat geldikten sonra iptal 409 `sending_started` alır ve mesajlar gönderilir. Denenmiş tek bir mesaj varken
+        de iptal 409 alır; dokunulmamış 3 mesaj da değişmez. Taslakta ve hemen gönderilen kampanyada iptal 409
+        `not_scheduled` alır.
+      - Hemen gönderim eskisi gibi çalışır: `not_before` onay anıdır, süre bitişi 1 saat sonrasıdır.
+- [x] **Testler hatayı yakalıyor.** `MessageSender`'daki iki koruma geçici olarak eski haline döndürüldü (erken
+      çalışan iş beklemiyor, süre onay anından sayılıyor). 4 test kırmızı oldu. Birinde erken çalışan iş çağrı yaptı.
+      Öteki üçünde mesajlar planlanan saatte (onaydan 14,5 saat sonra) gönderilmek yerine süresi dolmuş sayıldı.
+      Kod geri alındı.
+- [x] **Yarış testi** (`ScheduleCancellationRaceTest`). İptal (saati 1 sn geride) ile planlanan saatte çalışan
+      worker, iki ayrı süreçte aynı mesaj satırında yarıştı. 4 turun 3'ünde iptal, 1'inde gönderim kazandı. İptalin
+      kazandığı turlarda çağrı yapılmadı ve 4 mesaj atlandı. Gönderimin kazandığı turda iptal reddedildi, öteki 3
+      mesaj değişmedi.
+- [x] **Ekran ve zaman birimleri** (Vitest): `lib/schedule.test.ts` 6 test. İstanbul, New York (kış ve yaz),
+      Kolkata ve UTC farkları; alan değerinin okunması ve geri yazılması; 1 dakika – 30 gün sınırları.
+      `lib/delivery.test.ts` 2 test: `scheduled` izlenir, geç gelen "planlandı" yanıtı ekranı geri götürmez.
+      `useDelivery.test.ts`'e 2 test eklendi: reddedilen iptalin nedeni, cevabı kaybolan iptalden sonra durumun
+      sorulması.
+- [x] **İzole tarayıcı testi** (`tests/e2e/scheduled.spec.ts`, tarayıcı New York saat diliminde, 2 test geçti):
+      - İki gün sonrası 10:00 seçildi. Ekran `America/New_York (UTC-05:00)` yazdı; sunucunun sakladığı UTC zaman,
+        testin tarayıcıdan bağımsız hesapladığıyla aynıydı.
+      - Takip ekranı planı aynı saat ve dilimle gösterdi ve izlemeyi sürdürdü; provider'a çağrı yapılmadı.
+        "Planı iptal et"ten sonra durum `cancelled` oldu, 4 mesaj atlandı, çağrı yine 0.
+      - Geçmiş bir zaman ekranda reddedildi, onay düğmesi kapandı; sunucuya istek gitmedi.
+- [x] **Yeniden başlatma deneyi** (`tests/Experiments/scheduled-restart.sh`, izole yığın, demo verisi, provider
+      hatasız; kayıtlar `storage/experiments/scheduled-restart/20261203T203733Z/`): RESULT: PASS.
+      - API ile onaylanan kampanya İstanbul saatiyle 90 sn sonrasına (`+03:00`) planlandı ve UTC saklandı: 2.242
+        mesaj, 2.242 gecikmeli iş.
+      - Saatten 88 sn önce bütün yığın kapatıldı, konteynerler yeniden oluşturuldu (volume'ler kaldı). Açıldıktan
+        sonra plan aynıydı: 2.242 bekleyen mesaj, 2.242 gecikmeli iş, aynı saat.
+      - Saate kadar 2 sn arayla 38 kontrol: provider'a 0 çağrı; takip ekranı `scheduled`.
+      - İlk çağrı saatten 0,48 sn sonra geldi (provider'ın ve uygulamanın saatiyle). 2.242 mesajın hepsi saatten
+        13 sn sonra gönderilmişti; her biri provider'da bir kez vardı. Hepsi süresi içinde bitti; takip ekranı `done`.
+- [x] `make check` geçti: Pint, ESLint, Prettier, Larastan, vue-tsc; PHPUnit 225 test (1.963 doğrulama), Vitest 61
+      test.
+- [x] `make e2e`: 21 test geçti, 1 test atlandı (gerçek Claude ekran testi), 2,8 dk. Yeni testler:
+      `scheduled.spec.ts` 2 test, `approval-answer.spec.ts` 1 test.
+- [x] Geliştirme yığını (`make restart`): migration `2026_12_03_000005` uygulandı, worker'lar yeni kodla çalışıyor.
+      Öncesi ve sonrası aynı: 3.000 alıcı, 6.402 olay, 35 kampanya, 1.504 mesaj; `jobs` ve `failed_jobs` boş. Eski
+      1.504 mesajın hepsinde `not_before` oluşturulma anlarıdır (süreleri eskisi gibi onaydan sayılır).
 
 **Kabul senaryoları:** BN-1
 

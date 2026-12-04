@@ -617,6 +617,11 @@ Tüm kararlar 2026-12-01 tarihlidir.
       Ekran "Onayın sonucu henüz belli değil" der, onay düğmesini yeniden açar ve kampanyanın iki kez
       onaylanmayacağını söyler. Sonradan gelen bir okuma ya da yeniden onaylamanın 409'u kampanyayı bu revizyonla
       onaylı gösterirse başarı olarak ele alınır.
+    - **Kullanıcı düzeltmesi (2026-12-03).** Onaya basıp cevap gelmeden Sistem durumu'na geçen kullanıcıyı, geç
+      gelen cevap eski kampanyanın takip ekranına geri götürüyordu. İstek: başka sayfaya geçtiyse orada kalsın,
+      onaylanan gönderim devam etsin. Kampanya ekranı artık takip ekranına yalnızca kendisi hâlâ açıksa geçer;
+      kapanınca onayın sonucunu sormayı da bırakır. Onay isteği iptal edilmez, gönderim ekrandan bağımsız sürer.
+      Uçtan uca test eski kodda kırmızıydı (PLAN Aşama 8, sonradan düzeltme).
   - **Eski kampanyalar.** Gönderim eklenmeden önce onaylanmış kampanyalar için geriye dönük mesaj oluşturulmaz.
     Takip ekranı bunlarda "gönderilmedi" gösterir.
   - **Onaylı kampanyanın ekranı.** Onaydan sonra kampanya okuma ve önizleme, canlı veri yerine saklanan onaylı
@@ -1076,6 +1081,70 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - `main` için branch protection (zorunlu kontroller) kurulmadı; istenmedi.
 - **Durum:** Uygulandı, doğrulandı (2026-12-03): push sonrası yeşil koşu; bilerek bozulan testlerle push'ta ve pull
   request'te kırmızı koşu. Bağlantılar PLAN Aşama 14'te.
+
+## 24. Zamanlanmış gönderim (Aşama 15; Ö-30, B-1)
+
+- **Karar (kullanıcı, 2026-12-03):**
+  - Onayda gönderim zamanı seçilir: hemen ya da ileri bir tarih ve saat.
+  - Kullanıcı tarihi ve saati kendi saatine göre seçer; ekranda saat dilimi açıkça yazar. Sunucu zamanı UTC olarak
+    saklar.
+  - Seçilebilen aralık en az 1 dakika, en çok 30 gün ileridir. Geçmiş bir zaman reddedilir.
+  - Zamanı gelmeden hiçbir mesaj gönderilmez. Yeniden başlatma planı kaybettirmez.
+  - 60 dakikalık gönderim süresi planlanan saatte başlar; saatini bekleyen kampanya süresi geçmiş görünmez.
+  - Mevcut onay, kitle ve izin kontrolleri korunur.
+  - Planlanan gönderim saati gelmeden iptal edilebilir. Gönderim başladıktan sonra iptal bu aşamanın dışındadır.
+- **Gerekçe:**
+  - Zamanlanmış gönderim şartnamede bonus olarak istenir (B-1).
+  - İptal: yanlış planlanan bir kampanyayı durdurabilmek faydalıdır (kullanıcı).
+  - Saat dilimi: kullanıcı kendi saatine göre seçer ve hangi saate göre seçtiğini ekranda görür (kullanıcı).
+  - En az 1 dakika: planlı gönderime küçük bir zaman payı bırakır (kullanıcı).
+  - En çok 30 gün: demo için yeterlidir ve yanlışlıkla çok uzak bir tarih seçilmesini önler (kullanıcı).
+- **Ek kararlar (Claude, Aşama 15).** Ayrıntıları ayrıca konuşulmadı.
+  - **Plan onayda kurulur.** Onay transaction'ı her şeyi planlı gönderimde de aynı şekilde yazar: onaylanan kitle,
+    kişi ve kanal başına mesajlar, kuyruk işleri (§17). Fark yalnızca zamandadır:
+    - Her mesajın `not_before` alanı gönderimin başladığı andır: hemen gönderimde onay anı, planlı gönderimde
+      seçilen saat.
+    - İşler database kuyruğuna o saate kadar gecikmeli girer (`available_at`).
+    - Plan bütünüyle veritabanındadır. Ayrı bir zamanlayıcı süreci (cron, `schedule:run`) yoktur.
+    - Metin ve kitle onay anında sabitlenir. İzin ve adres her çağrıdan hemen önce yeniden kontrol edilir; onaydan
+      sonra uygun hale gelen kişi eklenmez (§17).
+  - **Saatinden önce çağrı yok, iki katmanda.** Kuyruk işi saatine kadar tutar. `MessageSender` da `not_before`'dan
+    önce çağrı yapmaz: erken çalışan bir iş (elle çalıştırılmış ya da gecikmesi kaybolmuş) çağrı yapmadan yeniden
+    beklemeye döner.
+  - **Süre.** 60 dakikalık gönderim süresi `not_before`'dan sayılır. `/api/metrics` ve `/api/health`'teki "süresi
+    geçmiş mesaj" da aynı başlangıcı kullanır. Saatini bekleyen kampanyanın işleri kuyrukta "hazır" değil
+    "gecikmeli" sayılır; bu yüzden kuyruk tıkanmış görünmez.
+  - **Saat dilimi olmayan zaman reddedilir.** API gönderim zamanını yalnızca UTC farkı ya da `Z` içeren bir
+    ISO 8601 değeri olarak kabul eder. Sunucu, zamanın kimin saatiyle okunduğunu tahmin etmez. Ekran seçilen anı UTC
+    olarak gönderir.
+  - **Ekran.**
+    - Saat dilimi tarayıcıdan alınır.
+    - Seçilen anın UTC farkı, o tarihe göre gösterilir (yaz saati bugünkünden farklı olabilir); UTC karşılığı da
+      yazılır.
+    - Yaz saatine geçilen gün var olmayan bir saat seçilirse saat ileri kayar ve ekran bunu söyler.
+    - Takip ekranında yeni durumlar var: `scheduled` (saatini bekliyor) ve `cancelled`. Planlanan zaman,
+      kullanıcının saatiyle ve saat dilimiyle gösterilir.
+    - Ekran `scheduled` durumunda da izlemeyi sürdürür ve "Planı iptal et" düğmesini gösterir. Geç gelen bir
+      "planlandı" yanıtı ekranı "gönderiliyor"dan geri götürmez.
+  - **İptal.** `POST /api/campaigns/{id}/schedule-cancellation`.
+    - Kampanya satırı kilitlenir (§16). Saat gelmemişse ve hiçbir mesaj denenmemişse bütün mesajlar "atlandı"
+      (`schedule_cancelled`) olur ve kampanyaya iptal zamanı yazılır.
+    - Hepsi ya da hiçbiri: denenmiş tek bir mesaj bile varsa iptal reddedilir (409 `sending_started`) ve hiçbir
+      şey değişmez.
+    - İptal ile o saatte çalışan bir worker aynı mesaj satırında yarışır. İptal önce gelirse worker'ın denemesi
+      mesajı sonuçlanmış bulur ve çağrı yapmaz. Worker önce gelirse iptal reddedilir.
+    - Cevabı kaybolan bir iptal yeniden istenebilir; aynı sonucu döner. Onay geçerli kalır, yalnızca gönderim
+      iptal edilir.
+- **Claude'un notu:**
+  - İptal edilen kampanya yeniden planlanamaz; yeni bir kampanya üretmek gerekir. Bu konu konuşulmadı.
+  - İptal edilen planın işleri saatleri gelene kadar (en çok 30 gün) `jobs` tablosunda kalır ve metrics'te
+    "gecikmeli" görünür. Saat gelince mesajlarını sonuçlanmış bulur ve çağrı yapmadan çıkarlar.
+  - Saatini bekleyen kampanyanın takip ekranı açık kaldıkça 1,5 sn'de bir sorar, bekleme günler sürse de.
+  - Saat dilimi tarayıcınınkidir. Cihazın saat dilimi yanlışsa plan o yanlış saate göre kurulur. Ekranda UTC
+    karşılığı da yazdığı için fark görülebilir.
+  - Planlanan saatin doğruluğu makinenin saatine bağlıdır: uygulama, worker'lar ve mock provider aynı makinenin
+    saatini kullanır.
+- **Durum:** Uygulandı, doğrulandı (2026-12-03; PLAN Aşama 15 kanıtı).
 
 ## Gerekçesi netleştirilecekler
 

@@ -22,6 +22,8 @@ function campaign(revision: number, sms: string, overrides: Partial<Campaign> = 
         revision: { number: revision, source: 'edited', created_at: '', ...texts(sms) },
         approved_revision: null,
         approved_at: null,
+        scheduled_for: null,
+        schedule_cancelled_at: null,
         approved_audience: null,
         audience: {
             rule: {},

@@ -1,6 +1,6 @@
 // Shapes of GET /api/campaigns/{id}/delivery (DECISIONS.md §17).
 
-export type DeliveryState = 'draft' | 'not_sent' | 'sending' | 'done';
+export type DeliveryState = 'draft' | 'not_sent' | 'scheduled' | 'cancelled' | 'sending' | 'done';
 
 export type MessageStatus = 'queued' | 'sending' | 'retrying' | 'sent' | 'failed' | 'skipped' | 'unknown';
 
@@ -72,8 +72,13 @@ export interface Delivery {
         status: 'draft' | 'approved';
         approved_revision: number | null;
         approved_at: string | null;
+        scheduled_for: string | null;
+        schedule_cancelled_at: string | null;
     };
     state: DeliveryState;
+    /** When delivery starts (the approval, or the scheduled time) and when its hour is over. */
+    starts_at: string | null;
+    deadline_at: string | null;
     total: number;
     pending: number;
     channels: { sms: ChannelCounts; email: ChannelCounts };

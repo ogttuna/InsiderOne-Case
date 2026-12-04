@@ -6,6 +6,7 @@ use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\CampaignDeliveryController;
 use App\Http\Controllers\CampaignPreviewController;
 use App\Http\Controllers\CampaignRevisionController;
+use App\Http\Controllers\CampaignScheduleCancellationController;
 use App\Http\Controllers\GenerationController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\MetricsController;
@@ -28,6 +29,8 @@ Route::whereNumber('campaign')->group(function (): void {
     Route::post('campaigns/{campaign}/approval', CampaignApprovalController::class);
     // Live delivery state of an approved campaign (DECISIONS.md §17).
     Route::get('campaigns/{campaign}/delivery', CampaignDeliveryController::class);
+    // A scheduled delivery can be cancelled until its time (DECISIONS.md §24).
+    Route::post('campaigns/{campaign}/schedule-cancellation', CampaignScheduleCancellationController::class);
 });
 
 // Watching delivery across campaigns: metrics and a readiness check (R-15, R-16, DECISIONS.md §21). Liveness is `/up`.

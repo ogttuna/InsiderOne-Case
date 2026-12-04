@@ -24,6 +24,8 @@ export function useDelivery(id: number) {
     const updatedAt = ref<Date | null>(null);
     const polling = ref(false);
     const failures = ref(0);
+    const cancelling = ref(false);
+    const cancelNotice = ref<{ kind: 'error' | 'info'; message: string } | null>(null);
 
     // A late answer never takes the dashboard back to fewer finished messages.
     const order = responseOrder<Delivery>(deliveryProgress);
@@ -79,6 +81,27 @@ export function useDelivery(id: number) {
         }
     }
 
+    /**
+     * Cancels the scheduled delivery (DECISIONS.md §24). Whatever the answer, the dashboard then asks for the current
+     * state: an answer that never came may still have cancelled it, and asking again is safe.
+     */
+    async function cancelSchedule(): Promise<void> {
+        cancelling.value = true;
+        cancelNotice.value = null;
+        const result = await api<Delivery>('POST', `/api/campaigns/${id}/schedule-cancellation`, {});
+        if (disposed) {
+            return;
+        }
+        cancelling.value = false;
+        if (!result.ok) {
+            cancelNotice.value =
+                result.status === 0 || result.status >= 500 || result.error.code === 'unreadable_answer'
+                    ? { kind: 'info', message: 'İptal isteğinin cevabı alınamadı; güncel durum aşağıda.' }
+                    : { kind: 'error', message: `İptal edilmedi: ${result.error.message}` };
+        }
+        await refresh();
+    }
+
     function dispose(): void {
         disposed = true;
         polling.value = false;
@@ -86,5 +109,18 @@ export function useDelivery(id: number) {
         current?.abort();
     }
 
-    return { delivery, loadError, pollError, failures, updatedAt, polling, settled, refresh, dispose };
+    return {
+        delivery,
+        loadError,
+        pollError,
+        failures,
+        updatedAt,
+        polling,
+        settled,
+        cancelling,
+        cancelNotice,
+        refresh,
+        cancelSchedule,
+        dispose,
+    };
 }

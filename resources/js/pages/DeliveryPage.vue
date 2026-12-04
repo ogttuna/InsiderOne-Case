@@ -5,15 +5,43 @@ import StateMessage from '@/components/StateMessage.vue';
 import { POLL_MS, useDelivery } from '@/composables/useDelivery';
 import { CHANNEL_TEXT, ISSUE_TEXT, SKIP_TEXT, STATUS_TEXT, STATUS_TONE } from '@/lib/delivery';
 import { nextPollDelay } from '@/lib/polling';
+import { browserTimeZone, formatInZone, zoneLabel } from '@/lib/schedule';
 import type { ChannelCounts, DeliveryMessage, DeliveryReason, DeliveryState } from '@/types/delivery';
 
 const props = defineProps<{ id: number }>();
 
-const { delivery, loadError, pollError, failures, updatedAt, polling, refresh, dispose } = useDelivery(props.id);
+const {
+    delivery,
+    loadError,
+    pollError,
+    failures,
+    updatedAt,
+    polling,
+    cancelling,
+    cancelNotice,
+    refresh,
+    cancelSchedule,
+    dispose,
+} = useDelivery(props.id);
+
+// Times are shown on this browser's clock with the zone named (DECISIONS.md §24).
+const zone = browserTimeZone();
+
+function confirmCancel(): void {
+    if (
+        window.confirm(
+            'Planlanan gönderim iptal edilsin mi? Hiçbir mesaj gönderilmez; bu kampanya yeniden planlanamaz.',
+        )
+    ) {
+        void cancelSchedule();
+    }
+}
 
 const STATE_TEXT: Record<DeliveryState, string> = {
     draft: 'Kampanya henüz onaylanmadı; gönderim onaydan sonra başlar.',
     not_sent: 'Bu kampanya gönderim adımı eklenmeden önce onaylandı. Otomatik gönderilmez.',
+    scheduled: 'Gönderim planlandı',
+    cancelled: 'Planlanan gönderim iptal edildi',
     sending: 'Gönderiliyor',
     done: 'Gönderim tamamlandı',
 };
@@ -21,6 +49,8 @@ const STATE_TEXT: Record<DeliveryState, string> = {
 const STATE_TONE: Record<DeliveryState, string> = {
     draft: 'bg-stone-200 text-stone-700',
     not_sent: 'bg-stone-200 text-stone-700',
+    scheduled: 'bg-indigo-100 text-indigo-900',
+    cancelled: 'bg-stone-200 text-stone-700',
     sending: 'bg-sky-100 text-sky-900',
     done: 'bg-emerald-100 text-emerald-900',
 };
@@ -191,6 +221,63 @@ onBeforeUnmount(dispose);
                         <template v-if="polling">Canlı izleniyor ({{ POLL_MS / 1000 }} sn'de bir).</template>
                         <template v-else>İzleme durdu: değişecek bir şey kalmadı.</template>
                         <template v-if="updatedAt"> Son güncelleme {{ time(updatedAt) }}.</template>
+                    </p>
+                </div>
+
+                <div
+                    v-if="delivery.campaign.scheduled_for"
+                    data-testid="schedule"
+                    :data-scheduled-for="delivery.campaign.scheduled_for"
+                    class="notice space-y-2"
+                    :class="
+                        delivery.state === 'scheduled'
+                            ? 'border-indigo-200 bg-indigo-50 text-indigo-950'
+                            : 'border-stone-200 bg-stone-50 text-stone-800'
+                    "
+                >
+                    <p>
+                        Planlanan gönderim:
+                        <strong data-testid="schedule-time">{{
+                            formatInZone(delivery.campaign.scheduled_for, zone)
+                        }}</strong>
+                        ·
+                        <span data-testid="schedule-zone">{{
+                            zoneLabel(new Date(delivery.campaign.scheduled_for), zone)
+                        }}</span>
+                    </p>
+                    <p v-if="delivery.state === 'scheduled'" class="text-xs">
+                        O saate kadar hiçbir mesaj gönderilmez; izin ve adresler gönderim anında yeniden kontrol edilir.
+                        60 dakikalık gönderim süresi planlanan saatte başlar<template v-if="delivery.deadline_at"
+                            >, bitişi {{ formatInZone(delivery.deadline_at, zone) }}</template
+                        >.
+                    </p>
+                    <p
+                        v-else-if="delivery.campaign.schedule_cancelled_at"
+                        data-testid="schedule-cancelled"
+                        class="text-xs"
+                    >
+                        Plan {{ formatInZone(delivery.campaign.schedule_cancelled_at, zone) }} tarihinde, saati gelmeden
+                        iptal edildi; hiçbir mesaj gönderilmedi.
+                    </p>
+                    <button
+                        v-if="delivery.state === 'scheduled'"
+                        type="button"
+                        data-testid="cancel-schedule"
+                        class="btn btn-secondary btn-small"
+                        :disabled="cancelling"
+                        @click="confirmCancel"
+                    >
+                        {{ cancelling ? 'İptal ediliyor…' : 'Planı iptal et' }}
+                    </button>
+                    <p
+                        v-if="cancelNotice"
+                        data-testid="cancel-notice"
+                        :data-kind="cancelNotice.kind"
+                        class="text-xs"
+                        :class="cancelNotice.kind === 'error' ? 'text-red-800' : 'text-stone-700'"
+                        role="status"
+                    >
+                        {{ cancelNotice.message }}
                     </p>
                 </div>
 

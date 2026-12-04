@@ -27,8 +27,13 @@ return [
     // A worker waits for its slot only this long; a later slot sends the job back to the queue instead.
     'max_slot_wait_ms' => 1000,
 
-    // Delivery deadline after approval: MessageSender ends a message still open by then (§18).
+    // Delivery deadline after the delivery's start (the approval, or its scheduled time, §24): MessageSender ends a
+    // message still open by then (§18).
     'job_deadline_minutes' => 60,
+
+    // A scheduled delivery starts at least this far ahead and at most this far ahead (DECISIONS.md §24).
+    'schedule_min_lead_seconds' => 60,
+    'schedule_max_lead_days' => 30,
 
     // Watching delivery (DECISIONS.md §21). A finished campaign is compared with the provider's records again once
     // the last comparison is this old (a call still under way may arrive late), or this soon after a failed one.

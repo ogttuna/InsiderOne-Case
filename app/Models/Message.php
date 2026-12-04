@@ -27,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $skip_reason
  * @property string|null $last_error
  * @property string|null $provider_message_id
+ * @property CarbonImmutable $not_before
  * @property CarbonImmutable|null $next_attempt_at
  * @property CarbonImmutable|null $finished_at
  * @property CarbonImmutable $created_at
@@ -51,6 +52,7 @@ class Message extends Model
             'status' => MessageStatus::class,
             'attempts' => 'integer',
             'outcome_unknown' => 'boolean',
+            'not_before' => 'immutable_datetime',
             'next_attempt_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',

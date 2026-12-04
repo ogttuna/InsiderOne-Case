@@ -62,6 +62,16 @@ final class CampaignRejected extends RuntimeException
         return new self(422, 'no_reachable_recipients', 'Kitlede SMS ya da e-postayla ulaşılabilen kimse yok; kampanya onaylanamaz.', $campaign);
     }
 
+    public static function notScheduled(Campaign $campaign): self
+    {
+        return new self(409, 'not_scheduled', 'Bu kampanyanın planlanmış bir gönderimi yok; iptal edilecek bir plan bulunmuyor.', $campaign);
+    }
+
+    public static function sendingStarted(Campaign $campaign): self
+    {
+        return new self(409, 'sending_started', 'Planlanan saat geldi ve gönderim başladı; artık iptal edilemez.', $campaign);
+    }
+
     public function render(): JsonResponse
     {
         $body = ['message' => $this->getMessage(), 'code' => $this->reason];

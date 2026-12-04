@@ -23,6 +23,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $approved_audience_id
  * @property-read CampaignAudience|null $approvedAudience
  * @property CarbonImmutable|null $approved_at
+ * @property CarbonImmutable|null $scheduled_for
+ * @property CarbonImmutable|null $schedule_cancelled_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
  */
@@ -71,6 +73,15 @@ class Campaign extends Model
         return $this->status === CampaignStatus::Approved;
     }
 
+    /**
+     * When the delivery starts and its deadline starts counting (DECISIONS.md §24): the chosen time of a scheduled
+     * campaign, the approval otherwise. Null for a draft.
+     */
+    public function deliveryStartsAt(): ?CarbonImmutable
+    {
+        return $this->scheduled_for ?? $this->approved_at;
+    }
+
     protected function casts(): array
     {
         return [
@@ -80,6 +91,8 @@ class Campaign extends Model
             'approved_revision' => 'integer',
             'approved_audience_id' => 'integer',
             'approved_at' => 'immutable_datetime',
+            'scheduled_for' => 'immutable_datetime',
+            'schedule_cancelled_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

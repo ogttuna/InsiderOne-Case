@@ -13,8 +13,10 @@ use Illuminate\Support\Facades\DB;
  * A campaign's delivery as the dashboard shows it (DECISIONS.md §17), computed from the messages on every request:
  * reloading the page continues where the delivery is.
  *
- * States: `draft` (not approved), `not_sent` (approved before sending existed: never sent), `sending` (some message
- * is not final yet) and `done`.
+ * States: `draft` (not approved), `not_sent` (approved before sending existed: never sent), `scheduled` (waiting for
+ * the time it was scheduled for, §24), `cancelled` (its schedule was cancelled before that time: nothing was sent),
+ * `sending` (some message is not final yet) and `done`. The deadline counts from the delivery's start, so a campaign
+ * waiting for its time is never shown as late.
  *
  * Per channel also the provider calls made for the campaign's messages and how many got a 429; the reasons messages ended as
  * failed, skipped or unknown; and once delivery is done, the comparison with the provider's records (§21).
@@ -73,6 +75,8 @@ final readonly class DeliveryReport
             }
         }
 
+        $start = $campaign->deliveryStartsAt();
+
         return [
             'campaign' => [
                 'id' => $campaign->id,
@@ -80,13 +84,19 @@ final readonly class DeliveryReport
                 'status' => $campaign->status->value,
                 'approved_revision' => $campaign->approved_revision,
                 'approved_at' => $campaign->approved_at?->toIso8601String(),
+                'scheduled_for' => $campaign->scheduled_for?->toIso8601String(),
+                'schedule_cancelled_at' => $campaign->schedule_cancelled_at?->toIso8601String(),
             ],
             'state' => match (true) {
                 ! $campaign->isApproved() => 'draft',
                 $total === 0 => 'not_sent',
+                $campaign->schedule_cancelled_at !== null => 'cancelled',
+                $pending > 0 && $campaign->scheduled_for?->isFuture() === true => 'scheduled',
                 $pending > 0 => 'sending',
                 default => 'done',
             },
+            'starts_at' => $total > 0 ? $start?->toIso8601String() : null,
+            'deadline_at' => $total > 0 ? $start?->addMinutes((int) config('delivery.job_deadline_minutes'))->toIso8601String() : null,
             'total' => $total,
             'pending' => $pending,
             'channels' => $channels,

@@ -150,6 +150,14 @@ Hard limits (details in REQUIREMENTS):
   Message columns that hold texts or names are `text`: a subject of 80 characters can be far more than 255 code
   points. `ProviderClient` is the only class that talks to the provider. Campaigns approved
   before Stage 8 have no messages and are never sent.
+- Scheduled sending (DECISIONS.md §24): an approval may carry `scheduled_for`, an absolute ISO 8601 time with an
+  offset, 1 minute to 30 days ahead (`ApproveCampaignRequest`); it is stored in UTC. Everything is still written at
+  approval; each message's `not_before` is when delivery starts (approval or scheduled time) and its jobs are delayed
+  until then. `MessageSender` never calls before `not_before`, and the deadline, the overdue check (`DeliveryWatch`)
+  and the report's `deadline_at` count from it. A schedule is cancelled only through `CampaignReview::cancelSchedule`
+  (campaign row locked; before the time; all messages still untried, else 409 `sending_started` and nothing
+  changes), which ends them as `skipped` (`schedule_cancelled`) through `MessageSender::cancelUnstarted`. Delivery
+  states add `scheduled` and `cancelled`.
 - Watching delivery (DECISIONS.md §21): `GET /api/metrics` and `GET /api/health` (readiness: database down → 503
   `unhealthy`; queue and delivery warnings → `degraded`, 200); liveness stays `/up`. Both read through
   `App\Monitoring\DeliveryWatch`, so they agree. Readiness answers within `readiness_timeout_seconds` (3 s) however
@@ -190,11 +198,15 @@ Hard limits (details in REQUIREMENTS):
   is unsaved, conflicting, unreviewed or in progress. An approval whose answer is unclear (no answer, 5xx, or a 2xx
   whose body is not whole JSON with `data`: `api()` reports `unreadable_answer`) re-reads the campaign. While the
   outcome is unknown, the screen shows neither success nor refusal (an `info` notice), even after its checks end.
+  Only a campaign screen that is still open moves to the dashboard after an approval; a closed one also stops
+  checking, and the approval itself is never cancelled.
+- Times a user picks or reads are on the browser's clock with the zone named (`lib/schedule.ts`); the server only
+  gets absolute times.
 - Frontend unit tests use Vitest (`resources/js/**/*.test.ts`).
 - Answers that update what a screen shows go through `lib/responseOrder.ts`: a late answer never takes the screen
   back to an earlier state.
-- The delivery dashboard (`/campaigns/{id}/delivery`) polls every 1.5 s and stops once delivery reaches a terminal
-  state; `/system` polls metrics and health every 5 s, each on its own. A failed poll keeps the last known state, says
+- The delivery dashboard (`/campaigns/{id}/delivery`) polls every 1.5 s while delivery is `scheduled` or `sending`
+  and stops in every other state; `/system` polls metrics and health every 5 s, each on its own. A failed poll keeps the last known state, says
   so and retries with a doubling delay (`lib/polling.ts`). Every poll request has a time limit (`withTimeLimit`); one
   without an answer in time is a failure. Without a current health answer the banner is grey ("Güncel duruma
   ulaşılamadı") and the last state is shown only as text with its time, never as the current colour.

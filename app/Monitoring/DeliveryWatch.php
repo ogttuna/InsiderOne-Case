@@ -66,8 +66,9 @@ final readonly class DeliveryWatch
     }
 
     /**
-     * Messages still open after their delivery deadline: MessageSender ends such a message on its job's next run, so
-     * one that stays open means its job is not running.
+     * Messages still open after their delivery deadline, counted from the delivery's start (the approval, or the time
+     * it was scheduled for: §24, so a delivery waiting for its time is never overdue). MessageSender ends such a
+     * message on its job's next run, so one that stays open means its job is not running.
      *
      * @return array{count: int, deadline_minutes: int, listed: list<array<string, mixed>>}
      */
@@ -76,13 +77,13 @@ final readonly class DeliveryWatch
         $minutes = (int) config('delivery.job_deadline_minutes');
         $query = DB::table('messages')
             ->whereNotIn('status', MessageStatus::finalValues())
-            ->where('created_at', '<', $now->subMinutes($minutes));
+            ->where('not_before', '<', $now->subMinutes($minutes));
 
         return [
             'count' => (clone $query)->count(),
             'deadline_minutes' => $minutes,
-            'listed' => array_values($query->orderBy('created_at')->orderBy('id')->limit(self::LISTED)
-                ->get(['id', 'campaign_id', 'channel', 'status', 'attempts', 'last_error', 'created_at'])
+            'listed' => array_values($query->orderBy('not_before')->orderBy('id')->limit(self::LISTED)
+                ->get(['id', 'campaign_id', 'channel', 'status', 'attempts', 'last_error', 'not_before'])
                 ->map(fn (object $message): array => [
                     'id' => (int) $message->id,
                     'campaign_id' => (int) $message->campaign_id,
@@ -90,7 +91,7 @@ final readonly class DeliveryWatch
                     'status' => $message->status,
                     'attempts' => (int) $message->attempts,
                     'last_error' => $message->last_error,
-                    'open_minutes' => (int) CarbonImmutable::parse($message->created_at)->diffInMinutes($now, true),
+                    'open_minutes' => (int) CarbonImmutable::parse($message->not_before)->diffInMinutes($now, true),
                 ])->all()),
         ];
     }

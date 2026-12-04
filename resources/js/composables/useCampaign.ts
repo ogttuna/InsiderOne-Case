@@ -183,7 +183,8 @@ export function useCampaign(id: number) {
     }
 
     /** True when the campaign was approved: its messages are then queued and sending has started. */
-    async function approve(): Promise<boolean> {
+    /** `scheduledFor`: an absolute time (ISO 8601) to start delivery at, or null to start at once (DECISIONS.md §24). */
+    async function approve(scheduledFor: string | null = null): Promise<boolean> {
         if (editor.value === null || blockers.value.length > 0) {
             return false;
         }
@@ -194,6 +195,7 @@ export function useCampaign(id: number) {
         const result = await api<Campaign>('POST', `/api/campaigns/${id}/approval`, {
             revision,
             audience_version: editor.value.reviewedAudience,
+            scheduled_for: scheduledFor,
         });
 
         if (result.ok) {
@@ -237,7 +239,8 @@ export function useCampaign(id: number) {
         approvalInDoubt = revision;
         notice.value = { kind: 'info', message: 'Onay isteğinin cevabı alınamadı; sonucu sunucudan soruluyor…' };
 
-        for (let check = 0; check < APPROVAL_CHECKS && approvalInDoubt === revision; check++) {
+        // A screen that is gone stops asking; the approval itself goes on on the server either way.
+        for (let check = 0; check < APPROVAL_CHECKS && approvalInDoubt === revision && !disposed; check++) {
             if (check > 0) {
                 await new Promise((resolve) => setTimeout(resolve, APPROVAL_CHECK_MS));
             }
@@ -291,6 +294,7 @@ export function useCampaign(id: number) {
     // Preview: the texts on screen, checked and filled in by the server. Only the latest request counts.
     let previewTimer: ReturnType<typeof setTimeout> | undefined;
     let previewController: AbortController | null = null;
+    let disposed = false;
 
     async function refreshPreview(texts: Texts, recipient: number | null): Promise<void> {
         previewController?.abort();
@@ -347,6 +351,7 @@ export function useCampaign(id: number) {
     }
 
     function dispose(): void {
+        disposed = true;
         clearTimeout(previewTimer);
         previewController?.abort();
     }

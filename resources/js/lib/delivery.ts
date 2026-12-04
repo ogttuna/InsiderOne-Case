@@ -39,17 +39,22 @@ export const SKIP_TEXT: Record<string, string> = {
     address_missing: 'adres artık yok',
     address_changed: 'adres onaydan sonra değişti',
     recipient_deleted: 'alıcı silindi',
+    schedule_cancelled: 'planlanan gönderim iptal edildi',
 };
 
-/** Only a campaign that is still sending changes; the dashboard stops polling in every other state. */
+/**
+ * Only a campaign waiting for its scheduled time or still sending changes; the dashboard stops polling in every other
+ * state.
+ */
 export function isSettled(state: DeliveryState): boolean {
-    return state !== 'sending';
+    return state !== 'sending' && state !== 'scheduled';
 }
 
 /**
- * How far a delivery is: messages only ever move towards a final state, so a report with fewer finished messages
- * than the one shown is a late answer (see responseOrder).
+ * How far a delivery is: it waits for its time, then sends, then is settled, and messages only ever move towards a
+ * final state. A report behind the one shown is a late answer (see responseOrder).
  */
 export function deliveryProgress(delivery: Delivery): number[] {
-    return [isSettled(delivery.state) ? 1 : 0, delivery.total - delivery.pending];
+    const stage = delivery.state === 'scheduled' ? 0 : delivery.state === 'sending' ? 1 : 2;
+    return [stage, delivery.total - delivery.pending];
 }

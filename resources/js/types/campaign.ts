@@ -65,6 +65,9 @@ export interface Campaign {
     revision: Texts & { number: number; source: 'generated' | 'edited'; created_at: string };
     approved_revision: number | null;
     approved_at: string | null;
+    /** The time delivery was scheduled for (UTC); null when it started at approval (DECISIONS.md §24). */
+    scheduled_for: string | null;
+    schedule_cancelled_at: string | null;
     approved_audience: { version: string; counts: AudienceCounts; recorded_at: string } | null;
     audience: {
         rule: unknown;
