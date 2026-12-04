@@ -14,9 +14,10 @@ class GenerationController extends Controller
     public function __invoke(GenerateCampaignRequest $request, CampaignGenerator $generator): StreamedResponse
     {
         $brief = $request->brief();
+        $abTest = $request->abTest();
 
-        return response()->stream(function () use ($generator, $brief): void {
-            foreach ($generator->events($brief) as $event) {
+        return response()->stream(function () use ($generator, $brief, $abTest): void {
+            foreach ($generator->events($brief, $abTest) as $event) {
                 // A blank line (the model is working, nothing to show yet) is skipped by the reader.
                 echo $event === null ? '' : json_encode($event, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), "\n";
 

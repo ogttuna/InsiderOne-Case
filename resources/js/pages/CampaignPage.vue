@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router';
+import AppIcon from '@/components/AppIcon.vue';
 import AudienceChangesPanel from '@/components/AudienceChangesPanel.vue';
+import EmailPreview from '@/components/EmailPreview.vue';
+import SmsPreview from '@/components/SmsPreview.vue';
 import StateMessage from '@/components/StateMessage.vue';
 import { useCampaign } from '@/composables/useCampaign';
-import { BLOCKER_TEXT } from '@/lib/campaignEditor';
+import { BLOCKER_TEXT, isVariantDirty } from '@/lib/campaignEditor';
 import {
     browserTimeZone,
     formatInZone,
@@ -18,7 +21,7 @@ import {
     zoneLabel,
 } from '@/lib/schedule';
 import { textLength } from '@/lib/textLength';
-import type { LengthCheck, Member } from '@/types/campaign';
+import type { DraftChecks, LengthCheck, Member, Texts, Variant } from '@/types/campaign';
 
 const props = defineProps<{ id: number }>();
 
@@ -51,6 +54,7 @@ const {
 
 const router = useRouter();
 const approved = computed(() => campaign.value?.status === 'approved');
+const abTest = computed(() => campaign.value?.ab_test === true);
 
 /** Set once this screen is gone: a late answer must not take the user away from where they went. */
 let left = false;
@@ -107,21 +111,50 @@ const counts = computed(() => {
           ];
 });
 
-// Live checks of the texts on screen come with the preview; the saved revision's checks come with the campaign.
-const checks = computed(() => preview.value?.checks ?? campaign.value?.checks ?? null);
+// A/B campaigns (DECISIONS.md §25): the editor and the preview show one variant at a time. Variant A's texts and
+// checks are at the top of the campaign, variant B's under `b`; B's field errors are keyed `b.sms.text`, ….
+const VARIANTS: Variant[] = ['a', 'b'];
+const variant = ref<Variant>('a');
+const shownVariant = computed<Variant>(() => (abTest.value ? variant.value : 'a'));
+const prefix = computed(() => (shownVariant.value === 'b' ? 'b.' : ''));
 
-function fieldErrors(field: string): string[] {
-    const live = (checks.value?.problems ?? [])
+/** The texts being edited: the variant on screen. */
+const texts = computed<Texts | null>(() =>
+    editor.value === null ? null : shownVariant.value === 'b' ? editor.value.textsB : editor.value.texts,
+);
+
+// Live checks of the texts on screen come with the preview; the saved revision's checks come with the campaign.
+function checksOf(which: Variant): DraftChecks | null {
+    return which === 'b'
+        ? (preview.value?.checks_b ?? campaign.value?.checks_b ?? null)
+        : (preview.value?.checks ?? campaign.value?.checks ?? null);
+}
+const checks = computed(() => checksOf(shownVariant.value));
+
+function fieldErrors(field: string, which: Variant = shownVariant.value): string[] {
+    const live = (checksOf(which)?.problems ?? [])
         .filter((problem) => problem.field === field)
         .map((problem) => problem.message);
-    return [...new Set([...(saveErrors.value[field] ?? []), ...live])];
+    return [...new Set([...(saveErrors.value[`${which === 'b' ? 'b.' : ''}${field}`] ?? []), ...live])];
+}
+
+/** Problems in a variant, for the mark on its tab. */
+function variantProblems(which: Variant): number {
+    return ['sms.text', 'email.subject', 'email.body'].reduce(
+        (sum, field) => sum + fieldErrors(field, which).length,
+        0,
+    );
 }
 
 function edited(field: string): void {
-    clearSaveError(field);
+    clearSaveError(`${prefix.value}${field}`);
 }
 
-function rendered(check: LengthCheck | undefined): string {
+const rendered = computed(() =>
+    shownVariant.value === 'b' ? (preview.value?.rendered_b ?? null) : preview.value?.rendered,
+);
+
+function lengthText(check: LengthCheck | undefined): string {
     if (check === undefined) {
         return '';
     }
@@ -132,7 +165,7 @@ function rendered(check: LengthCheck | undefined): string {
 
 function memberLabel(member: Member): string {
     const channels = [member.sms_reachable ? 'SMS' : null, member.email_reachable ? 'e-posta' : null].filter(Boolean);
-    return `${member.first_name} ${member.last_name} · ${member.city} · ${channels.length ? channels.join(', ') : 'ulaşılamıyor'}`;
+    return `${member.first_name} ${member.last_name} (${member.city}): ${channels.length ? channels.join(', ') : 'ulaşılamıyor'}`;
 }
 
 function variable(name: string): string {
@@ -169,8 +202,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:py-8">
-        <RouterLink to="/" class="link text-sm">← Yeni kampanya</RouterLink>
+    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <nav class="flex items-center gap-1.5 text-sm text-ink-muted" aria-label="Konum">
+            <RouterLink to="/campaigns" class="hover:text-ink">Kampanyalar</RouterLink>
+            <AppIcon name="chevron" class="size-3.5" />
+            <span class="text-ink">Kampanya #{{ id }}</span>
+        </nav>
 
         <StateMessage
             v-if="loadError"
@@ -183,34 +220,41 @@ onBeforeUnmount(() => {
         <StateMessage v-else-if="!campaign" kind="loading" title="Kampanya yükleniyor…" />
 
         <template v-if="campaign && editor">
-            <header class="space-y-1.5">
+            <header class="space-y-3">
                 <div class="flex flex-wrap items-center gap-3">
-                    <h1 class="text-2xl font-semibold tracking-tight">Kampanya #{{ campaign.id }}</h1>
+                    <h1 class="page-title">Kampanya #{{ campaign.id }}</h1>
                     <span
                         class="badge"
-                        :class="approved ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-200 text-stone-700'"
+                        :class="
+                            approved ? 'bg-accent-soft text-accent-strong' : 'bg-white text-ink-soft ring-1 ring-line'
+                        "
                         >{{ approved ? 'Onaylandı' : 'Taslak' }}</span
+                    >
+                    <span v-if="abTest" class="badge bg-variant-a-soft text-variant-a" data-testid="ab-badge"
+                        ><AppIcon name="split" class="size-3.5" /> A/B testi</span
                     >
                     <RouterLink
                         v-if="approved"
                         :to="{ name: 'delivery', params: { id: campaign.id } }"
-                        class="link ml-auto text-sm"
-                        >Gönderim panosu →</RouterLink
+                        class="btn btn-secondary btn-small ml-auto"
+                        ><AppIcon name="pulse" /> Gönderim panosu</RouterLink
                     >
                 </div>
                 <p
-                    class="text-sm text-stone-600"
+                    class="text-sm text-ink-muted"
                     data-testid="campaign-state"
                     :data-status="campaign.status"
                     :data-revision="campaign.revision.number"
                 >
-                    {{ approved ? 'Onaylandı' : 'Taslak' }} · son kaydedilen revizyon {{ campaign.revision.number }} ({{
+                    {{ approved ? 'Onaylandı' : 'Taslak' }}: son kaydedilen revizyon {{ campaign.revision.number }} ({{
                         campaign.revision.source === 'generated' ? 'model' : 'düzenleme'
                     }})
                 </p>
-                <p class="max-w-3xl text-sm text-stone-700">
-                    <span class="mr-1 text-stone-500">Brief:</span>{{ campaign.brief }}
-                </p>
+                <blockquote
+                    class="max-w-3xl border-l-2 border-accent/50 pl-3 text-[15px] leading-relaxed text-ink-soft"
+                >
+                    {{ campaign.brief }}
+                </blockquote>
             </header>
 
             <p
@@ -220,8 +264,8 @@ onBeforeUnmount(() => {
                 class="notice"
                 role="status"
                 :class="{
-                    'border-green-300 bg-green-50 text-green-900': notice.kind === 'success',
-                    'border-sky-300 bg-sky-50 text-sky-900': notice.kind === 'info',
+                    'border-emerald-200 bg-emerald-50 text-emerald-900': notice.kind === 'success',
+                    'border-sky-200 bg-sky-50 text-sky-900': notice.kind === 'info',
                     'border-amber-300 bg-amber-50 text-amber-900': notice.kind === 'warning',
                     'border-red-200 bg-red-50 text-red-900': notice.kind === 'error',
                 }"
@@ -240,10 +284,10 @@ onBeforeUnmount(() => {
                     güncel kaydedilmiş hal:
                 </p>
                 <p class="rounded-lg bg-white p-2 whitespace-pre-wrap">
-                    <span class="mr-1 text-stone-500">SMS:</span>{{ campaign.revision.sms.text }}
+                    <span class="mr-1 text-ink-muted">SMS:</span>{{ campaign.revision.sms.text }}
                 </p>
                 <p class="rounded-lg bg-white p-2 whitespace-pre-wrap">
-                    <span class="mr-1 text-stone-500">Konu:</span>{{ campaign.revision.email.subject }}
+                    <span class="mr-1 text-ink-muted">Konu:</span>{{ campaign.revision.email.subject }}
                 </p>
                 <div class="flex flex-wrap gap-2">
                     <button
@@ -260,26 +304,62 @@ onBeforeUnmount(() => {
                 </div>
             </section>
 
-            <section data-testid="audience" class="card space-y-3">
-                <h2 class="card-title">Kitle</h2>
-                <ul class="list-disc space-y-0.5 pl-5 text-sm">
-                    <li v-for="line in campaign.audience.summary" :key="line">{{ line }}</li>
+            <section data-testid="audience" class="card space-y-4">
+                <div class="flex items-center gap-2">
+                    <AppIcon name="users" class="text-ink-muted" />
+                    <h2 class="card-title">Kitle</h2>
+                    <span class="hint ml-auto">Referans tarihi {{ campaign.audience.counts.reference_date }}</span>
+                </div>
+                <ul class="flex flex-wrap gap-1.5 text-sm">
+                    <li
+                        v-for="line in campaign.audience.summary"
+                        :key="line"
+                        class="rounded-lg bg-paper px-2.5 py-1 text-ink"
+                    >
+                        {{ line }}
+                    </li>
                 </ul>
-                <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <div v-for="item in counts" :key="item.label" class="stat">
                         <dt>{{ item.label }}</dt>
                         <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
                     </div>
                 </dl>
-                <p v-if="approved" class="text-xs text-stone-500">
+                <div
+                    v-if="campaign.split"
+                    data-testid="split"
+                    :data-a="campaign.split.a.people"
+                    :data-b="campaign.split.b.people"
+                    class="grid gap-2 sm:grid-cols-2"
+                >
+                    <p
+                        v-for="key in VARIANTS"
+                        :key="key"
+                        class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm"
+                        :class="key === 'a' ? 'variant-a' : 'variant-b'"
+                    >
+                        <span class="variant-dot" :class="key === 'a' ? 'bg-variant-a' : 'bg-variant-b'">{{
+                            key.toUpperCase()
+                        }}</span>
+                        <span class="text-ink">
+                            <strong class="tabular-nums">{{ campaign.split[key].people }} kişi</strong>
+                            <span class="text-ink-soft">
+                                ({{ campaign.split[key].sms }} SMS, {{ campaign.split[key].email }} e-posta)</span
+                            >
+                        </span>
+                    </p>
+                </div>
+                <p v-if="approved" class="hint">
                     Onaylanan kitle, onay anında saklandığı haliyle gösteriliyor; önizleme de bu bilgileri kullanır.
-                    Gönderimde her mesaj için izin ve adres yeniden kontrol edilir. Referans tarihi:
-                    {{ campaign.audience.counts.reference_date }}.
+                    Gönderimde her mesaj için izin ve adres yeniden kontrol edilir.
+                    <template v-if="abTest">Varyantlar onayda kişi kişi saklandı.</template>
                 </p>
-                <p v-else class="text-xs text-stone-500">
+                <p v-else class="hint">
                     Kampanya kaydedildikten sonra kural değişmez; kitle her açılışta güncel veriyle hesaplanır.
-                    İncelediğiniz kitle değişirse onay, değişiklikleri inceleyene kadar kapalı kalır. Referans tarihi:
-                    {{ campaign.audience.counts.reference_date }}.
+                    İncelediğiniz kitle değişirse onay, değişiklikleri inceleyene kadar kapalı kalır.
+                    <template v-if="abTest">
+                        Varyant bölünmesi kişi bazındadır ve onay anındaki kitleyle kesinleşir.</template
+                    >
                 </p>
             </section>
 
@@ -289,107 +369,158 @@ onBeforeUnmount(() => {
                 @review="markAudienceReviewed"
             />
 
-            <div class="grid gap-6 lg:grid-cols-2">
-                <section class="card space-y-4" data-testid="editor">
-                    <h2 class="card-title">Metinler</h2>
-
-                    <div class="space-y-1">
-                        <label for="edit-sms" class="label">SMS</label>
-                        <textarea
-                            id="edit-sms"
-                            v-model="editor.texts.sms.text"
-                            data-testid="edit-sms"
-                            rows="4"
-                            :disabled="readOnly"
-                            class="field"
-                            @input="edited('sms.text')"
-                        />
-                        <p class="text-xs text-stone-500" data-testid="sms-counter">
-                            Şablon: {{ textLength(editor.texts.sms.text) }} karakter ·
-                            {{ rendered(checks?.lengths.sms) }}
-                        </p>
-                        <ul
-                            v-if="fieldErrors('sms.text').length"
-                            data-testid="errors-sms"
-                            class="space-y-0.5 text-xs text-red-700"
-                        >
-                            <li
-                                v-for="message in fieldErrors('sms.text')"
-                                :key="message"
-                                class="first-letter:uppercase"
+            <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
+                <section class="card space-y-5" data-testid="editor">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <h2 class="card-title">İçerik</h2>
+                        <div v-if="abTest" class="tabs ml-auto" role="tablist" aria-label="Varyant">
+                            <button
+                                v-for="key in VARIANTS"
+                                :id="`variant-tab-${key}`"
+                                :key="key"
+                                type="button"
+                                role="tab"
+                                class="tab"
+                                :data-testid="`variant-tab-${key}`"
+                                :aria-selected="variant === key"
+                                aria-controls="variant-panel"
+                                @click="variant = key"
                             >
-                                {{ message }}
-                            </li>
-                        </ul>
+                                <span class="variant-dot" :class="key === 'a' ? 'bg-variant-a' : 'bg-variant-b'">{{
+                                    key.toUpperCase()
+                                }}</span>
+                                Varyant {{ key.toUpperCase() }}
+                                <span
+                                    v-if="variantProblems(key) > 0"
+                                    class="size-1.5 rounded-full bg-red-600"
+                                    :title="`${variantProblems(key)} sorun`"
+                                ></span>
+                                <span
+                                    v-else-if="isVariantDirty(editor, key)"
+                                    class="size-1.5 rounded-full bg-amber-500"
+                                    title="Kaydedilmemiş değişiklik"
+                                ></span>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="space-y-1">
-                        <label for="edit-subject" class="label">E-posta konusu</label>
-                        <input
-                            id="edit-subject"
-                            v-model="editor.texts.email.subject"
-                            data-testid="edit-subject"
-                            :disabled="readOnly"
-                            class="field"
-                            @input="edited('email.subject')"
-                        />
-                        <p class="text-xs text-stone-500" data-testid="subject-counter">
-                            Şablon: {{ textLength(editor.texts.email.subject) }} karakter ·
-                            {{ rendered(checks?.lengths.email_subject) }}
-                        </p>
-                        <ul
-                            v-if="fieldErrors('email.subject').length"
-                            data-testid="errors-subject"
-                            class="space-y-0.5 text-xs text-red-700"
-                        >
-                            <li
-                                v-for="message in fieldErrors('email.subject')"
-                                :key="message"
-                                class="first-letter:uppercase"
-                            >
-                                {{ message }}
-                            </li>
-                        </ul>
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="edit-body" class="label">E-posta gövdesi</label>
-                        <textarea
-                            id="edit-body"
-                            v-model="editor.texts.email.body"
-                            data-testid="edit-body"
-                            rows="8"
-                            :disabled="readOnly"
-                            class="field"
-                            @input="edited('email.body')"
-                        />
-                        <ul
-                            v-if="fieldErrors('email.body').length"
-                            data-testid="errors-body"
-                            class="space-y-0.5 text-xs text-red-700"
-                        >
-                            <li
-                                v-for="message in fieldErrors('email.body')"
-                                :key="message"
-                                class="first-letter:uppercase"
-                            >
-                                {{ message }}
-                            </li>
-                        </ul>
-                    </div>
-
-                    <ul
-                        v-if="checks?.missing_values.length"
-                        data-testid="missing-values"
-                        class="notice list-disc space-y-1 border-amber-300 bg-amber-50 pl-8 text-amber-900"
+                    <div
+                        v-if="texts"
+                        id="variant-panel"
+                        :role="abTest ? 'tabpanel' : undefined"
+                        :aria-labelledby="abTest ? `variant-tab-${shownVariant}` : undefined"
+                        :data-variant="shownVariant"
+                        class="space-y-5"
                     >
-                        <li v-for="item in checks.missing_values" :key="`${item.channel}-${item.field}`">
-                            {{ item.channel === 'sms' ? 'SMS' : 'E-posta' }}: {{ item.recipients }} alıcıda
-                            <code>{{ variable(item.field) }}</code> boş; mesajda boş kalacak.
-                        </li>
-                    </ul>
+                        <div class="space-y-1.5">
+                            <label for="edit-sms" class="label flex items-center gap-2"
+                                ><AppIcon name="sms" class="text-ink-muted" /> SMS</label
+                            >
+                            <textarea
+                                id="edit-sms"
+                                v-model="texts.sms.text"
+                                data-testid="edit-sms"
+                                rows="4"
+                                :disabled="readOnly"
+                                class="field leading-relaxed"
+                                :aria-invalid="fieldErrors('sms.text').length > 0"
+                                @input="edited('sms.text')"
+                            />
+                            <p class="hint tabular-nums" data-testid="sms-counter">
+                                Şablon {{ textLength(texts.sms.text) }} karakter ·
+                                {{ lengthText(checks?.lengths.sms) }}
+                            </p>
+                            <ul
+                                v-if="fieldErrors('sms.text').length"
+                                data-testid="errors-sms"
+                                class="space-y-0.5 text-xs text-red-700"
+                            >
+                                <li
+                                    v-for="message in fieldErrors('sms.text')"
+                                    :key="message"
+                                    class="first-letter:uppercase"
+                                >
+                                    {{ message }}
+                                </li>
+                            </ul>
+                        </div>
 
-                    <div v-if="!approved" class="flex flex-wrap items-center gap-3">
+                        <div class="space-y-1.5">
+                            <label for="edit-subject" class="label flex items-center gap-2"
+                                ><AppIcon name="mail" class="text-ink-muted" /> E-posta konusu</label
+                            >
+                            <input
+                                id="edit-subject"
+                                v-model="texts.email.subject"
+                                data-testid="edit-subject"
+                                :disabled="readOnly"
+                                class="field"
+                                :aria-invalid="fieldErrors('email.subject').length > 0"
+                                @input="edited('email.subject')"
+                            />
+                            <p class="hint tabular-nums" data-testid="subject-counter">
+                                Şablon {{ textLength(texts.email.subject) }} karakter ·
+                                {{ lengthText(checks?.lengths.email_subject) }}
+                            </p>
+                            <ul
+                                v-if="fieldErrors('email.subject').length"
+                                data-testid="errors-subject"
+                                class="space-y-0.5 text-xs text-red-700"
+                            >
+                                <li
+                                    v-for="message in fieldErrors('email.subject')"
+                                    :key="message"
+                                    class="first-letter:uppercase"
+                                >
+                                    {{ message }}
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="edit-body" class="label">E-posta gövdesi</label>
+                            <textarea
+                                id="edit-body"
+                                v-model="texts.email.body"
+                                data-testid="edit-body"
+                                rows="9"
+                                :disabled="readOnly"
+                                class="field leading-relaxed"
+                                :aria-invalid="fieldErrors('email.body').length > 0"
+                                @input="edited('email.body')"
+                            />
+                            <ul
+                                v-if="fieldErrors('email.body').length"
+                                data-testid="errors-body"
+                                class="space-y-0.5 text-xs text-red-700"
+                            >
+                                <li
+                                    v-for="message in fieldErrors('email.body')"
+                                    :key="message"
+                                    class="first-letter:uppercase"
+                                >
+                                    {{ message }}
+                                </li>
+                            </ul>
+                        </div>
+
+                        <ul
+                            v-if="checks?.missing_values.length"
+                            data-testid="missing-values"
+                            class="notice list-disc space-y-1 border-amber-300 bg-amber-50 pl-8 text-amber-900"
+                        >
+                            <li v-for="item in checks.missing_values" :key="`${item.channel}-${item.field}`">
+                                {{ item.channel === 'sms' ? 'SMS' : 'E-posta' }}: {{ item.recipients }} alıcıda
+                                <code>{{ variable(item.field) }}</code> boş; mesajda boş kalacak.
+                            </li>
+                        </ul>
+                        <p class="hint">
+                            Kullanılabilen değişkenler: <code>{{ variable('first_name') }}</code>,
+                            <code>{{ variable('last_name') }}</code>, <code>{{ variable('city') }}</code>.
+                        </p>
+                    </div>
+
+                    <div v-if="!approved" class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
                         <button
                             type="button"
                             data-testid="save"
@@ -397,13 +528,13 @@ onBeforeUnmount(() => {
                             class="btn btn-primary"
                             @click="save"
                         >
-                            {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
+                            {{ saving ? 'Kaydediliyor…' : abTest ? 'İki varyantı kaydet' : 'Kaydet' }}
                         </button>
                         <button
                             type="button"
                             data-testid="discard"
                             :disabled="!dirty || readOnly"
-                            class="btn btn-secondary"
+                            class="btn btn-ghost"
                             @click="discard"
                         >
                             Değişiklikleri geri al
@@ -411,227 +542,300 @@ onBeforeUnmount(() => {
                         <span
                             data-testid="dirty-state"
                             :data-dirty="dirty"
-                            class="text-sm"
-                            :class="dirty ? 'text-amber-700' : 'text-stone-500'"
+                            class="ml-auto flex items-center gap-1.5 text-sm"
+                            :class="dirty ? 'text-amber-700' : 'text-ink-muted'"
                         >
+                            <span
+                                class="size-1.5 rounded-full"
+                                :class="dirty ? 'bg-amber-500' : 'bg-accent'"
+                                aria-hidden="true"
+                            ></span>
                             {{ dirty ? 'Kaydedilmemiş değişiklikler var' : 'Tüm değişiklikler kaydedildi' }}
                         </span>
                     </div>
                 </section>
 
-                <section class="card space-y-4" data-testid="preview">
-                    <h2 class="card-title">Önizleme</h2>
-                    <div class="space-y-1">
-                        <label for="preview-recipient" class="label">Örnek alıcı</label>
-                        <select
-                            id="preview-recipient"
-                            v-model="previewRecipient"
-                            data-testid="preview-recipient"
-                            class="field"
+                <div class="space-y-6">
+                    <section class="card space-y-4" data-testid="preview">
+                        <div class="flex items-center gap-2">
+                            <h2 class="card-title">Önizleme</h2>
+                            <span
+                                v-if="abTest"
+                                class="badge ml-auto"
+                                :class="shownVariant === 'a' ? 'variant-a' : 'variant-b'"
+                                >Varyant {{ shownVariant.toUpperCase() }}</span
+                            >
+                        </div>
+                        <div class="space-y-1.5">
+                            <label for="preview-recipient" class="label">Örnek alıcı</label>
+                            <select
+                                id="preview-recipient"
+                                v-model="previewRecipient"
+                                data-testid="preview-recipient"
+                                class="field"
+                            >
+                                <option v-for="member in campaign.samples" :key="member.id" :value="member.id">
+                                    {{ memberLabel(member) }}
+                                </option>
+                            </select>
+                            <p v-if="campaign.samples.length === 0" class="hint">
+                                Kitlede kimse yok; önizlenecek alıcı yok.
+                            </p>
+                        </div>
+                        <p
+                            v-if="abTest && preview?.recipient && preview.recipient_variant"
+                            data-testid="preview-variant"
+                            :data-variant="preview.recipient_variant"
+                            class="flex items-center gap-2 rounded-lg bg-paper px-3 py-2 text-xs text-ink-soft"
                         >
-                            <option v-for="member in campaign.samples" :key="member.id" :value="member.id">
-                                {{ memberLabel(member) }}
-                            </option>
-                        </select>
-                        <p v-if="campaign.samples.length === 0" class="text-xs text-stone-500">
-                            Kitlede kimse yok; önizlenecek alıcı yok.
+                            <span
+                                class="variant-dot"
+                                :class="preview.recipient_variant === 'a' ? 'bg-variant-a' : 'bg-variant-b'"
+                                >{{ preview.recipient_variant.toUpperCase() }}</span
+                            >
+                            <span>
+                                {{ preview.recipient.first_name }}
+                                {{ approved ? 'varyant' : 'onaylanırsa varyant' }}
+                                {{ preview.recipient_variant.toUpperCase() }} alır<template
+                                    v-if="preview.recipient_variant !== shownVariant"
+                                    >; burada varyant {{ shownVariant.toUpperCase() }} gösteriliyor</template
+                                >.
+                            </span>
+                            <button
+                                v-if="preview.recipient_variant !== shownVariant"
+                                type="button"
+                                data-testid="show-recipient-variant"
+                                class="link ml-auto shrink-0"
+                                @click="variant = preview.recipient_variant"
+                            >
+                                {{ preview.recipient_variant === 'a' ? "Varyant A'yı göster" : "Varyant B'yi göster" }}
+                            </button>
                         </p>
-                    </div>
-                    <p class="text-xs text-stone-500">
-                        Önizleme düzenleyicideki metni gösterir (kaydedilmemiş olsa da). Onay yalnızca kaydedilmiş
-                        revizyon için verilir.
-                    </p>
-                    <p v-if="previewError" class="text-sm text-red-700">{{ previewError }}</p>
+                        <p v-if="previewError" class="text-sm text-red-700">{{ previewError }}</p>
 
-                    <template v-if="preview?.rendered && preview.recipient">
-                        <article class="space-y-1 rounded-lg border border-stone-200 bg-stone-50 p-4">
-                            <h3 class="text-sm font-medium">
-                                SMS ·
-                                {{ preview.recipient.sms_reachable ? preview.recipient.phone : 'gönderilmez' }}
-                            </h3>
-                            <p v-if="!preview.recipient.sms_reachable" class="text-xs text-amber-800">
-                                Bu alıcıya SMS gitmez (izin ya da numara yok).
-                            </p>
-                            <p
-                                data-testid="preview-sms"
-                                class="rounded-2xl rounded-bl-sm bg-white p-3 text-sm whitespace-pre-wrap shadow-xs"
-                            >
-                                {{ preview.rendered.sms.text }}
-                            </p>
-                            <p
-                                class="text-xs"
-                                :class="
-                                    preview.rendered.sms.length > preview.rendered.sms.limit
-                                        ? 'text-red-700'
-                                        : 'text-stone-500'
+                        <template v-if="rendered && preview?.recipient">
+                            <SmsPreview
+                                :text="rendered.sms.text"
+                                text-testid="preview-sms"
+                                :to="
+                                    preview.recipient.sms_reachable
+                                        ? preview.recipient.phone
+                                        : 'gönderilmez: izin ya da numara yok'
                                 "
-                            >
-                                {{ preview.rendered.sms.length }} / {{ preview.rendered.sms.limit }} karakter
-                            </p>
-                        </article>
-                        <article class="space-y-2 rounded-lg border border-stone-200 bg-stone-50 p-4 text-sm">
-                            <h3 class="font-medium">
-                                E-posta ·
-                                {{ preview.recipient.email_reachable ? preview.recipient.email : 'gönderilmez' }}
-                            </h3>
-                            <p v-if="!preview.recipient.email_reachable" class="text-xs text-amber-800">
-                                Bu alıcıya e-posta gitmez (izin ya da adres yok).
-                            </p>
-                            <p>
-                                <span class="mr-1 text-stone-500">Konu:</span
-                                ><span data-testid="preview-subject">{{ preview.rendered.email.subject }}</span>
-                                <span class="ml-1 text-xs text-stone-500"
-                                    >({{ preview.rendered.email.subject_length }} /
-                                    {{ preview.rendered.email.subject_limit }})</span
-                                >
-                            </p>
-                            <p data-testid="preview-body" class="whitespace-pre-wrap">
-                                {{ preview.rendered.email.body }}
-                            </p>
-                        </article>
-                    </template>
-                </section>
-            </div>
+                                :muted="!preview.recipient.sms_reachable"
+                                :note="`${rendered.sms.length} / ${rendered.sms.limit} karakter`"
+                                :note-tone="rendered.sms.length > rendered.sms.limit ? 'error' : 'muted'"
+                            />
+                            <EmailPreview
+                                :subject="rendered.email.subject"
+                                :body="rendered.email.body"
+                                subject-testid="preview-subject"
+                                body-testid="preview-body"
+                                :to="
+                                    preview.recipient.email_reachable
+                                        ? preview.recipient.email
+                                        : 'gönderilmez: izin ya da adres yok'
+                                "
+                                :muted="!preview.recipient.email_reachable"
+                                :subject-note="`${rendered.email.subject_length} / ${rendered.email.subject_limit}`"
+                                :subject-note-tone="
+                                    rendered.email.subject_length > rendered.email.subject_limit ? 'error' : 'muted'
+                                "
+                            />
+                        </template>
+                        <p class="hint">
+                            Önizleme düzenleyicideki metni gösterir (kaydedilmemiş olsa da). Onay yalnızca kaydedilmiş
+                            revizyon için verilir.
+                        </p>
+                    </section>
 
-            <section data-testid="approval" class="card space-y-3">
-                <h2 class="card-title">Onay</h2>
-                <template v-if="approved">
-                    <p data-testid="approved" class="text-sm text-emerald-800">
-                        Revizyon {{ campaign.approved_revision }} onaylandı ({{
-                            new Date(campaign.approved_at ?? '').toLocaleString('tr-TR')
-                        }}). Metinler artık değiştirilemez; önizleme onaylanan kitleyle yapılır.
-                    </p>
-                    <p v-if="campaign.scheduled_for" data-testid="approved-schedule" class="text-sm">
-                        <template v-if="campaign.schedule_cancelled_at">
-                            {{ formatInZone(campaign.scheduled_for, zone) }} için planlanan gönderim iptal edildi;
-                            hiçbir mesaj gönderilmedi.
+                    <section data-testid="approval" class="card space-y-4">
+                        <h2 class="card-title">Onay</h2>
+                        <template v-if="approved">
+                            <p data-testid="approved" class="flex items-start gap-2 text-sm text-accent-strong">
+                                <AppIcon name="check" class="mt-0.5" />
+                                <span>
+                                    Revizyon {{ campaign.approved_revision }} onaylandı ({{
+                                        new Date(campaign.approved_at ?? '').toLocaleString('tr-TR')
+                                    }}). Metinler artık değiştirilemez; önizleme onaylanan kitleyle yapılır.
+                                </span>
+                            </p>
+                            <p
+                                v-if="campaign.scheduled_for"
+                                data-testid="approved-schedule"
+                                class="rounded-lg bg-paper px-3 py-2 text-sm"
+                            >
+                                <template v-if="campaign.schedule_cancelled_at">
+                                    {{ formatInZone(campaign.scheduled_for, zone) }} için planlanan gönderim iptal
+                                    edildi; hiçbir mesaj gönderilmedi.
+                                </template>
+                                <template v-else>
+                                    Gönderim <strong>{{ formatInZone(campaign.scheduled_for, zone) }}</strong> ({{
+                                        zoneLabel(new Date(campaign.scheduled_for), zone)
+                                    }}) için planlandı.
+                                </template>
+                            </p>
+                            <p
+                                v-if="campaign.approved_audience"
+                                data-testid="approved-audience"
+                                class="text-sm text-ink-soft"
+                            >
+                                Onaylanan kitle: {{ campaign.approved_audience.counts.matching }} kişi;
+                                {{ campaign.approved_audience.counts.sms }} SMS,
+                                {{ campaign.approved_audience.counts.email }}
+                                e-posta alıcısı. Bu liste kişi kişi saklandı; sonraki veri değişiklikleri onu etkilemez.
+                            </p>
+                            <RouterLink
+                                :to="{ name: 'delivery', params: { id: campaign.id } }"
+                                data-testid="delivery-link"
+                                class="btn btn-primary w-full"
+                            >
+                                <AppIcon name="pulse" /> Gönderimi takip et
+                            </RouterLink>
                         </template>
                         <template v-else>
-                            Gönderim <strong>{{ formatInZone(campaign.scheduled_for, zone) }}</strong> ({{
-                                zoneLabel(new Date(campaign.scheduled_for), zone)
-                            }}) için planlandı.
-                        </template>
-                    </p>
-                    <RouterLink
-                        :to="{ name: 'delivery', params: { id: campaign.id } }"
-                        data-testid="delivery-link"
-                        class="btn btn-primary"
-                    >
-                        Gönderimi takip et →
-                    </RouterLink>
-                    <p v-if="campaign.approved_audience" data-testid="approved-audience" class="text-sm">
-                        Onaylanan kitle: {{ campaign.approved_audience.counts.matching }} kişi;
-                        {{ campaign.approved_audience.counts.sms }} SMS,
-                        {{ campaign.approved_audience.counts.email }}
-                        e-posta alıcısı. Bu liste kişi kişi saklandı; sonraki veri değişiklikleri onu etkilemez.
-                    </p>
-                </template>
-                <template v-else>
-                    <fieldset data-testid="send-timing" class="space-y-2" :disabled="approving">
-                        <legend class="label">Gönderim zamanı</legend>
-                        <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-                            <label class="flex items-center gap-2">
-                                <input
-                                    v-model="timing"
-                                    type="radio"
-                                    name="send-timing"
-                                    value="now"
-                                    data-testid="send-now"
-                                    @change="clearSaveError('scheduled_for')"
-                                />
-                                Onaylayınca hemen gönder
-                            </label>
-                            <label class="flex items-center gap-2">
-                                <input
-                                    v-model="timing"
-                                    type="radio"
-                                    name="send-timing"
-                                    value="later"
-                                    data-testid="send-later"
-                                    @change="chooseLater"
-                                />
-                                İleri bir tarih ve saate planla
-                            </label>
-                        </div>
-                        <div v-if="timing === 'later'" class="space-y-1.5">
-                            <label for="send-at" class="label">Tarih ve saat</label>
-                            <input
-                                id="send-at"
-                                v-model="sendAtInput"
-                                data-testid="send-at"
-                                type="datetime-local"
-                                step="60"
-                                :min="earliestInput"
-                                :max="latestInput"
-                                class="field max-w-xs"
-                                :aria-invalid="scheduleError !== null"
-                                aria-describedby="send-at-zone"
-                                @input="clearSaveError('scheduled_for')"
-                            />
-                            <p id="send-at-zone" data-testid="send-at-zone" class="hint">
-                                Saat dilimi: <strong>{{ zone }} ({{ utcOffset(clock, zone) }})</strong>, bu tarayıcının
-                                saati. En az 1 dakika, en çok 30 gün ileri bir zaman seçilebilir.
+                            <fieldset data-testid="send-timing" class="space-y-3" :disabled="approving">
+                                <legend class="label mb-2">Gönderim zamanı</legend>
+                                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                                    <label
+                                        class="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors"
+                                        :class="
+                                            timing === 'now'
+                                                ? 'border-accent bg-accent-soft/60'
+                                                : 'border-line hover:border-line-strong'
+                                        "
+                                    >
+                                        <input
+                                            v-model="timing"
+                                            type="radio"
+                                            name="send-timing"
+                                            value="now"
+                                            data-testid="send-now"
+                                            class="accent-accent"
+                                            @change="clearSaveError('scheduled_for')"
+                                        />
+                                        <AppIcon name="send" class="text-ink-muted" />
+                                        Hemen gönder
+                                    </label>
+                                    <label
+                                        class="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors"
+                                        :class="
+                                            timing === 'later'
+                                                ? 'border-accent bg-accent-soft/60'
+                                                : 'border-line hover:border-line-strong'
+                                        "
+                                    >
+                                        <input
+                                            v-model="timing"
+                                            type="radio"
+                                            name="send-timing"
+                                            value="later"
+                                            data-testid="send-later"
+                                            class="accent-accent"
+                                            @change="chooseLater"
+                                        />
+                                        <AppIcon name="clock" class="text-ink-muted" />
+                                        İleri bir zamana planla
+                                    </label>
+                                </div>
+                                <div v-if="timing === 'later'" class="space-y-2">
+                                    <label for="send-at" class="label">Tarih ve saat</label>
+                                    <input
+                                        id="send-at"
+                                        v-model="sendAtInput"
+                                        data-testid="send-at"
+                                        type="datetime-local"
+                                        step="60"
+                                        :min="earliestInput"
+                                        :max="latestInput"
+                                        class="field"
+                                        :aria-invalid="scheduleError !== null"
+                                        aria-describedby="send-at-zone"
+                                        @input="clearSaveError('scheduled_for')"
+                                    />
+                                    <p id="send-at-zone" data-testid="send-at-zone" class="hint">
+                                        Saat dilimi: <strong>{{ zone }} ({{ utcOffset(clock, zone) }})</strong>, bu
+                                        tarayıcının saati. En az 1 dakika, en çok 30 gün ileri bir zaman seçilebilir.
+                                    </p>
+                                    <p
+                                        v-if="sendAt && scheduleError === null"
+                                        data-testid="send-at-summary"
+                                        class="rounded-lg bg-paper px-3 py-2 text-sm text-ink-soft"
+                                    >
+                                        Gönderim <strong class="text-ink">{{ formatInZone(sendAt, zone) }}</strong> ({{
+                                            zoneLabel(sendAt, zone)
+                                        }}; {{ utcText(sendAt) }}) başlar. O saate kadar hiçbir mesaj gönderilmez ve
+                                        plan iptal edilebilir; 60 dakikalık gönderim süresi o saatte başlar.
+                                    </p>
+                                    <p v-if="shifted" data-testid="send-at-shifted" class="text-xs text-amber-800">
+                                        Seçtiğiniz saat o gün saat değişikliği nedeniyle yok; gönderim yukarıdaki saatte
+                                        başlar.
+                                    </p>
+                                    <ul
+                                        v-if="scheduleError || saveErrors.scheduled_for"
+                                        data-testid="send-at-error"
+                                        class="space-y-0.5 text-xs text-red-700"
+                                    >
+                                        <li v-if="scheduleError">{{ scheduleError }}</li>
+                                        <li v-for="error in saveErrors.scheduled_for ?? []" :key="error">
+                                            {{ error }}
+                                        </li>
+                                    </ul>
+                                </div>
+                            </fieldset>
+
+                            <p v-if="campaign.split" class="text-xs leading-relaxed text-ink-soft">
+                                A/B: onaylanınca kitle kişi bazında bölünür; varyant A {{ campaign.split.a.people }},
+                                varyant B {{ campaign.split.b.people }} kişiye gider. Herkes iki kanalda da aynı
+                                varyantı alır ve bu seçim yeniden denemede ya da yeniden başlatmada değişmez.
                             </p>
-                            <p
-                                v-if="sendAt && scheduleError === null"
-                                data-testid="send-at-summary"
-                                class="text-sm text-stone-700"
+
+                            <button
+                                type="button"
+                                data-testid="approve"
+                                :disabled="blockers.length > 0 || scheduleError !== null"
+                                class="btn btn-approve w-full py-2.5"
+                                @click="approveAndFollow"
                             >
-                                Gönderim <strong>{{ formatInZone(sendAt, zone) }}</strong> ({{
-                                    zoneLabel(sendAt, zone)
-                                }}; {{ utcText(sendAt) }}) başlar. O saate kadar hiçbir mesaj gönderilmez ve plan iptal
-                                edilebilir; 60 dakikalık gönderim süresi o saatte başlar.
-                            </p>
-                            <p v-if="shifted" data-testid="send-at-shifted" class="text-xs text-amber-800">
-                                Seçtiğiniz saat o gün saat değişikliği nedeniyle yok; gönderim yukarıdaki saatte başlar.
-                            </p>
+                                <AppIcon :name="timing === 'later' ? 'clock' : 'send'" />
+                                {{
+                                    approving
+                                        ? 'Onaylanıyor…'
+                                        : timing === 'later'
+                                          ? `Onayla ve planla (revizyon ${editor.baseRevision})`
+                                          : `Onayla ve gönder (revizyon ${editor.baseRevision})`
+                                }}
+                            </button>
                             <ul
-                                v-if="scheduleError || saveErrors.scheduled_for"
-                                data-testid="send-at-error"
-                                class="space-y-0.5 text-xs text-red-700"
+                                v-if="blockers.length"
+                                data-testid="approval-blockers"
+                                class="space-y-1 text-sm text-ink-soft"
                             >
-                                <li v-if="scheduleError">{{ scheduleError }}</li>
-                                <li v-for="error in saveErrors.scheduled_for ?? []" :key="error">{{ error }}</li>
+                                <li
+                                    v-for="blocker in blockers"
+                                    :key="blocker"
+                                    :data-blocker="blocker"
+                                    class="flex items-start gap-2"
+                                >
+                                    <AppIcon name="alert" class="mt-0.5 text-amber-600" />
+                                    {{ BLOCKER_TEXT[blocker] }}
+                                </li>
                             </ul>
-                        </div>
-                    </fieldset>
-                    <button
-                        type="button"
-                        data-testid="approve"
-                        :disabled="blockers.length > 0 || scheduleError !== null"
-                        class="btn btn-approve"
-                        @click="approveAndFollow"
-                    >
-                        {{
-                            approving
-                                ? 'Onaylanıyor…'
-                                : timing === 'later'
-                                  ? `Onayla ve planla (revizyon ${editor.baseRevision})`
-                                  : `Onayla ve gönder (revizyon ${editor.baseRevision})`
-                        }}
-                    </button>
-                    <ul
-                        v-if="blockers.length"
-                        data-testid="approval-blockers"
-                        class="list-disc space-y-0.5 pl-5 text-sm text-stone-600"
-                    >
-                        <li v-for="blocker in blockers" :key="blocker" :data-blocker="blocker">
-                            {{ BLOCKER_TEXT[blocker] }}
-                        </li>
-                    </ul>
-                    <p v-else class="text-sm text-stone-600">
-                        Onay, son kaydedilen metne ve incelediğiniz kitleye verilir:
-                        {{ campaign.audience.counts.matching }} kişi; {{ campaign.audience.counts.sms }} SMS,
-                        {{ campaign.audience.counts.email }} e-posta alıcısı. Onay anında kitle farklıysa onay verilmez
-                        ve değişiklikler gösterilir.
-                        {{
-                            timing === 'later'
-                                ? 'Onaylanınca mesajlar kuyruğa alınır ve seçtiğiniz saati bekler.'
-                                : 'Onaylanınca mesajlar hemen kuyruğa alınır ve gönderim başlar.'
-                        }}
-                    </p>
-                </template>
-            </section>
+                            <p v-else class="text-xs leading-relaxed text-ink-muted">
+                                Onay, son kaydedilen metne ve incelediğiniz kitleye verilir:
+                                {{ campaign.audience.counts.matching }} kişi; {{ campaign.audience.counts.sms }} SMS,
+                                {{ campaign.audience.counts.email }} e-posta alıcısı. Onay anında kitle farklıysa onay
+                                verilmez ve değişiklikler gösterilir.
+                                {{
+                                    timing === 'later'
+                                        ? 'Onaylanınca mesajlar kuyruğa alınır ve seçtiğiniz saati bekler.'
+                                        : 'Onaylanınca mesajlar hemen kuyruğa alınır ve gönderim başlar.'
+                                }}
+                            </p>
+                        </template>
+                    </section>
+                </div>
+            </div>
         </template>
     </main>
 </template>

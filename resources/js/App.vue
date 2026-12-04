@@ -1,36 +1,88 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router';
+import { RouterLink, RouterView, useRoute } from 'vue-router';
+import AppIcon, { type IconName } from '@/components/AppIcon.vue';
+import { claudeMode, claudeModeText } from '@/lib/claudeMode';
+
+const route = useRoute();
+const mode = claudeMode(document.querySelector<HTMLMetaElement>('meta[name="claude-mode"]'));
+const modeText = claudeModeText(mode);
+
+const NAV: { to: string; label: string; icon: IconName; testid: string; active: (path: string) => boolean }[] = [
+    { to: '/', label: 'Yeni kampanya', icon: 'compose', testid: 'nav-home', active: (path) => path === '/' },
+    {
+        to: '/campaigns',
+        label: 'Kampanyalar',
+        icon: 'list',
+        testid: 'nav-campaigns',
+        active: (path) => path.startsWith('/campaigns'),
+    },
+    {
+        to: '/system',
+        label: 'Sistem durumu',
+        icon: 'pulse',
+        testid: 'nav-system',
+        active: (path) => path.startsWith('/system'),
+    },
+];
 </script>
 
 <template>
-    <div class="min-h-screen bg-stone-50 text-stone-900">
-        <header class="sticky top-0 z-10 border-b border-stone-200 bg-white/90 backdrop-blur">
-            <nav class="mx-auto flex max-w-6xl items-center gap-1 px-4 py-2.5 text-sm" aria-label="Ana menü">
-                <RouterLink to="/" class="mr-auto flex items-center gap-2 font-semibold tracking-tight">
-                    <span
-                        class="grid size-7 place-items-center rounded-lg bg-stone-900 text-xs font-bold text-white"
-                        aria-hidden="true"
-                        >SC</span
+    <!-- One menu: a bar across the top on small screens, a column on the left from lg up. -->
+    <div class="min-h-screen lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <!-- The column keeps its colour down a long page; the menu itself stays in view. -->
+        <div class="contents lg:block lg:bg-ink">
+            <header
+                class="sticky top-0 z-20 bg-ink text-white lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-white/5"
+            >
+                <div class="flex items-center gap-3 px-4 py-3 lg:px-5 lg:pt-6 lg:pb-8">
+                    <RouterLink
+                        to="/"
+                        class="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-accent"
                     >
-                    <span class="hidden sm:inline">Smart Campaign Composer</span>
-                </RouterLink>
-                <RouterLink
-                    to="/"
-                    class="rounded-lg px-3 py-1.5 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
-                    exact-active-class="bg-stone-100 text-stone-900 font-medium"
+                        <span class="relative grid size-8 place-items-center rounded-lg bg-accent" aria-hidden="true">
+                            <AppIcon name="send" class="size-4 text-white" />
+                        </span>
+                        <span class="leading-tight">
+                            <span class="block text-sm font-semibold">Campaign Composer</span>
+                            <span class="hidden text-xs text-white/55 lg:block">Brief'ten gönderime</span>
+                        </span>
+                    </RouterLink>
+                </div>
+                <nav aria-label="Ana menü" class="overflow-x-auto px-2 pb-2 lg:flex-1 lg:px-3 lg:pb-0">
+                    <ul class="flex gap-1 lg:flex-col">
+                        <li v-for="item in NAV" :key="item.to">
+                            <RouterLink
+                                :to="item.to"
+                                :data-testid="item.testid"
+                                :aria-current="item.active(route.path) ? 'page' : undefined"
+                                class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm whitespace-nowrap text-white/70 transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-accent"
+                                :class="{ 'bg-white/10 font-medium text-white': item.active(route.path) }"
+                            >
+                                <AppIcon
+                                    :name="item.icon"
+                                    :class="item.active(route.path) ? 'text-teal-300' : 'text-white/50'"
+                                />
+                                {{ item.label }}
+                            </RouterLink>
+                        </li>
+                    </ul>
+                </nav>
+                <p
+                    class="hidden border-t border-white/10 px-5 py-4 text-xs text-white/60 lg:block"
+                    :title="modeText.detail"
                 >
-                    Yeni kampanya
-                </RouterLink>
-                <RouterLink
-                    to="/system"
-                    data-testid="nav-system"
-                    class="rounded-lg px-3 py-1.5 text-stone-600 hover:bg-stone-100 hover:text-stone-900"
-                    active-class="bg-stone-100 text-stone-900 font-medium"
-                >
-                    Sistem durumu
-                </RouterLink>
-            </nav>
-        </header>
+                    <span class="flex items-center gap-2 font-medium text-white/85">
+                        <span
+                            class="size-2 rounded-full"
+                            :class="mode.mode === 'real' && mode.ready ? 'bg-teal-300' : 'bg-amber-300'"
+                            aria-hidden="true"
+                        ></span>
+                        {{ mode.mode === 'fake' ? 'Mock Claude' : modeText.label }}
+                    </span>
+                    <span class="mt-1 block">{{ mode.mode === 'fake' ? 'Yerel sahte servis' : mode.model }}</span>
+                </p>
+            </header>
+        </div>
         <!-- Keyed by path, so opening another campaign starts with a fresh screen state. -->
         <RouterView :key="$route.fullPath" />
     </div>

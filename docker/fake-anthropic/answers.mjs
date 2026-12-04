@@ -3,6 +3,9 @@
 // support anything else. There is deliberately no language
 // understanding: an example with one extra word is no longer recognised, so no condition can be silently dropped.
 //
+// For an A/B campaign (DECISIONS.md §25) the drafts answer has two variants: the example's draft as A, its
+// `variantB` as B. The markers below change variant A.
+//
 // Markers appended to a recognised brief make the next answer go wrong (or slow) on purpose, for checks:
 //   #invalid-rule       the audience rule has an unsupported condition (the backend rejects it, no content call)
 //   #invalid-draft      the draft JSON misses email.body
@@ -51,6 +54,18 @@ export const EXAMPLES = [
                     'Keyifli alışverişler!',
             },
         },
+        variantB: {
+            sms: {
+                text: '{{first_name}}, %30 indirim sepetindeki ürünler için ayrıldı ⏰ Fırsatı kaçırmadan siparişini tamamla.',
+            },
+            email: {
+                subject: 'Sepetindeki ürünlere özel %30 indirim',
+                body:
+                    'Merhaba {{first_name}},\n\nSepetinde bıraktığın ürünler için %30 indirim tanımladık. ' +
+                    "İstanbul'daki müşterilerimize özel bu fırsatla siparişini şimdi tamamlayabilirsin.\n\n" +
+                    'Görüşmek üzere!',
+            },
+        },
     },
     {
         brief:
@@ -68,6 +83,15 @@ export const EXAMPLES = [
                     'adresine ücretsiz kargo ile göndermek için siparişini tamamlaman yeterli.\n\nGörüşmek üzere!',
             },
         },
+        variantB: {
+            sms: { text: 'Ücretsiz kargo fırsatı! 🚚 {{first_name}}, sepetindeki ürünler {{city}} adresine kargo ücreti olmadan gelsin.' },
+            email: {
+                subject: '{{first_name}}, kargo ücreti bizden 🚚',
+                body:
+                    'Merhaba {{first_name}},\n\nSepetindeki ürünleri unutmadık. Siparişini şimdi tamamlarsan kargo ' +
+                    'ücretini biz ödüyoruz.\n\nİyi alışverişler!',
+            },
+        },
     },
     {
         brief: 'Son 7 günde alışveriş yapan kullanıcılara teşekkür mesajı gönder.',
@@ -79,6 +103,15 @@ export const EXAMPLES = [
                 body:
                     'Merhaba {{first_name}},\n\nSon alışverişin için teşekkür ederiz. Siparişinle ilgili bir ' +
                     'sorunda bize her zaman yazabilirsin.\n\nSevgiler!',
+            },
+        },
+        variantB: {
+            sms: { text: '{{first_name}}, alışverişin için çok teşekkür ederiz! 🙏 Siparişinle ilgili her konuda yanındayız.' },
+            email: {
+                subject: 'Teşekkürler {{first_name}}, iyi ki varsın',
+                body:
+                    'Merhaba {{first_name}},\n\nBizi tercih ettiğin için teşekkür ederiz. Siparişinle ilgili bir ' +
+                    'sorunda bize yazman yeterli.\n\nSevgiler!',
             },
         },
     },
@@ -145,8 +178,9 @@ export function segmentAnswer(text) {
     return example.segment;
 }
 
-// Returns the draft answer and how its stream should end: 'complete', 'max_tokens' or 'drop'.
-export function draftAnswer(text) {
+// Returns the draft answer and how its stream should end: 'complete', 'max_tokens' or 'drop'. With `ab`, the answer
+// has variants A and B.
+export function draftAnswer(text, { ab = false } = {}) {
     const { brief, markers } = parseBrief(text);
     const example = findExample(brief);
     const draft = structuredClone(example?.draft ?? { sms: { text: '' }, email: { subject: '', body: '' } });
@@ -161,5 +195,9 @@ export function draftAnswer(text) {
 
     const ending = markers.includes('#drop') ? 'drop' : markers.includes('#max-tokens') ? 'max_tokens' : 'complete';
 
-    return { text: JSON.stringify(draft, null, 2), ending };
+    const answer = ab
+        ? { a: draft, b: structuredClone(example?.variantB ?? { sms: { text: '' }, email: { subject: '', body: '' } }) }
+        : draft;
+
+    return { text: JSON.stringify(answer, null, 2), ending };
 }

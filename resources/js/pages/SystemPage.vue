@@ -24,8 +24,8 @@ const HEALTH_TEXT: Record<Health['status'], { title: string; detail: string; ton
     ok: {
         title: 'Sistem sağlıklı',
         detail: 'Veritabanı yanıt veriyor, kuyruk işleniyor, gönderimde takılan bir şey yok.',
-        tone: 'border-emerald-200 bg-emerald-50 text-emerald-950',
-        dot: 'bg-emerald-500',
+        tone: 'border-accent/25 bg-accent-soft text-ink',
+        dot: 'bg-accent',
     },
     degraded: {
         title: 'Dikkat gerekiyor',
@@ -48,10 +48,10 @@ const CHECKS = [
 ] as const;
 
 const CHECK_TONE: Record<CheckStatus, { text: string; tone: string }> = {
-    ok: { text: 'Sorun yok', tone: 'bg-emerald-100 text-emerald-900' },
+    ok: { text: 'Sorun yok', tone: 'bg-accent-soft text-accent-strong' },
     warn: { text: 'Uyarı', tone: 'bg-amber-100 text-amber-900' },
     fail: { text: 'Hata', tone: 'bg-red-100 text-red-900' },
-    unknown: { text: 'Bilinmiyor', tone: 'bg-stone-200 text-stone-700' },
+    unknown: { text: 'Bilinmiyor', tone: 'bg-line text-ink-soft' },
 };
 
 const loading = computed(
@@ -90,16 +90,16 @@ onBeforeUnmount(dispose);
 </script>
 
 <template>
-    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:py-8">
+    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <header class="flex flex-wrap items-end justify-between gap-3">
             <div class="space-y-1">
-                <h1 class="text-2xl font-semibold tracking-tight">Sistem durumu</h1>
-                <p class="text-sm text-stone-600">
+                <h1 class="page-title">Sistem durumu</h1>
+                <p class="page-lead">
                     Tüm kampanyaların gönderim metrikleri ve hazır olma kontrolü; {{ SYSTEM_POLL_MS / 1000 }} sn'de bir
                     yenilenir.
                 </p>
             </div>
-            <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                 <span v-if="metricsUpdatedAt">Metrikler {{ time(metricsUpdatedAt) }}</span>
                 <span v-if="healthUpdatedAt">Sağlık {{ time(healthUpdatedAt) }}</span>
                 <a href="/api/metrics" target="_blank" class="link">/api/metrics</a>
@@ -115,18 +115,18 @@ onBeforeUnmount(dispose);
             data-testid="system-health"
             data-status="unknown"
             :data-last-status="health?.status ?? ''"
-            class="rounded-xl border border-stone-300 bg-stone-100 p-4 text-stone-900 sm:p-5"
+            class="rounded-xl border border-line-strong bg-paper p-4 text-ink sm:p-5"
             role="alert"
         >
             <div class="flex flex-wrap items-center gap-3">
-                <span class="size-3 rounded-full bg-stone-400" aria-hidden="true"></span>
+                <span class="size-3 rounded-full bg-ink-muted" aria-hidden="true"></span>
                 <h2 class="text-lg font-semibold">Güncel duruma ulaşılamadı</h2>
                 <span class="text-sm opacity-80">
                     {{ healthError }} {{ healthRetrySeconds }} sn sonra yeniden denenecek.
                 </span>
                 <button type="button" class="btn btn-secondary btn-small" @click="refresh">Şimdi dene</button>
             </div>
-            <p v-if="health && healthUpdatedAt" data-testid="health-last-known" class="mt-2 text-sm text-stone-700">
+            <p v-if="health && healthUpdatedAt" data-testid="health-last-known" class="mt-2 text-sm text-ink-soft">
                 Son bilinen durum ({{ time(healthUpdatedAt) }}): {{ HEALTH_TEXT[health.status].title }}. Şu anki durum
                 bu olmayabilir.
             </p>
@@ -150,7 +150,7 @@ onBeforeUnmount(dispose);
                     :key="check.key"
                     :data-testid="`check-${check.key}`"
                     :data-status="health.checks[check.key].status"
-                    class="space-y-1.5 rounded-lg border border-white/60 bg-white/70 p-3 text-sm text-stone-800"
+                    class="space-y-1.5 rounded-lg border border-white/60 bg-white/70 p-3 text-sm text-ink"
                 >
                     <div class="flex items-center justify-between gap-2">
                         <span class="font-medium">{{ check.label }}</span>
@@ -244,10 +244,10 @@ onBeforeUnmount(dispose);
                             <span class="font-medium">Provider çağrı hızı</span>
                             <span class="tabular-nums">
                                 {{ channel.calls.per_second_last_10s }} / sn
-                                <span class="text-stone-500">(sınır {{ channel.rate_limit.per_second }})</span>
+                                <span class="text-ink-muted">(sınır {{ channel.rate_limit.per_second }})</span>
                             </span>
                         </div>
-                        <div class="h-2 overflow-hidden rounded-full bg-stone-200" aria-hidden="true">
+                        <div class="h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
                             <div
                                 class="h-full rounded-full bg-sky-600 transition-all"
                                 :style="{
@@ -257,7 +257,7 @@ onBeforeUnmount(dispose);
                         </div>
                         <p class="hint">
                             Son 10 sn ortalaması. Son 5 dakikada herhangi bir saniyedeki en yüksek:
-                            <span class="font-medium text-stone-700 tabular-nums">
+                            <span class="font-medium text-ink-soft tabular-nums">
                                 {{ channel.calls.peak_per_second_last_5m }} çağrı</span
                             >.
                         </p>
@@ -334,7 +334,7 @@ onBeforeUnmount(dispose);
                     </dl>
                     <div v-if="metrics.queue.erroring.length" class="space-y-2">
                         <h3 class="text-sm font-medium">Son çalıştırmaları hata veren işler</h3>
-                        <ul class="divide-y divide-stone-200 rounded-lg border border-stone-200 text-sm">
+                        <ul class="divide-y divide-line rounded-lg border border-line text-sm">
                             <li
                                 v-for="job in metrics.queue.erroring"
                                 :key="job.job_uuid"
@@ -357,7 +357,7 @@ onBeforeUnmount(dispose);
                                     </span>
                                     <span class="hint">son: {{ time(job.last_error_at) }}</span>
                                 </div>
-                                <p class="text-xs break-words text-stone-600">{{ job.last_error }}</p>
+                                <p class="text-xs break-words text-ink-soft">{{ job.last_error }}</p>
                             </li>
                         </ul>
                     </div>
@@ -395,7 +395,7 @@ onBeforeUnmount(dispose);
                     </p>
                     <ul
                         v-if="metrics.delivery.overdue.length"
-                        class="divide-y divide-stone-200 rounded-lg border border-stone-200 text-sm"
+                        class="divide-y divide-line rounded-lg border border-line text-sm"
                     >
                         <li v-for="message in metrics.delivery.overdue" :key="message.id" class="space-y-1 p-3">
                             <div class="flex flex-wrap items-center gap-2">
@@ -411,7 +411,7 @@ onBeforeUnmount(dispose);
                                     >{{ STATUS_TEXT[message.status] }}, {{ message.attempts }} deneme</span
                                 >
                             </div>
-                            <p v-if="message.last_error" class="text-xs text-stone-600">{{ message.last_error }}</p>
+                            <p v-if="message.last_error" class="text-xs text-ink-soft">{{ message.last_error }}</p>
                         </li>
                     </ul>
                 </article>
@@ -460,7 +460,7 @@ onBeforeUnmount(dispose);
                 </p>
                 <ul
                     v-if="metrics.reconciliation.issues.length"
-                    class="divide-y divide-stone-200 rounded-lg border border-red-200 text-sm"
+                    class="divide-y divide-line rounded-lg border border-red-200 text-sm"
                 >
                     <li
                         v-for="issue in metrics.reconciliation.issues"
@@ -476,7 +476,7 @@ onBeforeUnmount(dispose);
                             Kampanya #{{ issue.campaign_id }}
                         </RouterLink>
                         <span>{{ CHANNEL_TEXT[issue.channel] }}</span>
-                        <span v-if="issue.recipient_name" class="text-stone-600">{{ issue.recipient_name }}</span>
+                        <span v-if="issue.recipient_name" class="text-ink-soft">{{ issue.recipient_name }}</span>
                         <span class="badge bg-red-100 text-red-900">{{ ISSUE_TEXT[issue.type] }}</span>
                     </li>
                 </ul>

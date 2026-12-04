@@ -10,7 +10,8 @@ export interface ApiError {
     campaign?: Campaign;
 }
 
-export type ApiResponse<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: ApiError };
+export type ApiResponse<T> =
+    { ok: true; status: number; data: T; meta?: unknown } | { ok: false; status: number; error: ApiError };
 
 /**
  * JSON request to the app's own API. Resolves with the data or with a readable error; rejects only when the
@@ -65,7 +66,7 @@ export async function api<T>(
                 },
             };
         }
-        return { ok: true, status: response.status, data: json.data as T };
+        return { ok: true, status: response.status, data: json.data as T, meta: json.meta };
     }
 
     return {

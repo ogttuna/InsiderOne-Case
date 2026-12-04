@@ -1133,17 +1133,105 @@ isterse daha erken bir aşamaya alınabilir.
 
 **Kabul senaryoları:** BN-1
 
-### Aşama 16 · Bonus: A/B varyantları (B-2) ⬜
+### Aşama 16 · Bonus: A/B varyantları (B-2) ✅
 
 **Amaç:** Bir kampanyada iki içerik varyantı üretmek ve alıcıları bunlar arasında bölmek.
 
-**Kapsam:** Varyant üretimi ve doğrulaması, alıcıların bölünmesi ve sonuçların varyant bazında gösterilmesi.
+**Kapsam:** Varyant üretimi ve doğrulaması, alıcıların bölünmesi ve sonuçların varyant bazında gösterilmesi. Ayrıca
+kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
 
-**Karara bağlanacaklar:** Ö-31
+**Karara bağlananlar:** Ö-31 (DECISIONS §25)
 
-**Tamamlanma kanıtı:**
+**Tamamlanma kanıtı** (2026-12-04):
 
-- [ ] Feature test: her alıcı tam olarak bir varyant alıyor ve iki varyant da kanal limitlerine uyuyor.
+- [x] **Feature test** (`AbVariantTest`, 13 test, sahte Claude ve sahte provider):
+      - A/B üretimi iki varyantı akıtır (`delta` olaylarında `variant`), ikisini de kontrol eder ve tek bir A/B
+        kampanyası kaydeder; Claude'a giden istek A/B şemasını ve prompt'unu taşır. A/B'siz üretim eskisi gibidir.
+      - Cevap geçersizse üretim `invalid_output` ile biter ve hiçbir şey kaydedilmez. 4 durum: B'de eksik alan, iki
+        varyant yerine tek içerik, B'de değerler yerleşince sınırı aşan SMS, A'da bilinmeyen değişken.
+      - A/B kampanyasında düzenleme iki varyantı ister; B'nin sınırı aşan SMS'i `b.sms.text` hatasıyla reddedilir.
+        Onay ancak iki varyant da geçerse verilir.
+      - Referans veri setinde bölme: A 2 kişi (2 SMS, 1 e-posta), B 1 kişi (1 e-posta). Önizleme kişinin alacağı
+        varyantı söyler.
+      - Demo verisinde İstanbul kitlesi (500'den fazla ulaşılabilir kişi): her mesajda varyant var, her kişinin tek
+        bir varyantı var, kişi sayıları en çok 1, kanal sayıları en çok 2 farklı. Her mesaj kişinin kendi
+        varyantından, kendi değerleriyle yazılmış. Bölme yeniden hesaplanınca saklananla aynı; başka bir kampanya id'si
+        başka bir bölme verir.
+      - K1'in SMS'i önce 503 alır, yeniden denenince geçer; iki çağrıda da A'nın metni gider ve hiçbir mesajın
+        varyantı ya da metni değişmez. K3'ün e-postası 422 ile reddedilir. Rapor varyant bazında verir: A 2 kişi,
+        3 mesaj gönderildi (1'i yeniden denendi); B 1 kişi, 1 mesaj başarısız. Tek içerikli kampanyanın raporunda
+        varyant yoktur.
+      - Planlı A/B kampanyası saatini bekler ve iptal edilebilir.
+- [x] **Testler hatayı yakalıyor.** `DeliveryScheduler` geçici olarak bozuldu:
+      - Kişinin e-postası öteki varyanttan yazıldığında 3 test kırmızı oldu.
+      - Bölme 2'ye 1 dengesiz yapıldığında 3 test kırmızı oldu.
+      - Kod geri alındı; 13 test yeniden geçti.
+- [x] **Ekran birimleri** (Vitest): `lib/campaignEditor.test.ts`'e 2 test eklendi. Yalnızca B'nin düzenlenmesi
+      kaydedilmemiş değişiklik sayılır ve onayı kapatır. B'nin kaydedilmemiş metni yeni revizyon gelince yerinde kalır
+      ve çakışma olarak görünür. Tek içerikli kampanyada B yoktur.
+- [x] **İzole tarayıcı testi** (`tests/e2e/ab.spec.ts`, referans veri seti, geçti):
+      - "A/B testi" seçilerek üretilen kampanyada iki varyantın metni farklıdır. Bölme ekranda A 2, B 1 kişidir.
+      - B sekmesinde yalnızca konu değiştirildi: kaydedilmemişken onay kapalıydı. Kayıt revizyon 2 oldu, A'nın konusu
+        değişmedi.
+      - K3 (Zeynep) önizlenince ekran B alacağını söyledi; "Varyant B'yi göster" B sekmesini açtı ve B'nin konusu
+        Zeynep'in adıyla göründü.
+      - Onaydan sonra takip ekranında A 2 kişi ve 3 gönderilmiş mesaj, B 1 kişi ve 1 gönderilmiş mesajdı. API'ye göre
+        her kişinin tek bir varyantı vardı (Ayşe ve Mehmet A, Zeynep B). Provider'a 4 mesaj ulaştı; her biri kişinin
+        kendi varyantının metniyle, kişinin değerleri yerleşmiş olarak.
+- [x] **Yeniden başlatma deneyi, A/B** (`AB=1 tests/Experiments/scheduled-restart.sh`, izole yığın, demo verisi,
+      provider hatasız; kayıtlar `storage/experiments/scheduled-restart/20261204T101537Z-ab/`): RESULT: PASS.
+      - API ile onaylanan A/B kampanyası 90 sn sonrasına planlandı: 2.242 mesaj; A 733 kişi, B 733 kişi.
+      - Saatten 89 sn önce bütün yığın kapatılıp açıldı. Plan aynıydı; mesajların varyant özeti (md5) de aynıydı.
+      - Saate kadar 36 kontrol: provider'a 0 çağrı, takip ekranı `scheduled`. İlk çağrı saatten 0,29 sn sonra geldi;
+        2.242 mesaj 13 sn içinde gönderildi, her biri provider'da bir kez vardı.
+      - Gönderimden sonra varyant özeti yine aynıydı. İki varyantı olan kişi 0; varyantlar arası fark en çok 1 kişi.
+        Provider kayıtları kendi mesajlarımızla idempotency anahtarından eşleştirildi: 2.242 kaydın hepsinde konu ve
+        gövde mesajın varyant işaretiyle ([A] ya da [B]) başlıyordu.
+      - Önceki iki A/B çalıştırmasında da varyant özeti aynıydı (`3bcf03b2…`): her biri yeni bir yığında kampanya 1,
+        aynı kitle, aynı bölme.
+      - İlk çalıştırma (`20261204T100826Z-ab`) FAIL verdi; varyant kontrollerinin hepsi geçmişti. Kırmızıların
+        nedeni betikti:
+        - "Saatten hemen önce takip ekranı" isteği döngüden sonra atıldığı için uygulamaya saatten 0,25 sn sonra
+          ulaştı ve doğru olarak `sending` gördü (uygulama `scheduled`'ı yalnızca saat gelmemişken verir).
+        - Son kontrolün çıktısına bir PHP uyarısı karıştı.
+        - Düzeltme: son okumalar döngünün içinden, saatten önce bittiği bilinerek alınıyor; uyarı veren CSV okuması
+          kaldırıldı.
+      - Betiğe eklenen `AB` seçeneği, ilk düzeltmeden sonra normal modu `set -e` yüzünden başlamadan durduruyordu. Bu
+        da düzeltildi. Normal mod da yeniden çalıştırıldı (`20261204T101336Z`): RESULT: PASS (2.242 mesaj, saate
+        kadar 35 kontrolde 0 çağrı).
+- [x] **Kampanyalar sayfası sayfalı.** Kullanıcı, 21 kampanya varken 20'sinin göründüğünü ve filtre sayılarının
+      eksik olduğunu buldu. Liste en yeni 20 kaydı alıyordu, sayılar da bu 20 kayıttan hesaplanıyordu (DECISIONS §22).
+      - `CampaignListTest` (3 test): 45 kampanya, 3'ü onaylı. Üç sayfada her kampanya bir kez ve en yenisi önce
+        geliyor (20, 20, 5). Her sayfada sayılar 45 / 42 / 3. Filtreyle sayfalama çalışıyor (taslaklarda 3. sayfa).
+        Son sayfadan sonrası boş dönüyor. Geçersiz sayfa ve durum 422 alıyor.
+      - Testler hatayı yakalıyor: sayfa yok sayıldığında ve sayılar ilk 20 kayıttan hesaplandığında ana test
+        kırmızıya döndü. Kod geri alındı, 3 test geçti.
+      - Vitest `lib/campaignList.test.ts` (3 test): adresteki sayfa ve filtre okunuyor, geçersiz değerler ilk sayfa
+        sayılıyor; "21–40 / 45" metni doğru.
+      - `tests/e2e/campaign-list.spec.ts` (izole yığın, en az 23 kampanya, 2'si onaylı):
+        - Sayfalar birlikte API'deki her kampanyayı bir kez ve aynı sırayla gösteriyor.
+        - Filtre sayıları API'ninkiyle aynı.
+        - Yenileme ve geri düğmesi sayfayı koruyor; son sayfadaki eski kampanya açılıyor.
+        - Filtre ilk sayfasından başlıyor. Son sayfadan sonrası için "Son sayfaya git" bağlantısı çıkıyor.
+      - Ekran görüntüsü (izole yığın, 23 kampanya): 2. sayfa "21–23 / 23 kampanya", filtreler 23 / 21 / 2.
+- [x] `make check` geçti (çıkış kodu 0): Pint, ESLint, Prettier, Larastan, vue-tsc; PHPUnit 241 test (3.686
+      doğrulama), Vitest 66 test.
+- [x] `make e2e`: 23 test geçti, 1 test atlandı (gerçek Claude ekran testi), 4,1 dk. Yeni testler: `ab.spec.ts`,
+      `campaign-list.spec.ts`.
+      - A/B testinin eklendiği ilk çalıştırmada `generation-leave.spec.ts`'in 2 testi kırmızıydı. Ana sayfadaki "Son
+        kampanyalar" listesine eklenen "Tümünü gör" bağlantısı ilk bağlantı oluyordu.
+      - `recent-campaigns` işareti bağlantıyı değil, yalnızca listeyi kapsayacak şekilde taşındı; test
+        değiştirilmedi.
+- [x] **Ekran görüntüleri** (izole yığın, başsız Chromium, 1280 ve 390 piksel; `storage/e2e/shots/`, git'te değil):
+      üretim, kampanyalar, kampanya (A/B, B sekmesi, planlama), takip (gönderiliyor, bitti, A/B) ve sistem
+      ekranları. Tarayıcı konsolunda hata yoktu.
+      - İlk görüntülerde iki kusur vardı: mesaj listesinde tek satıra kısaltma çalışmıyordu; uzun sayfada sol menünün
+        zemini yarıda bitiyordu.
+      - Düzeltmeden sonra alınan görüntülerde (`after2/`) ikisi de düzelmişti. B sekmesinde, A alacak kişi
+        önizlenince "Varyant A'yı göster" düğmesi görünüyordu.
+- [x] Geliştirme yığını (`make restart`): migration `2026_12_04_000001` uygulandı. Öncesi ve sonrası aynı: 3.000
+      alıcı, 6.402 olay, 35 kampanya, 54 revizyon, 1.504 mesaj; `jobs` ve `failed_jobs` boş. Eski kampanyaların
+      hiçbiri A/B değildir, eski mesajların varyantı yoktur.
 
 **Kabul senaryoları:** BN-2
 

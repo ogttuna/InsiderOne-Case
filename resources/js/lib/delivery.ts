@@ -14,12 +14,12 @@ export const STATUS_TEXT: Record<MessageStatus, string> = {
 
 /** Badge colours per status: green for sent, red for failed, amber for what needs a look. */
 export const STATUS_TONE: Record<MessageStatus, string> = {
-    queued: 'bg-stone-100 text-stone-700',
+    queued: 'bg-paper text-ink-soft',
     sending: 'bg-sky-100 text-sky-900',
     retrying: 'bg-amber-100 text-amber-900',
-    sent: 'bg-emerald-100 text-emerald-900',
+    sent: 'bg-accent-soft text-accent-strong',
     failed: 'bg-red-100 text-red-900',
-    skipped: 'bg-stone-200 text-stone-700',
+    skipped: 'bg-line text-ink-soft',
     unknown: 'bg-amber-100 text-amber-900',
 };
 

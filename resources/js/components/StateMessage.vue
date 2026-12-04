@@ -14,8 +14,8 @@ defineEmits<{ retry: [] }>();
     <div
         class="flex flex-col items-center gap-2 rounded-xl border px-4 py-8 text-center text-sm"
         :class="{
-            'border-stone-200 bg-white text-stone-600': kind === 'loading',
-            'border-dashed border-stone-300 bg-white/60 text-stone-600': kind === 'empty',
+            'border-line bg-white text-ink-soft': kind === 'loading',
+            'border-dashed border-line-strong bg-white/60 text-ink-soft': kind === 'empty',
             'border-red-200 bg-red-50 text-red-900': kind === 'error',
         }"
         :role="kind === 'error' ? 'alert' : 'status'"
@@ -23,7 +23,7 @@ defineEmits<{ retry: [] }>();
     >
         <span
             v-if="kind === 'loading'"
-            class="size-5 animate-spin rounded-full border-2 border-stone-300 border-t-stone-700"
+            class="size-5 animate-spin rounded-full border-2 border-line-strong border-t-accent"
             aria-hidden="true"
         ></span>
         <p class="font-medium">{{ title }}</p>

@@ -278,6 +278,7 @@ doğrulanacak") [DECISIONS.md](../DECISIONS.md) dosyasının ilgili bölümünde
 | T-27   | Yeniden deneme: geçici hatada sınırlı deneme, 429'da istenen süre kısaltılmadan beklenir (durum sorgusunda da), boş 2xx kabul sayılmaz, bir mesaja aynı anda tek çağrı ve en çok 6 çağrı, yanıt kaybında kabul sorgulanır, sonuç bilinmiyorsa ekranda belirtilir ve mesaj başarısız gösterilmez; sonuç yazılamazsa iş veritabanı düzelene kadar kuyrukta kalır | §18       |
 | T-28   | Hız sınırı: kanal başına saniyede en çok 100 çağrı; tüm kampanyalar, worker'lar ve yeniden denemeler aynı sınırı paylaşır; 429 gelince sırasını almış bekleyen worker da çağırmaz | §19       |
 | T-29   | Zamanlanmış gönderim: onayda hemen ya da 1 dk – 30 gün ileri bir zaman, kullanıcının saatiyle ve saat dilimi görünür; sunucuda UTC; saatinden önce çağrı yok, plan veritabanında; 60 dk süre planlanan saatte başlar; saati gelmeden iptal edilebilir | §24       |
+| T-30   | A/B varyantları: B'yi üretimde Claude yazar; iki varyant birlikte düzenlenir, kontrol edilir ve onaylanır; onayda kitle kişi bazında deterministik olarak yarıya bölünür (fark en çok 1 kişi), kişi iki kanalda aynı varyantı alır, varyant mesaja yazılır ve değişmez; sonuçlar varyant bazında teslim sonuçları | §25       |
 
 ## 11. Açık öneriler
 
@@ -317,7 +318,7 @@ kullanıcıyla konuşulur. Karar verilince DECISIONS.md'ye yazılır ve buradaki
 | Ö-28   | Arayüz geri bildirimleri               | **Karara bağlandı (Aşama 7 ve 13):** düzenleme sırasında karakter sayaçları, alan bazında hatalar ve kaydedilmemiş değişiklik uyarısı (DECISIONS §16); polling bağlantı hatası göstergesi ve artan aralıkla yeniden deneme, API ve kural doğrulama hatalarının Türkçe mesajları (DECISIONS §22). | 7, 13         |
 | Ö-29   | CI pipeline (B-4)                      | **Karara bağlandı (Aşama 14, kullanıcı):** GitHub Actions'ta her push ve pull request'te `make check` ve `make e2e`, gerçek API anahtarı olmadan (DECISIONS §23). | 14            |
 | Ö-30   | Zamanlanmış gönderim (B-1)             | **Karara bağlandı (Aşama 15, kullanıcı):** zaman onayda seçilir (hemen ya da 1 dk – 30 gün ileri), kullanıcının saatiyle ve saat dilimi görünür, UTC saklanır; mesajlar ve gecikmeli işler onayda yazılır; 60 dk süre planlanan saatte başlar; saati gelmeden iptal edilebilir, başladıktan sonra edilemez (DECISIONS §24, T-29). | 15            |
-| Ö-31   | A/B varyantları (B-2)                  | Varyant sayısı, alıcıların deterministik bölünmesi, sonuçların varyant bazında gösterilmesi.                                                                                                    | 16            |
+| Ö-31   | A/B varyantları (B-2)                  | **Karara bağlandı (Aşama 16, kullanıcı):** iki varyant; B'yi üretimde Claude yazar; ikisi de düzenlenir, önizlenir ve birlikte onaylanır; kitle kişi bazında yaklaşık yarıya bölünür, kişi iki kanalda aynı varyantı alır ve varyantı değişmez; sonuçlar varyant bazında teslim sonuçlarıdır (DECISIONS §25, T-30). | 16            |
 | Ö-32   | Kullanıcının diline göre içerik (B-3)  | Alıcı dil alanı (Ö-25), desteklenen diller, dili desteklenmeyen alıcı için varsayılan dil.                                                                                                       | 17            |
 
 ## 12. İzlenebilirlik

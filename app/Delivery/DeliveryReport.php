@@ -20,6 +20,10 @@ use Illuminate\Support\Facades\DB;
  *
  * Per channel also the provider calls made for the campaign's messages and how many got a 429; the reasons messages ended as
  * failed, skipped or unknown; and once delivery is done, the comparison with the provider's records (§21).
+ *
+ * An A/B campaign's report (§25) also has `variants`: for each variant its texts, how many people it went to, and
+ * the same counts per channel. These are delivery results; the mock provider reports no opens or clicks, so the
+ * report names no winner.
  */
 final readonly class DeliveryReport
 {
@@ -36,8 +40,8 @@ final readonly class DeliveryReport
     {
         $rows = DB::table('messages')
             ->where('campaign_id', $campaign->id)
-            ->groupBy('channel', 'status')
-            ->select(['channel', 'status'])
+            ->groupBy('channel', 'status', 'variant')
+            ->select(['channel', 'status', 'variant'])
             ->selectRaw('count(*) as messages, sum(attempts) as attempts, count(*) filter (where attempts > 1) as retried')
             ->get();
 
@@ -47,6 +51,11 @@ final readonly class DeliveryReport
         $channels = array_fill_keys(array_map(fn (Channel $channel): string => $channel->value, Channel::cases()), $empty);
         $total = 0;
         $pending = 0;
+        $variantEmpty = ['people' => 0, 'total' => 0, 'pending' => 0]
+            + array_fill_keys(array_map(fn (MessageStatus $status): string => $status->value, MessageStatus::cases()), 0)
+            + ['channels' => array_fill_keys(array_keys($channels), array_diff_key($empty, ['calls' => 0, 'rate_limited' => 0]))];
+        /** @var array<string, array<string, mixed>> $variants */
+        $variants = $campaign->ab_test ? ['a' => $variantEmpty, 'b' => $variantEmpty] : [];
 
         foreach ($rows as $row) {
             $messages = (int) $row->messages;
@@ -58,6 +67,10 @@ final readonly class DeliveryReport
             $channels[$row->channel]['retried'] += (int) $row->retried;
             $total += $messages;
             $pending += $open;
+
+            if (is_string($row->variant) && isset($variants[$row->variant])) {
+                $variants[$row->variant] = self::addTo($variants[$row->variant], $row->channel, $row->status, $messages, $open, (int) $row->attempts, (int) $row->retried);
+            }
         }
 
         $calls = DB::table('provider_calls')
@@ -77,11 +90,16 @@ final readonly class DeliveryReport
 
         $start = $campaign->deliveryStartsAt();
 
+        if ($variants !== []) {
+            $variants = $this->withVariantDetails($campaign, $variants);
+        }
+
         return [
             'campaign' => [
                 'id' => $campaign->id,
                 'brief' => $campaign->brief,
                 'status' => $campaign->status->value,
+                'ab_test' => $campaign->ab_test,
                 'approved_revision' => $campaign->approved_revision,
                 'approved_at' => $campaign->approved_at?->toIso8601String(),
                 'scheduled_for' => $campaign->scheduled_for?->toIso8601String(),
@@ -100,11 +118,56 @@ final readonly class DeliveryReport
             'total' => $total,
             'pending' => $pending,
             'channels' => $channels,
+            'variants' => $variants === [] ? null : $variants,
             'finished_at' => $pending === 0 && $total > 0 ? $this->finishedAt($campaign) : null,
             'reasons' => $this->reasons($campaign),
             'reconciliation' => $pending === 0 && $total > 0 ? $this->reconciliation->forCampaign($campaign) : null,
             'messages' => $this->messages($campaign),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $variant
+     * @return array<string, mixed>
+     */
+    private static function addTo(array $variant, string $channel, string $status, int $messages, int $open, int $attempts, int $retried): array
+    {
+        $variant[$status] += $messages;
+        $variant['total'] += $messages;
+        $variant['pending'] += $open;
+        $variant['channels'][$channel][$status] += $messages;
+        $variant['channels'][$channel]['total'] += $messages;
+        $variant['channels'][$channel]['pending'] += $open;
+        $variant['channels'][$channel]['attempts'] += $attempts;
+        $variant['channels'][$channel]['retried'] += $retried;
+
+        return $variant;
+    }
+
+    /**
+     * Each variant's people and the approved texts it was written from.
+     *
+     * @param  array<string, array<string, mixed>>  $variants
+     * @return array<string, array<string, mixed>>
+     */
+    private function withVariantDetails(Campaign $campaign, array $variants): array
+    {
+        $people = DB::table('messages')
+            ->where('campaign_id', $campaign->id)
+            ->whereNotNull('variant')
+            ->groupBy('variant')
+            ->selectRaw('variant, count(distinct recipient_id) as people')
+            ->pluck('people', 'variant');
+        $revision = $campaign->approved_revision === null ? null : $campaign->revision($campaign->approved_revision);
+        $texts = ['a' => $revision?->draft(), 'b' => $revision?->variantB()];
+
+        foreach ($variants as $key => $variant) {
+            $variant['people'] = (int) ($people[$key] ?? 0);
+            $variant['texts'] = $texts[$key]?->toArray();
+            $variants[$key] = $variant;
+        }
+
+        return $variants;
     }
 
     /**
@@ -158,6 +221,7 @@ final readonly class DeliveryReport
             ->map(fn (Message $message): array => [
                 'id' => $message->id,
                 'channel' => $message->channel->value,
+                'variant' => $message->variant,
                 'recipient_id' => $message->recipient_id,
                 'recipient_name' => $message->recipient_name,
                 'address' => $message->address,

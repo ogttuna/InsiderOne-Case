@@ -19,6 +19,9 @@ use Illuminate\Validation\ValidationException;
  * 3. Stream the drafts (`delta`), then check them strictly, save them as a new campaign and send `done` with its id;
  *    or send `error`, and save nothing.
  *
+ * An A/B generation (DECISIONS.md §25) asks the same content call for two variants. Its `delta` events name the
+ * variant (`a` or `b`) besides the field, both variants get every check, and `done` carries B as `draft_b`.
+ *
  * Only `done` means success; every other ending is a final `error` event.
  */
 final readonly class CampaignGenerator
@@ -37,7 +40,7 @@ final readonly class CampaignGenerator
      *
      * @return Generator<int, array<string, mixed>|null>
      */
-    public function events(string $brief): Generator
+    public function events(string $brief, bool $abTest = false): Generator
     {
         try {
             $rule = $this->segment($brief);
@@ -49,10 +52,10 @@ final readonly class CampaignGenerator
                 'counts' => $this->counter->count($rule)->toArray(),
             ];
 
-            $fields = new StreamedJsonFields(Draft::FIELDS);
+            $fields = new StreamedJsonFields($abTest ? Draft::VARIANT_FIELDS : Draft::FIELDS);
             $text = '';
 
-            foreach ($this->claude->draftText($brief, $rule->describe()) as $chunk) {
+            foreach ($this->claude->draftText($brief, $rule->describe(), $abTest) as $chunk) {
                 $text .= $chunk;
                 $pieces = $fields->feed($chunk);
 
@@ -61,25 +64,33 @@ final readonly class CampaignGenerator
                 }
 
                 foreach ($pieces as $piece) {
-                    yield ['type' => 'delta', 'field' => $piece['field'], 'text' => $piece['text']];
+                    yield $abTest
+                        ? ['type' => 'delta', 'variant' => substr($piece['field'], 0, 1), 'field' => substr($piece['field'], 2), 'text' => $piece['text']]
+                        : ['type' => 'delta', 'field' => $piece['field'], 'text' => $piece['text']];
                 }
             }
 
-            $draft = Draft::fromModelText($text);
-            $check = $this->checker->check($draft, $this->members->state($rule));
+            [$draft, $variantB] = $abTest ? Draft::variantsFromModelText($text) : [Draft::fromModelText($text), null];
+            $audience = $this->members->state($rule);
+            $check = $this->checker->check($draft, $audience);
+            $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
 
-            if (! $check->isValid()) {
-                throw GenerationFailed::invalidOutput('content', $check->labelledProblems());
+            if (! $check->isValid() || ($checkB !== null && ! $checkB->isValid())) {
+                throw GenerationFailed::invalidOutput('content', $checkB === null ? $check->labelledProblems() : [
+                    ...array_map(fn (string $problem): string => "A varyantı · {$problem}", $check->labelledProblems()),
+                    ...array_map(fn (string $problem): string => "B varyantı · {$problem}", $checkB->labelledProblems()),
+                ]);
             }
 
             // Only a finished, checked draft is saved; it becomes revision 1 of a new campaign (DECISIONS.md §16).
-            $campaign = $this->review->create($brief, $rule, $draft);
+            $campaign = $this->review->create($brief, $rule, $draft, $variantB);
 
             yield [
                 'type' => 'done',
                 'campaign' => ['id' => $campaign->id, 'revision' => $campaign->current_revision],
                 'draft' => $draft->toArray(),
                 'checks' => $check->toArray(),
+                ...($variantB === null ? [] : ['draft_b' => $variantB->toArray(), 'checks_b' => $checkB?->toArray()]),
             ];
         } catch (GenerationFailed $failure) {
             yield $failure->toEvent();

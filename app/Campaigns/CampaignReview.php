@@ -14,6 +14,7 @@ use App\Generation\DraftChecker;
 use App\Models\Campaign;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
 
 /**
  * Saving, editing and approving campaigns (DECISIONS.md §16).
@@ -26,6 +27,8 @@ use Illuminate\Support\Facades\DB;
  *   reviewed one (the same people, channels, addresses and message values), the texts still pass the checks and
  *   someone can be reached. The approved audience is stored person by person, and in the same transaction one
  *   message per person and channel is written and queued (DeliveryScheduler): all of it, or nothing.
+ * - An A/B campaign (§25) has two contents, A and B, in every revision. That is decided at generation and never
+ *   changes: an edit always names both, and both pass the same checks for every edit and at approval.
  * - An approval may name a later time for the delivery (§24). Everything above happens at approval all the same; the
  *   messages only wait for their time. Until then the schedule can be cancelled, never once a message was tried.
  *
@@ -48,16 +51,20 @@ final readonly class CampaignReview
         private MessageSender $sender,
     ) {}
 
-    public function create(string $brief, SegmentRule $rule, Draft $draft): Campaign
+    /**
+     * @param  Draft|null  $variantB  variant B: the campaign is then an A/B campaign, `$draft` its variant A
+     */
+    public function create(string $brief, SegmentRule $rule, Draft $draft, ?Draft $variantB = null): Campaign
     {
-        return DB::transaction(function () use ($brief, $rule, $draft): Campaign {
+        return DB::transaction(function () use ($brief, $rule, $draft, $variantB): Campaign {
             $campaign = Campaign::query()->create([
                 'brief' => $brief,
                 'rule' => $rule->toArray(),
                 'status' => CampaignStatus::Draft,
                 'current_revision' => 1,
+                'ab_test' => $variantB !== null,
             ]);
-            $this->addRevision($campaign, 1, $draft, RevisionSource::Generated);
+            $this->addRevision($campaign, 1, $draft, $variantB, RevisionSource::Generated);
 
             return $campaign;
         });
@@ -70,10 +77,11 @@ final readonly class CampaignReview
      *
      * @throws CampaignRejected
      */
-    public function saveRevision(Campaign $campaign, int $baseRevision, Draft $draft): array
+    public function saveRevision(Campaign $campaign, int $baseRevision, Draft $draft, ?Draft $variantB = null): array
     {
-        return DB::transaction(function () use ($campaign, $baseRevision, $draft): array {
+        return DB::transaction(function () use ($campaign, $baseRevision, $draft, $variantB): array {
             $campaign = $this->lock($campaign);
+            self::requireShape($campaign, $variantB);
 
             if ($campaign->isApproved()) {
                 throw CampaignRejected::alreadyApproved($campaign);
@@ -83,19 +91,23 @@ final readonly class CampaignReview
                 throw CampaignRejected::staleRevision($campaign, $baseRevision);
             }
 
-            $check = $this->checker->check($draft, $this->audiences->now($campaign));
+            $audience = $this->audiences->now($campaign);
+            $check = $this->checker->check($draft, $audience);
+            $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
 
-            if (! $check->isValid()) {
-                throw CampaignRejected::invalidDraft($campaign, $check);
+            if (! $check->isValid() || ($checkB !== null && ! $checkB->isValid())) {
+                throw CampaignRejected::invalidDraft($campaign, $check, $checkB);
             }
 
-            if ($campaign->currentRevision()->draft() == $draft) {
+            $latest = $campaign->currentRevision();
+
+            if ($latest->draft() == $draft && $latest->variantB() == $variantB) {
                 return [$campaign, false];
             }
 
             $campaign->current_revision = $baseRevision + 1;
             $campaign->save();
-            $this->addRevision($campaign, $campaign->current_revision, $draft, RevisionSource::Edited);
+            $this->addRevision($campaign, $campaign->current_revision, $draft, $variantB, RevisionSource::Edited);
 
             return [$campaign, true];
         });
@@ -125,12 +137,15 @@ final readonly class CampaignReview
                 throw CampaignRejected::audienceChanged($campaign, $audienceVersion);
             }
 
-            $draft = $campaign->currentRevision()->draft();
+            $texts = $campaign->currentRevision();
+            $draft = $texts->draft();
+            $variantB = $texts->variantB();
             $check = $this->checker->check($draft, $audience);
-            $blockers = self::blockers($campaign, $audience->counts(), $check);
+            $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
+            $blockers = self::blockers($campaign, $audience->counts(), $check, $checkB);
 
             if (in_array(self::BLOCKED_INVALID, $blockers, true)) {
-                throw CampaignRejected::invalidDraft($campaign, $check);
+                throw CampaignRejected::invalidDraft($campaign, $check, $checkB);
             }
 
             if (in_array(self::BLOCKED_UNREACHABLE, $blockers, true)) {
@@ -143,7 +158,7 @@ final readonly class CampaignReview
             $campaign->approved_at = now()->toImmutable();
             $campaign->scheduled_for = $scheduledFor;
             $campaign->save();
-            $this->scheduler->schedule($campaign, $audience, $draft, $scheduledFor ?? $campaign->approved_at);
+            $this->scheduler->schedule($campaign, $audience, $draft, $scheduledFor ?? $campaign->approved_at, $variantB);
 
             return $campaign;
         });
@@ -182,11 +197,12 @@ final readonly class CampaignReview
     }
 
     /**
-     * Why the campaign's latest revision cannot be approved right now; empty when it can.
+     * Why the campaign's latest revision cannot be approved right now; empty when it can. `$checkB` is the check of
+     * variant B in an A/B campaign: both variants must pass.
      *
      * @return list<self::BLOCKED_*>
      */
-    public static function blockers(Campaign $campaign, AudienceCount $counts, DraftCheck $check): array
+    public static function blockers(Campaign $campaign, AudienceCount $counts, DraftCheck $check, ?DraftCheck $checkB = null): array
     {
         $blockers = [];
 
@@ -194,7 +210,7 @@ final readonly class CampaignReview
             $blockers[] = self::BLOCKED_APPROVED;
         }
 
-        if (! $check->isValid()) {
+        if (! $check->isValid() || ($checkB !== null && ! $checkB->isValid())) {
             $blockers[] = self::BLOCKED_INVALID;
         }
 
@@ -210,13 +226,28 @@ final readonly class CampaignReview
         return Campaign::query()->whereKey($campaign->getKey())->lockForUpdate()->firstOrFail();
     }
 
-    private function addRevision(Campaign $campaign, int $number, Draft $draft, RevisionSource $source): void
+    /**
+     * An edit names variant B exactly when the campaign is an A/B campaign; the requests check this first (422).
+     */
+    private static function requireShape(Campaign $campaign, ?Draft $variantB): void
+    {
+        if ($campaign->ab_test !== ($variantB !== null)) {
+            throw new InvalidArgumentException($campaign->ab_test
+                ? "Campaign {$campaign->id} is an A/B campaign: an edit names both variants."
+                : "Campaign {$campaign->id} has one content: an edit names no variant B.");
+        }
+    }
+
+    private function addRevision(Campaign $campaign, int $number, Draft $draft, ?Draft $variantB, RevisionSource $source): void
     {
         $campaign->revisions()->create([
             'number' => $number,
             'sms_text' => $draft->smsText,
             'email_subject' => $draft->emailSubject,
             'email_body' => $draft->emailBody,
+            'b_sms_text' => $variantB?->smsText,
+            'b_email_subject' => $variantB?->emailSubject,
+            'b_email_body' => $variantB?->emailBody,
             'source' => $source,
         ]);
     }

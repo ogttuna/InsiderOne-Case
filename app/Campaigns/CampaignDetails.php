@@ -2,15 +2,21 @@
 
 namespace App\Campaigns;
 
+use App\Delivery\VariantSplit;
 use App\Generation\DraftChecker;
 use App\Models\Campaign;
 use App\Models\CampaignAudience;
 use App\Models\CampaignRevision;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A campaign as the review screen needs it: the latest saved revision, its audience and checks computed now, and
  * whether it can be approved. The audience state shown is recorded (CampaignAudiences); its `version` is what an
  * approval names.
+ *
+ * An A/B campaign (§25) also has `revision.b` and `checks_b`, and `split`: how many people, and of them how many SMS
+ * and email recipients, each variant has. Before approval that is the split of the current audience; afterwards the
+ * one stored on the messages.
  */
 final readonly class CampaignDetails
 {
@@ -34,7 +40,9 @@ final readonly class CampaignDetails
         $this->audiences->record($campaign, $audience);
         $counts = $audience->counts();
         $check = $this->checker->check($revision->draft(), $audience);
-        $blockers = CampaignReview::blockers($campaign, $counts, $check);
+        $variantB = $revision->variantB();
+        $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
+        $blockers = CampaignReview::blockers($campaign, $counts, $check, $checkB);
         $changes = $audienceSince === null || $audienceSince === $audience->version || $campaign->isApproved()
             ? null
             : $this->audiences->changesSince($campaign, $audienceSince, $audience);
@@ -43,6 +51,7 @@ final readonly class CampaignDetails
             'id' => $campaign->id,
             'brief' => $campaign->brief,
             'status' => $campaign->status->value,
+            'ab_test' => $campaign->ab_test,
             'revision' => self::revision($revision),
             'approved_revision' => $campaign->approved_revision,
             'approved_at' => $campaign->approved_at?->toIso8601String(),
@@ -57,6 +66,10 @@ final readonly class CampaignDetails
                 'changes' => $changes?->toArray(),
             ],
             'checks' => $check->toArray(),
+            'checks_b' => $checkB?->toArray(),
+            'split' => ! $campaign->ab_test ? null : ($campaign->isApproved()
+                ? self::approvedSplit($campaign)
+                : VariantSplit::counts(VariantSplit::assign($campaign->id, $audience), $audience)),
             'approval' => ['allowed' => $blockers === [], 'blockers' => $blockers],
             'samples' => $audience->sample(self::SAMPLE_SIZE),
             'created_at' => $campaign->created_at->toIso8601String(),
@@ -73,6 +86,7 @@ final readonly class CampaignDetails
             'id' => $campaign->id,
             'brief' => $campaign->brief,
             'status' => $campaign->status->value,
+            'ab_test' => $campaign->ab_test,
             'current_revision' => $campaign->current_revision,
             'approved_revision' => $campaign->approved_revision,
             'created_at' => $campaign->created_at->toIso8601String(),
@@ -93,6 +107,31 @@ final readonly class CampaignDetails
     }
 
     /**
+     * The split as the approval stored it on the messages.
+     *
+     * @return array{a: array{people: int, sms: int, email: int}, b: array{people: int, sms: int, email: int}}
+     */
+    private static function approvedSplit(Campaign $campaign): array
+    {
+        $split = ['a' => ['people' => 0, 'sms' => 0, 'email' => 0], 'b' => ['people' => 0, 'sms' => 0, 'email' => 0]];
+        $rows = DB::table('messages')
+            ->where('campaign_id', $campaign->id)
+            ->whereNotNull('variant')
+            ->groupBy('variant')
+            ->select('variant')
+            ->selectRaw("count(distinct recipient_id) as people, count(*) filter (where channel = 'sms') as sms, count(*) filter (where channel = 'email') as email")
+            ->get();
+
+        foreach ($rows as $row) {
+            if (isset($split[$row->variant])) {
+                $split[$row->variant] = ['people' => (int) $row->people, 'sms' => (int) $row->sms, 'email' => (int) $row->email];
+            }
+        }
+
+        return $split;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private static function revision(CampaignRevision $revision): array
@@ -102,6 +141,7 @@ final readonly class CampaignDetails
             'source' => $revision->source->value,
             'created_at' => $revision->created_at->toIso8601String(),
             ...$revision->draft()->toArray(),
+            'b' => $revision->variantB()?->toArray(),
         ];
     }
 }

@@ -1,42 +1,79 @@
 @import 'tailwindcss';
 
+/*
+ * The look of every screen (DECISIONS.md §22). Ink and a cool paper for the frame, one teal for actions and progress,
+ * two variant colours (A cobalt, B vermilion) that mean "this variant" wherever they appear, and red and amber only
+ * for problems. Panels are flat (a hairline, no shadow); only what floats (sticky panels, menus) casts one.
+ */
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-ink: #18202f;
+    --color-ink-soft: #4a5568;
+    --color-ink-muted: #6b7686;
+    --color-paper: #f3f5f8;
+    --color-line: #dde2ea;
+    --color-line-strong: #c6cdd8;
+    --color-accent: #0d7c74;
+    --color-accent-strong: #0a625c;
+    --color-accent-soft: #e3f3f1;
+    --color-variant-a: #3b5bdb;
+    --color-variant-a-soft: #e8edfd;
+    --color-variant-b: #d9480f;
+    --color-variant-b-soft: #fdece4;
 }
 
-/* Shared building blocks of every screen, so they look and behave the same everywhere. */
+@layer base {
+    body {
+        @apply bg-paper text-ink;
+    }
+    ::selection {
+        @apply bg-accent-soft text-ink;
+    }
+}
+
+/* Shared building blocks, so the screens look and behave the same. */
 @layer components {
     .card {
-        @apply rounded-xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5;
+        @apply rounded-xl border border-line bg-white p-4 sm:p-5;
     }
     .card-title {
-        @apply text-base font-semibold text-stone-900;
+        @apply text-[15px] font-semibold tracking-tight text-ink;
+    }
+    .page-title {
+        @apply text-2xl font-semibold tracking-tight text-ink sm:text-[28px];
+    }
+    .page-lead {
+        @apply max-w-3xl text-sm leading-relaxed text-ink-soft;
     }
     .btn {
-        @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40;
+        @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45;
     }
     .btn-primary {
-        @apply bg-stone-900 text-white hover:bg-stone-700 focus-visible:outline-stone-900 disabled:hover:bg-stone-900;
+        @apply bg-accent text-white hover:bg-accent-strong focus-visible:outline-accent disabled:hover:bg-accent;
     }
     .btn-secondary {
-        @apply border border-stone-300 bg-white text-stone-800 hover:bg-stone-100 focus-visible:outline-stone-500 disabled:hover:bg-white;
+        @apply border border-line-strong bg-white text-ink hover:border-ink-muted hover:bg-paper focus-visible:outline-ink-muted disabled:hover:border-line-strong disabled:hover:bg-white;
     }
     .btn-approve {
-        @apply bg-emerald-700 text-white hover:bg-emerald-800 focus-visible:outline-emerald-700 disabled:hover:bg-emerald-700;
+        @apply bg-ink text-white hover:bg-black focus-visible:outline-ink disabled:hover:bg-ink;
+    }
+    .btn-ghost {
+        @apply text-ink-soft hover:bg-paper hover:text-ink focus-visible:outline-ink-muted;
     }
     .btn-small {
         @apply px-3 py-1.5 text-xs;
     }
     .field {
-        @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 shadow-xs placeholder:text-stone-400 focus:border-stone-500 focus:ring-2 focus:ring-stone-200 focus:outline-none disabled:bg-stone-100 disabled:text-stone-600;
+        @apply w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none disabled:bg-paper disabled:text-ink-soft aria-[invalid=true]:border-red-500;
     }
     .label {
-        @apply block text-sm font-medium text-stone-800;
+        @apply block text-sm font-medium text-ink;
     }
     .hint {
-        @apply text-xs text-stone-500;
+        @apply text-xs text-ink-muted;
     }
     .badge {
         @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap;
@@ -45,15 +82,39 @@
         @apply rounded-lg border p-3 text-sm;
     }
     .stat {
-        @apply rounded-lg bg-stone-100 px-3 py-2;
+        @apply rounded-lg border border-line bg-paper/60 px-3 py-2.5;
     }
     .stat dt {
-        @apply text-xs text-stone-500;
+        @apply text-xs text-ink-muted;
     }
     .stat dd {
-        @apply text-lg font-semibold text-stone-900 tabular-nums;
+        @apply mt-0.5 text-xl font-semibold text-ink tabular-nums;
     }
     .link {
-        @apply font-medium text-stone-700 underline decoration-stone-300 underline-offset-2 hover:text-stone-950 hover:decoration-stone-500;
+        @apply font-medium text-accent underline decoration-accent/30 underline-offset-2 hover:text-accent-strong hover:decoration-accent;
+    }
+    /* A/B variant marks: the same two colours on every screen. */
+    .variant-a {
+        @apply bg-variant-a-soft text-variant-a;
+    }
+    .variant-b {
+        @apply bg-variant-b-soft text-variant-b;
+    }
+    .variant-dot {
+        @apply inline-grid size-5 shrink-0 place-items-center rounded-md text-[11px] font-bold text-white;
+    }
+    /* Tabs and filters: buttons mark the chosen one with aria-selected, links with aria-current. */
+    .tabs {
+        @apply inline-flex rounded-lg border border-line bg-paper p-0.5;
+    }
+    .tab {
+        @apply inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent;
+    }
+    .tab[aria-selected='true'],
+    .tab[aria-current='page'] {
+        @apply bg-white text-ink shadow-sm;
+    }
+    .bar {
+        @apply h-2 overflow-hidden rounded-full bg-line;
     }
 }

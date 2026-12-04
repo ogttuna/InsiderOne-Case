@@ -56,13 +56,22 @@ export interface AudienceChanges {
     changed: { total: number; members: { before: Member; after: Member; fields: MemberField[] }[] };
 }
 
+/** An A/B campaign's variants (DECISIONS.md §25). */
+export type Variant = 'a' | 'b';
+
+/** Per variant: how many people get it, and how many of them each channel reaches. */
+export type VariantSplit = Record<Variant, { people: number; sms: number; email: number }>;
+
 export type ServerBlocker = 'already_approved' | 'invalid_draft' | 'no_reachable_recipients';
 
 export interface Campaign {
     id: number;
     brief: string;
     status: 'draft' | 'approved';
-    revision: Texts & { number: number; source: 'generated' | 'edited'; created_at: string };
+    /** Two contents, A and B: chosen at generation, never changed (DECISIONS.md §25). */
+    ab_test: boolean;
+    /** Variant A's texts at the top, variant B's under `b` (null with one content). */
+    revision: Texts & { number: number; source: 'generated' | 'edited'; created_at: string; b: Texts | null };
     approved_revision: number | null;
     approved_at: string | null;
     /** The time delivery was scheduled for (UTC); null when it started at approval (DECISIONS.md §24). */
@@ -77,6 +86,9 @@ export interface Campaign {
         changes: AudienceChanges | null;
     };
     checks: DraftChecks;
+    checks_b: DraftChecks | null;
+    /** Who gets which variant: the current audience's split before approval, the stored one after. */
+    split: VariantSplit | null;
     approval: { allowed: boolean; blockers: ServerBlocker[] };
     samples: Member[];
     created_at: string;
@@ -87,18 +99,36 @@ export interface CampaignSummary {
     id: number;
     brief: string;
     status: Campaign['status'];
+    ab_test: boolean;
     current_revision: number;
     approved_revision: number | null;
     created_at: string;
     updated_at: string;
 }
 
+/** GET /api/campaigns: one page, and counts over every campaign (not the page) for the filters. */
+export interface CampaignListMeta {
+    page: number;
+    per_page: number;
+    pages: number;
+    total: number;
+    status: Campaign['status'] | null;
+    counts: Record<'all' | Campaign['status'], number>;
+}
+
+export interface Rendered {
+    sms: { text: string; length: number; limit: number };
+    email: { subject: string; subject_length: number; subject_limit: number; body: string };
+}
+
 export interface Preview {
     audience_version: string;
     checks: DraftChecks;
     recipient: Member | null;
-    rendered: {
-        sms: { text: string; length: number; limit: number };
-        email: { subject: string; subject_length: number; subject_limit: number; body: string };
-    } | null;
+    rendered: Rendered | null;
+    /** A/B campaigns only. */
+    checks_b?: DraftChecks;
+    rendered_b?: Rendered | null;
+    /** The variant the previewed person gets. */
+    recipient_variant?: Variant | null;
 }

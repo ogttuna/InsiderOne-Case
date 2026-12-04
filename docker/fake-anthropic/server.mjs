@@ -3,7 +3,8 @@
 //
 // POST /v1/messages answers in the real API's format: a JSON message, or with `stream: true` the same server-sent
 // events (message_start, content_block_delta, message_stop, ...). Which answer it gives depends on the task named
-// in the system prompt ("# Task: audience rule" or "# Task: message drafts") and on the brief in <brief>…</brief>;
+// in the system prompt ("# Task: audience rule", "# Task: message drafts" or "# Task: A/B message drafts") and on
+// the brief in <brief>…</brief>;
 // see answers.mjs. Fields it does not need (output_config with the JSON schema and effort) are ignored.
 //
 // GET /calls lists the latest calls and how each ended, for end-to-end tests that check whether the app stopped a
@@ -137,10 +138,11 @@ createServer(async (req, res) => {
         return;
     }
 
-    if (system.includes('# Task: message drafts') && request.stream === true) {
-        const { text, ending } = draftAnswer(brief);
+    const ab = system.includes('# Task: A/B message drafts');
+    if ((ab || system.includes('# Task: message drafts')) && request.stream === true) {
+        const { text, ending } = draftAnswer(brief, { ab });
         const call = track({ id, task: 'drafts', brief, state: 'streaming', sent: 0, total: null });
-        log(`${id} message drafts: ending=${ending}`);
+        log(`${id} message drafts${ab ? ' (A/B)' : ''}: ending=${ending}`);
         await streamDraft(res, id, request, text, ending, call);
         return;
     }

@@ -134,6 +134,7 @@ export function useCampaign(id: number) {
         const result = await api<Campaign>('POST', `/api/campaigns/${id}/revisions`, {
             base_revision: editor.value.baseRevision,
             ...editor.value.texts,
+            ...(editor.value.textsB === null ? {} : { b: editor.value.textsB }),
         });
         saving.value = false;
 
@@ -167,6 +168,7 @@ export function useCampaign(id: number) {
                 ...editor.value,
                 baseRevision: campaign.value.revision.number,
                 baseTexts: copyTexts(campaign.value.revision),
+                baseTextsB: campaign.value.revision.b === null ? null : copyTexts(campaign.value.revision.b),
             };
             notice.value = null;
         }
@@ -296,7 +298,7 @@ export function useCampaign(id: number) {
     let previewController: AbortController | null = null;
     let disposed = false;
 
-    async function refreshPreview(texts: Texts, recipient: number | null): Promise<void> {
+    async function refreshPreview(texts: Texts, textsB: Texts | null, recipient: number | null): Promise<void> {
         previewController?.abort();
         const controller = new AbortController();
         previewController = controller;
@@ -304,7 +306,7 @@ export function useCampaign(id: number) {
             const result = await api<Preview>(
                 'POST',
                 `/api/campaigns/${id}/preview`,
-                { recipient_id: recipient, ...texts },
+                { recipient_id: recipient, ...texts, ...(textsB === null ? {} : { b: textsB }) },
                 controller.signal,
             );
             if (previewController !== controller) {
@@ -326,12 +328,13 @@ export function useCampaign(id: number) {
     }
 
     watch(
-        [() => editor.value?.texts, previewRecipient],
-        ([texts, recipient]) => {
+        [() => editor.value?.texts, () => editor.value?.textsB, previewRecipient],
+        ([texts, textsB, recipient]) => {
             clearTimeout(previewTimer);
             if (texts !== undefined) {
                 const snapshot = copyTexts(texts);
-                previewTimer = setTimeout(() => void refreshPreview(snapshot, recipient), PREVIEW_DELAY_MS);
+                const snapshotB = textsB === undefined || textsB === null ? null : copyTexts(textsB);
+                previewTimer = setTimeout(() => void refreshPreview(snapshot, snapshotB, recipient), PREVIEW_DELAY_MS);
             }
         },
         { deep: true },

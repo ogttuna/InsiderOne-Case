@@ -9,9 +9,15 @@
 #     the app's), and within the hour that starts at that time;
 #   - the dashboard endpoint said "scheduled" before the time and "done" afterwards.
 #
+# With AB=1 (Stage 16, DECISIONS.md §25) the campaign has two variants, A and B, marked [A] and [B] in every text, and
+# the run also checks that every message's variant is the same after the restart and after delivery as at approval,
+# that each person has one variant on both channels, that the split is even within one person, and that the provider
+# received each message with its own variant's text.
+#
 # Usage, from the repository root (Docker running):
 #
-#   tests/Experiments/scheduled-restart.sh        # LEAD=120 for a longer wait; KEEP=1 leaves the stack running
+#   tests/Experiments/scheduled-restart.sh        # LEAD=120 for a longer wait; KEEP=1 leaves the stack running;
+#                                                 # AB=1 for an A/B campaign
 #
 # Records: every run keeps what it saw in storage/experiments/scheduled-restart/<UTC time>/ (not in git): this output,
 # the messages and jobs tables, the provider's store and the logs.
@@ -30,8 +36,12 @@ export E2E_SEEDER=DemoRecipientSeeder
 # A provider without failures: only the time is under test here.
 export PROVIDER_FAIL_RATE=0 PROVIDER_RATE_LIMITED_RATE=0 PROVIDER_LOSE_RATE=0 PROVIDER_SLOW_RATE=0 PROVIDER_REJECT_RATE=0
 LEAD="${LEAD:-90}"
+AB="${AB:-0}"
+SUFFIX=""
+KIND=""
+if [ "$AB" = 1 ]; then SUFFIX=-ab; KIND=" with variants A and B"; fi
 
-RECORDS="storage/experiments/scheduled-restart/$(date -u +%Y%m%dT%H%M%SZ)"
+RECORDS="storage/experiments/scheduled-restart/$(date -u +%Y%m%dT%H%M%SZ)$SUFFIX"
 mkdir -p "$RECORDS"
 exec > >(tee "$RECORDS/output.txt") 2>&1
 STARTED=0
@@ -70,8 +80,8 @@ trap cleanup EXIT
 STARTED=1
 echo "isolated database: $(sql "select current_setting('cluster_name') || ' / ' || current_database()"); recipients: $(sql 'select count(*) from recipients')"
 
-step "2. A campaign approved through the API, scheduled ${LEAD} s ahead on an Istanbul clock"
-read -r ID AT_UTC AT_EPOCH <<<"$(php_in_app -e LEAD="$LEAD" <<'PHP' | tail -n 1
+step "2. A campaign$KIND approved through the API, scheduled ${LEAD} s ahead on an Istanbul clock"
+read -r ID AT_UTC AT_EPOCH <<<"$(php_in_app -e LEAD="$LEAD" -e AB="$AB" <<'PHP' | tail -n 1
 <?php
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
@@ -93,7 +103,12 @@ if ($cluster !== getenv('E2E_DB_CLUSTER') || $cluster === '' || DB::table('campa
 
 $rule = SegmentRule::fromArray(['conditions' => [['type' => 'activity', 'event' => 'cart_add', 'happened' => true, 'within_days' => 365]]]);
 $draft = Draft::normalized('Merhaba {{first_name}}, planlı gönderim deneyi.', '{{first_name}}, planlı deney', "Merhaba {{first_name}},\n{{city}} için planlı deney e-postası.");
-$id = app(CampaignReview::class)->create('Planlı gönderim deneyi', $rule, $draft)->id;
+$variantB = null;
+if (getenv('AB') === '1') {
+    $draft = Draft::normalized('[A] Merhaba {{first_name}}, planlı A/B deneyi.', '[A] {{first_name}}, planlı deney', "[A] Merhaba {{first_name}},\n{{city}} için A varyantı.");
+    $variantB = Draft::normalized('[B] {{first_name}}, bu B varyantı.', '[B] Planlı deney, {{first_name}}', "[B] {{first_name}},\n{{city}} için B varyantı.");
+}
+$id = app(CampaignReview::class)->create('Planlı gönderim deneyi', $rule, $draft, $variantB)->id;
 
 $base = 'http://localhost:8000/api/campaigns';
 $version = Http::acceptJson()->get("{$base}/{$id}")->throw()->json('data.audience.version');
@@ -113,6 +128,12 @@ TOTAL=$(sql "select count(*) from messages where campaign_id = $ID")
 plan() { sql "select (select count(*) from messages where campaign_id = $ID and status = 'queued' and not_before = to_timestamp($AT_EPOCH)) || ' ' || (select count(*) from jobs where available_at = $AT_EPOCH) || ' ' || (select extract(epoch from scheduled_for)::bigint from campaigns where id = $ID)"; }
 PLAN_BEFORE=$(plan)
 echo "campaign $ID scheduled for $AT_UTC: $TOTAL messages; queued, delayed jobs, scheduled time: $PLAN_BEFORE"
+# Every message's variant, as written at approval (A/B only).
+variants() { sql "select md5(string_agg(id || ':' || coalesce(variant, '-'), ',' order by id)) from messages where campaign_id = $ID"; }
+VARIANTS_BEFORE=$(variants)
+if [ "$AB" = 1 ]; then
+    echo "variants at approval: $(sql "select string_agg(variant || ' ' || people || ' people', ', ' order by variant) from (select variant, count(distinct recipient_id) as people from messages where campaign_id = $ID group by variant) v")"
+fi
 check "dashboard before the time" "$(state "$ID")" "scheduled"
 
 step "3. The whole stack down and up again (containers recreated, volumes kept), before the time"
@@ -122,17 +143,25 @@ echo "down at $(date -u +%H:%M:%S), $((AT_EPOCH - $(date +%s))) s before the tim
 echo "up again at $(date -u +%H:%M:%S), $((AT_EPOCH - $(date +%s))) s before the time"
 [ "$(date +%s)" -lt "$AT_EPOCH" ] || { echo "FAIL  the restart took past the scheduled time; run again with a larger LEAD"; exit 1; }
 check "plan after the restart (queued messages, delayed jobs, scheduled time)" "$(plan)" "$PLAN_BEFORE"
+[ "$AB" != 1 ] || check "every message's variant after the restart (hash)" "$(variants)" "$VARIANTS_BEFORE"
 
 step "4. Until the time: no call may reach the provider (checked every 2 s)"
+# The last readings are the loop's own, each known to have finished before the time: a reading taken after the loop
+# could land past the time (one docker exec takes about a second) and see sending that is already allowed.
 checks=0
+calls=0
+dashboard=""
+left="?"
 while [ $(($(date +%s) + 2)) -lt "$AT_EPOCH" ]; do
     calls=$(provider_calls)
-    [ "$calls" = 0 ] || { echo "FAIL  the provider received $calls calls $((AT_EPOCH - $(date +%s))) s before the time"; FAILED=1; break; }
+    dashboard=$(state "$ID")
+    left=$((AT_EPOCH - $(date +%s)))
+    [ "$calls" = 0 ] || { echo "FAIL  the provider received $calls calls $left s before the time"; FAILED=1; break; }
     checks=$((checks + 1))
     sleep 2
 done
-check "provider calls before the time ($checks checks, last $((AT_EPOCH - $(date +%s))) s before it)" "$(provider_calls)" "0"
-check "dashboard just before the time" "$(state "$ID")" "scheduled"
+check "provider calls before the time ($checks checks, the last finished $left s before it)" "$calls" "0"
+check "dashboard at the last check before the time" "$dashboard" "scheduled"
 
 step "5. The time comes: waiting until every message is final"
 deadline=$((AT_EPOCH + 300))
@@ -151,6 +180,25 @@ check "provider's first call not before the time (provider clock)" "$(in_app 'ec
 check "app's first call not before the time (app clock)" "$(sql "select (min(created_at) >= to_timestamp($AT_EPOCH))::text from provider_calls")" "true"
 check "provider accepted each message once" "$(in_app '$d = json_decode(file_get_contents("http://mock-provider:8090/v1/messages?limit=1000000"), true)["data"]; echo count($d), "/", count(array_unique(array_column($d, "idempotency_key")));')" "$TOTAL/$TOTAL"
 check "every message finished within the hour from the time" "$(sql "select (max(finished_at) <= to_timestamp($AT_EPOCH) + interval '60 minutes')::text from messages where campaign_id = $ID")" "true"
+if [ "$AB" = 1 ]; then
+    check "every message's variant after delivery (hash)" "$(variants)" "$VARIANTS_BEFORE"
+    check "people with more than one variant" "$(sql "select count(*) from (select recipient_id from messages where campaign_id = $ID group by recipient_id having count(distinct variant) <> 1) x")" "0"
+    check "people per variant differ by at most one" "$(sql "select (max(n) - min(n) <= 1 and count(*) = 2)::text from (select count(distinct recipient_id) as n from messages where campaign_id = $ID group by variant) v")" "true"
+    # The provider's records joined to ours by idempotency key: each text carries its own variant's mark.
+    sql "copy (select idempotency_key, variant from messages where campaign_id = $ID) to stdout with csv" >"$RECORDS/variants.csv"
+    check "provider records whose texts carry their message's variant mark" "$("${E2E[@]}" exec -T app php -r '
+        $ours = [];
+        foreach (array_filter(explode("
+", stream_get_contents(STDIN))) as $line) { [$key, $variant] = explode(",", $line); $ours[$key] = strtoupper($variant); }
+        $theirs = json_decode(file_get_contents("http://mock-provider:8090/v1/messages?limit=1000000"), true)["data"];
+        $ok = 0;
+        foreach ($theirs as $record) {
+            $mark = "[".($ours[$record["idempotency_key"]] ?? "?")."]";
+            $texts = array_filter([$record["subject"] ?? null, $record["body"]]);
+            $ok += count($texts) === count(array_filter($texts, fn ($text) => str_starts_with($text, $mark))) ? 1 : 0;
+        }
+        echo $ok, "/", count($theirs);' <"$RECORDS/variants.csv")" "$TOTAL/$TOTAL"
+fi
 
 echo
 if [ "$FAILED" = 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL"; exit 1; fi

@@ -1052,6 +1052,36 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Karanlık tema yok.
 - **Durum:** Uygulandı. e2e testleriyle doğrulandı; kullanıcı ve bir başka agent elle denedi, geçti. Aşama kapandı
   (2026-12-03, PLAN Aşama 13).
+- **Yeniden tasarım (Aşama 16).**
+  - **Karar (kullanıcı, 2026-12-04):** Arayüz güzelleştirilir. Seçilen yön: sol menülü panel.
+  - **Gerekçe:** Arayüz "amatör ve kötü" görünüyordu (kullanıcı). Sol menü ana ekranlara ulaşmayı kolaylaştırır
+    (kullanıcı).
+  - **Ek kararlar (Claude).** Ayrıntıları ayrıca konuşulmadı.
+    - Geniş ekranda solda menü vardır: yeni kampanya, kampanyalar, sistem durumu. Dar ekranda menü üstte bir bara
+      dönüşür. Yeni `/campaigns` sayfası bütün kampanyaları listeler (filtre: tümü, taslak, onaylandı).
+    - Renkler `resources/css/app.css`'te tanımlıdır: koyu lacivert zemin ve metin, tek vurgu rengi (deniz yeşili
+      `#0d7c74`), varyantlar için iki sabit renk (A mavi, B turuncu). Yazı tipi projede zaten olan Instrument
+      Sans'tır (build sırasında pakete girer). İkonlar satır içi SVG'dir (`AppIcon`); yeni bağımlılık eklenmedi.
+    - Önizleme, mesajın alıcıda göründüğü gibidir: SMS telefon ekranında bir balon, e-posta bir okuma paneli
+      (`SmsPreview`, `EmailPreview`). Üretim ekranındaki taslaklar da aynı bileşenlerle gösterilir.
+    - Kampanya ekranında içerik solda, önizleme ve onay sağdadır.
+    - Takip ekranında üstte özet sayılar, sonra varyant kartları (A/B kampanyasında) ve kanal kartları vardır. Mesaj
+      listesi her mesajı tek satırda gösterir; tıklanınca metnin tamamı açılır.
+  - **Kampanyalar sayfası sayfalı (kullanıcı, 2026-12-04).** İlk halde liste en yeni 20 kampanyayı gösteriyordu ve
+    filtre sayıları da bu 20 kayıttan sayılıyordu. Kullanıcının kararı: eski kampanyalara ulaşılabilmeli, sayılar
+    doğru olmalı. Ayrıntılar (Claude; ayrıca konuşulmadı):
+    - `GET /api/campaigns?page=N&status=draft|approved` 20'şerlik sayfalar döndürür, en yenisi önce. `meta`, sayfa
+      sayısını ve bütün kampanyalar için toplam, taslak ve onaylı sayılarını taşır; sayılar sayfadan değil, bütün
+      kayıtlardan hesaplanır.
+    - Geçersiz sayfa ya da durum 422 alır. Son sayfadan sonrası boş döner; ekran son sayfaya bir bağlantı gösterir.
+    - Sayfa ve filtre adrestedir (`/campaigns?page=2&status=draft`): yenileme, paylaşılan bağlantı ve geri düğmesi
+      aynı listeyi gösterir. Adresteki geçersiz bir değer ilk sayfa ve "Tümü" sayılır.
+  - **Claude'un notu:**
+    - Görünüm başsız Chromium'da 1280 ve 390 piksel genişlikte ekran görüntüleriyle kontrol edildi; gerçek mobil
+      cihazda denenmedi.
+    - Liste sayfa numarasıyla (offset) sayfalanır. Biri sayfalar arasında gezerken yeni bir kampanya üretilirse
+      sayfaların sınırı bir kayıt kayar: bir kampanya iki sayfada görünebilir. Sayılar ile sayfa iki ayrı sorguyla
+      okunur; ikisinin arasında üretilen bir kampanya o cevapta bir farka yol açabilir.
 
 ## 23. CI pipeline (Aşama 14; Ö-29, B-4)
 
@@ -1145,6 +1175,68 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Planlanan saatin doğruluğu makinenin saatine bağlıdır: uygulama, worker'lar ve mock provider aynı makinenin
     saatini kullanır.
 - **Durum:** Uygulandı, doğrulandı (2026-12-03; PLAN Aşama 15 kanıtı).
+
+## 25. A/B varyantları (Aşama 16; Ö-31, B-2)
+
+- **Karar (kullanıcı, 2026-12-04):**
+  - Bir kampanyada iki farklı içerik olur (varyant A ve B). İkisi de düzenlenir, önizlenir ve birlikte onaylanır.
+  - Kitle kişi bazında yaklaşık yarıya bölünür. Aynı kişi iki kanalda da aynı varyantı alır.
+  - Bir kişinin varyantı yeniden denemede ya da yeniden başlatmadan sonra değişmez.
+  - Sonuçlar varyant bazında gösterilir.
+  - Mevcut normal gönderim, zamanlama ve iptal akışları korunur.
+  - B varyantını üretimde Claude yazar. A/B seçilince Claude iki varyantı aynı üretimde yazar.
+  - Varyant bazında gösterilen sonuçlar teslim sonuçlarıdır: kanal ve durum bazında sayılar. Açılma ya da tıklama
+    verisi yoktur; kazanan ilan edilmez.
+- **Gerekçe:**
+  - A/B varyantları şartnamede bonus olarak istenir (B-2).
+  - B'yi Claude yazar: iki alternatifi Claude hazırlar, kullanıcı ikisini de düzenleyip karşılaştırabilir
+    (kullanıcı).
+  - Teslim sonuçları gösterilir, çünkü açılma ve tıklama verisi yoktur (kullanıcı).
+- **Ek kararlar (Claude, Aşama 16).** Ayrıntıları ayrıca konuşulmadı.
+  - **Veri.**
+    - `campaigns.ab_test` üretimde belirlenir ve sonra değişmez.
+    - Revizyonun mevcut metinleri A'dır. B, `b_sms_text`, `b_email_subject` ve `b_email_body` kolonlarındadır;
+      veritabanı kısıtına göre üçü birden ya boştur ya doludur.
+    - Her revizyon iki varyantı birlikte taşır. Düzenleme iki varyantı birlikte gönderir ve tek bir revizyon olur
+      (§16).
+  - **Bölme (`App\Delivery\VariantSplit`).**
+    - Onaylanan kitlede bir kanaldan ulaşılabilir olan kişiler bölünür.
+    - Kişiler kanallarına göre gruplanır: iki kanaldan ulaşılabilir olanlar, yalnızca e-posta, yalnızca SMS. Her
+      grubun içinde sıra `sha256("kampanya id:kişi id")` ile belirlenir. A ve B sırayla dağıtılır; sayaç gruplar
+      arasında devam eder.
+    - Sonuç: iki varyanttaki kişi sayısı en çok 1 farklıdır, her kanaldaki sayı en çok 2.
+    - Aynı kampanya ve aynı kitle her zaman aynı bölmeyi verir. Onaydan önce gösterilen bölme, kitle değişmediyse
+      onaydakiyle aynıdır. Başka bir kampanyada aynı kişiler başka türlü bölünür.
+    - Varyant onayda mesaj satırına yazılır (`messages.variant`) ve bir daha değişmez. Yeniden deneme ve yeniden
+      başlatma aynı satırı, dolayısıyla aynı metni gönderir. Bir kişinin iki kanaldaki mesajı aynı varyanttandır.
+  - **Kontroller.**
+    - İki varyant da yalnızca kendi yarısına göre değil, bütün ulaşılabilir kitleye göre kontrol edilir
+      (`DraftChecker`). Çünkü kitle onaya kadar değişebilir ve bölme ancak onayda kesinleşir.
+    - Varyantlardan biri geçmezse kampanya onaylanmaz. B'nin hataları `b.sms.text` gibi alanlarda döner.
+  - **Üretim.**
+    - A/B istenince içerik çağrısı iki varyantı tek bir JSON'da (`{a, b}`) ister. Sistem prompt'u iki varyantın aynı
+      teklif ve bilgilerle, ama denemeye değer biçimde farklı yazılmasını ister.
+    - Akışta `delta` olayları `variant` taşır; `done` ayrıca `draft_b` ve `checks_b` taşır.
+    - Varyantlardan biri geçersizse üretim `invalid_output` ile biter ve hiçbir şey kaydedilmez.
+    - Tek içerikli üretim değişmedi.
+  - **API.**
+    - A eskisi gibi en üst düzeydedir. B, istekte ve cevapta `b` altındadır: `revision.b`, `checks_b`; önizlemede
+      ayrıca `rendered_b` ve seçilen kişinin alacağı varyant (`recipient_variant`).
+    - Kampanya ayrıntısı `split` taşır: varyant başına kişi, SMS ve e-posta sayısı.
+    - Gönderim raporu `variants` (varyant başına kişi, durum ve kanal sayıları, onaylanan metinler) ve mesaj başına
+      `variant` taşır.
+    - A/B kampanyasında B'siz düzenleme ve tek içerikli kampanyada B gönderen düzenleme 422 alır.
+  - **Ekran.**
+    - Üretim ekranında "A/B testi" seçeneği vardır; iki varyant yan yana gösterilir.
+    - Kampanya ekranında varyant sekmeleri ve bölme sayıları vardır. Önizleme seçilen kişinin hangi varyantı
+      alacağını söyler ve o varyanta geçmek için bir düğme gösterir.
+    - Takip ekranında varyant kartları, varyant filtresi ve her mesajda varyant işareti vardır.
+- **Claude'un notu:**
+  - Kanal bazındaki fark küçük kitlede belirgin olabilir. Referans veri setinde (3 ulaşılabilir kişi) A'ya 2 kişi
+    (2 SMS, 1 e-posta), B'ye 1 kişi (0 SMS, 1 e-posta) düşer.
+  - Mock provider açılma ve tıklama bildirmediği için hangi varyantın daha iyi olduğu ölçülemez. Ekran bunu söyler.
+  - Varyant sayısı ikidir ve oran yarı yarıyadır; ayarlanamaz.
+- **Durum:** Uygulandı, doğrulandı (2026-12-04; PLAN Aşama 16 kanıtı).
 
 ## Gerekçesi netleştirilecekler
 

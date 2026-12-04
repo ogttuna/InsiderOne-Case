@@ -9,6 +9,9 @@ export interface EditorState {
     baseRevision: number;
     baseTexts: Texts;
     texts: Texts;
+    /** Variant B of an A/B campaign (DECISIONS.md §25), kept like the texts above (variant A); null otherwise. */
+    baseTextsB: Texts | null;
+    textsB: Texts | null;
     reviewedAudience: string;
 }
 
@@ -37,8 +40,18 @@ export function sameTexts(a: Texts, b: Texts): boolean {
     );
 }
 
+function sameVariant(a: Texts | null, b: Texts | null): boolean {
+    return a === null || b === null ? a === b : sameTexts(a, b);
+}
+
+/** Unsaved changes in either variant. */
 export function isDirty(state: EditorState): boolean {
-    return !sameTexts(state.texts, state.baseTexts);
+    return !sameTexts(state.texts, state.baseTexts) || !sameVariant(state.textsB, state.baseTextsB);
+}
+
+/** Unsaved changes in one variant. */
+export function isVariantDirty(state: EditorState, variant: 'a' | 'b'): boolean {
+    return variant === 'a' ? !sameTexts(state.texts, state.baseTexts) : !sameVariant(state.textsB, state.baseTextsB);
 }
 
 /**
@@ -50,6 +63,8 @@ export function adopt(state: EditorState | null, latest: Campaign): EditorState 
         baseRevision: latest.revision.number,
         baseTexts: copyTexts(latest.revision),
         texts: copyTexts(latest.revision),
+        baseTextsB: latest.revision.b === null ? null : copyTexts(latest.revision.b),
+        textsB: latest.revision.b === null ? null : copyTexts(latest.revision.b),
         reviewedAudience: state?.reviewedAudience ?? latest.audience.version,
     };
 }

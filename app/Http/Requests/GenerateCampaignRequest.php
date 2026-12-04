@@ -13,7 +13,7 @@ class GenerateCampaignRequest extends FormRequest
      */
     public function rules(): array
     {
-        return ['brief' => ['required', 'string', 'max:'.self::BRIEF_MAX]];
+        return ['brief' => ['required', 'string', 'max:'.self::BRIEF_MAX], 'ab_test' => ['sometimes', 'boolean']];
     }
 
     /**
@@ -25,7 +25,14 @@ class GenerateCampaignRequest extends FormRequest
             'brief.required' => 'Brief boş olamaz.',
             'brief.string' => 'Brief metin olmalı.',
             'brief.max' => 'Brief en fazla :max karakter olabilir.',
+            'ab_test.boolean' => 'A/B seçimi true ya da false olmalı.',
         ];
+    }
+
+    /** Two variants, A and B, instead of one content (DECISIONS.md §25). */
+    public function abTest(): bool
+    {
+        return (bool) $this->validated('ab_test', false);
     }
 
     public function brief(): string

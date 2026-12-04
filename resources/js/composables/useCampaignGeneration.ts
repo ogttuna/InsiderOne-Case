@@ -13,6 +13,8 @@ export interface AudienceEvent {
 
 export interface DeltaEvent {
     type: 'delta';
+    /** Which variant the piece belongs to, in an A/B generation (DECISIONS.md §25). */
+    variant?: 'a' | 'b';
     field: DraftField;
     text: string;
 }
@@ -23,6 +25,9 @@ export interface DoneEvent {
     campaign: { id: number; revision: number };
     draft: { sms: { text: string }; email: { subject: string; body: string } };
     checks: DraftChecks;
+    /** Variant B of an A/B generation. */
+    draft_b?: { sms: { text: string }; email: { subject: string; body: string } };
+    checks_b?: DraftChecks;
 }
 
 export interface ErrorEvent {
@@ -60,6 +65,10 @@ export function useCampaignGeneration() {
     const result = ref<DoneEvent | null>(null);
     const failure = ref<ErrorEvent | null>(null);
     const texts = reactive<Record<DraftField, string>>({ 'sms.text': '', 'email.subject': '', 'email.body': '' });
+    /** Variant B's texts while an A/B generation streams. */
+    const textsB = reactive<Record<DraftField, string>>({ 'sms.text': '', 'email.subject': '', 'email.body': '' });
+    /** Whether the latest generation asked for two variants. */
+    const abTest = ref(false);
 
     const phase = computed<GenerationPhase>(() => {
         if (stream.status.value === 'streaming') {
@@ -68,27 +77,32 @@ export function useCampaignGeneration() {
         return stream.status.value;
     });
 
-    function generate(brief: string): Promise<void> {
+    function fill(target: Record<DraftField, string>, draft: DoneEvent['draft'] | null): void {
+        target['sms.text'] = draft?.sms.text ?? '';
+        target['email.subject'] = draft?.email.subject ?? '';
+        target['email.body'] = draft?.email.body ?? '';
+    }
+
+    function generate(brief: string, withVariants = false): Promise<void> {
         audience.value = null;
         result.value = null;
         failure.value = null;
-        texts['sms.text'] = '';
-        texts['email.subject'] = '';
-        texts['email.body'] = '';
+        abTest.value = withVariants;
+        fill(texts, null);
+        fill(textsB, null);
 
-        return stream.start('/api/generations', { brief }, (event) => {
+        return stream.start('/api/generations', { brief, ab_test: withVariants }, (event) => {
             switch (event.type) {
                 case 'audience':
                     audience.value = event;
                     break;
                 case 'delta':
-                    texts[event.field] += event.text;
+                    (event.variant === 'b' ? textsB : texts)[event.field] += event.text;
                     break;
                 case 'done':
                     // The checked draft is authoritative, not the text assembled from the pieces.
-                    texts['sms.text'] = event.draft.sms.text;
-                    texts['email.subject'] = event.draft.email.subject;
-                    texts['email.body'] = event.draft.email.body;
+                    fill(texts, event.draft);
+                    fill(textsB, event.draft_b ?? null);
                     result.value = event;
                     break;
                 case 'error':
@@ -98,5 +112,16 @@ export function useCampaignGeneration() {
         });
     }
 
-    return { phase, error: stream.error, audience, texts, result, failure, generate, cancel: stream.cancel };
+    return {
+        phase,
+        error: stream.error,
+        audience,
+        texts,
+        textsB,
+        abTest,
+        result,
+        failure,
+        generate,
+        cancel: stream.cancel,
+    };
 }

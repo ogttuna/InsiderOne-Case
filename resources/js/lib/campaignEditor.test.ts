@@ -6,6 +6,7 @@ import {
     audienceChanged,
     hasConflict,
     isDirty,
+    isVariantDirty,
     receive,
     reviewAudience,
     type EditorState,
@@ -19,7 +20,8 @@ function campaign(revision: number, sms: string, overrides: Partial<Campaign> = 
         id: 1,
         brief: 'Brief',
         status: 'draft',
-        revision: { number: revision, source: 'edited', created_at: '', ...texts(sms) },
+        ab_test: false,
+        revision: { number: revision, source: 'edited', created_at: '', ...texts(sms), b: null },
         approved_revision: null,
         approved_at: null,
         scheduled_for: null,
@@ -40,6 +42,8 @@ function campaign(revision: number, sms: string, overrides: Partial<Campaign> = 
             },
             missing_values: [],
         },
+        checks_b: null,
+        split: null,
         approval: { allowed: true, blockers: [] },
         samples: [],
         created_at: '',
@@ -146,5 +150,37 @@ describe('approvalOutcome', () => {
         expect(approvalOutcome(campaign(3, 'A'), 2)).toBe('not_approved');
         // Still a draft at this revision: it may still be on its way, so nothing is known.
         expect(approvalOutcome(campaign(2, 'A'), 2)).toBe('unknown');
+    });
+
+    it('keeps variant B of an A/B campaign like variant A: unsaved edits in either variant are unsaved changes', () => {
+        const ab = (revision: number, smsB: string): Campaign =>
+            campaign(revision, 'A metni', {
+                ab_test: true,
+                revision: { number: revision, source: 'edited', created_at: '', ...texts('A metni'), b: texts(smsB) },
+            });
+        const state = receive(null, ab(1, 'B metni'));
+        expect([state.textsB?.sms.text, isDirty(state)]).toEqual(['B metni', false]);
+
+        // An edit of B only: the campaign has unsaved changes, in variant B and not in A.
+        const edited: EditorState = { ...state, textsB: texts('B yeni') };
+        expect([isDirty(edited), isVariantDirty(edited, 'a'), isVariantDirty(edited, 'b')]).toEqual([
+            true,
+            false,
+            true,
+        ]);
+        expect(approvalBlockers(edited, ab(1, 'B metni'), false)).toContain('unsaved_changes');
+
+        // Unsaved B texts stay on their base when a newer revision arrives, and show as a conflict.
+        const later = receive(edited, ab(2, 'Başka B'));
+        expect([later.textsB?.sms.text, hasConflict(later, ab(2, 'Başka B'))]).toEqual(['B yeni', true]);
+
+        // Saved: both variants move to the saved revision.
+        const saved = adopt(edited, ab(2, 'B yeni'));
+        expect([saved.baseTextsB?.sms.text, isDirty(saved)]).toEqual(['B yeni', false]);
+    });
+
+    it('has no variant B for a campaign with one content', () => {
+        const state = receive(null, campaign(1, 'Tek'));
+        expect([state.textsB, state.baseTextsB, isVariantDirty(state, 'b')]).toEqual([null, null, false]);
     });
 });

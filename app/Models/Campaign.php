@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $brief
  * @property array<string, mixed> $rule
  * @property CampaignStatus $status
+ * @property bool $ab_test two contents, A and B, chosen at generation and fixed afterwards (§25)
  * @property int $current_revision
  * @property int|null $approved_revision
  * @property int|null $approved_audience_id
@@ -30,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Campaign extends Model
 {
-    protected $fillable = ['brief', 'rule', 'status', 'current_revision'];
+    protected $fillable = ['brief', 'rule', 'status', 'current_revision', 'ab_test'];
 
     /**
      * @return HasMany<CampaignRevision, $this>
@@ -87,6 +88,7 @@ class Campaign extends Model
         return [
             'rule' => 'array',
             'status' => CampaignStatus::class,
+            'ab_test' => 'boolean',
             'current_revision' => 'integer',
             'approved_revision' => 'integer',
             'approved_audience_id' => 'integer',

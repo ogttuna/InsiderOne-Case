@@ -9,6 +9,15 @@ export type ChannelCounts = Record<
     number
 >;
 
+/** One variant's delivery results in an A/B campaign (DECISIONS.md §25): no opens or clicks, only delivery. */
+export type VariantCounts = Record<MessageStatus | 'people' | 'total' | 'pending', number> & {
+    channels: {
+        sms: Omit<ChannelCounts, 'calls' | 'rate_limited'>;
+        email: Omit<ChannelCounts, 'calls' | 'rate_limited'>;
+    };
+    texts: { sms: { text: string }; email: { subject: string; body: string } } | null;
+};
+
 export interface DeliveryReason {
     channel: 'sms' | 'email';
     status: 'failed' | 'skipped' | 'unknown';
@@ -50,6 +59,7 @@ export interface Reconciliation {
 export interface DeliveryMessage {
     id: number;
     channel: 'sms' | 'email';
+    variant: 'a' | 'b' | null;
     recipient_id: number;
     recipient_name: string;
     address: string;
@@ -70,6 +80,7 @@ export interface Delivery {
         id: number;
         brief: string;
         status: 'draft' | 'approved';
+        ab_test: boolean;
         approved_revision: number | null;
         approved_at: string | null;
         scheduled_for: string | null;
@@ -82,6 +93,7 @@ export interface Delivery {
     total: number;
     pending: number;
     channels: { sms: ChannelCounts; email: ChannelCounts };
+    variants: { a: VariantCounts; b: VariantCounts } | null;
     finished_at: string | null;
     reasons: DeliveryReason[];
     reconciliation: Reconciliation | null;

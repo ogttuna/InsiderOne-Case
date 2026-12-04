@@ -52,9 +52,18 @@ final class CampaignRejected extends RuntimeException
             .'yerleşen bilgileri artık farklı. Değişiklikleri ve güncel kitleyi inceleyip yeniden onaylayın.', $campaign, [], $reviewed);
     }
 
-    public static function invalidDraft(Campaign $campaign, DraftCheck $check): self
+    /**
+     * Variant B's problems (A/B campaigns, §25) are keyed like its request fields: `b.sms.text`, …
+     */
+    public static function invalidDraft(Campaign $campaign, DraftCheck $check, ?DraftCheck $checkB = null): self
     {
-        return new self(422, 'invalid_draft', 'Taslak kontrolden geçmiyor; alanlardaki hataları düzeltin.', $campaign, $check->problemsByField());
+        $errors = $check->problemsByField();
+
+        foreach ($checkB?->problemsByField() ?? [] as $field => $messages) {
+            $errors["b.{$field}"] = $messages;
+        }
+
+        return new self(422, 'invalid_draft', 'Taslak kontrolden geçmiyor; alanlardaki hataları düzeltin.', $campaign, $errors);
     }
 
     public static function noReachableRecipients(Campaign $campaign): self

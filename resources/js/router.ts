@@ -7,6 +7,7 @@ export const router = createRouter({
     scrollBehavior: () => ({ top: 0 }),
     routes: [
         { path: '/', name: 'home', component: HomePage },
+        { path: '/campaigns', name: 'campaigns', component: () => import('@/pages/CampaignsPage.vue') },
         {
             path: '/campaigns/:id(\\d+)',
             name: 'campaign',

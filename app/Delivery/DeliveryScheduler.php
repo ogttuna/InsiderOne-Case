@@ -24,6 +24,9 @@ use LogicException;
  * One message per person and channel that the approved audience reaches, with the approved revision filled in with
  * that person's approved values: exactly what the preview of the approved campaign shows. No one else is ever added.
  *
+ * In an A/B campaign (§25) each person's messages are written from the variant VariantSplit deals them, and the
+ * message keeps that variant: it is decided here once, with the text, and never again.
+ *
  * Every message carries when its delivery starts (`not_before`, §24): the approval, or the time the delivery was
  * scheduled for. A scheduled delivery's jobs are queued with that delay, in the database like everything else, so a
  * restart loses nothing; MessageSender never calls before that time anyway, and counts the deadline from it.
@@ -32,7 +35,10 @@ final readonly class DeliveryScheduler
 {
     private const int CHUNK = 500;
 
-    public function schedule(Campaign $campaign, AudienceState $audience, Draft $draft, CarbonImmutable $startsAt): int
+    /**
+     * @param  Draft|null  $variantB  variant B of an A/B campaign; `$draft` is then variant A
+     */
+    public function schedule(Campaign $campaign, AudienceState $audience, Draft $draft, CarbonImmutable $startsAt, ?Draft $variantB = null): int
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('Messages and their jobs must be written in the approval transaction.');
@@ -40,14 +46,18 @@ final readonly class DeliveryScheduler
 
         $now = now();
         $rows = [];
+        $assignment = $variantB === null ? [] : VariantSplit::assign($campaign->id, $audience);
 
         foreach ($audience->members as $member) {
+            $variant = $assignment[$member['id']] ?? null;
+            $texts = $variant === 'b' && $variantB !== null ? $variantB : $draft;
             $values = ['first_name' => $member['first_name'], 'last_name' => $member['last_name'], 'city' => $member['city']];
             $base = [
                 'campaign_id' => $campaign->id,
                 'recipient_id' => $member['id'],
                 'recipient_name' => trim("{$member['first_name']} {$member['last_name']}"),
                 'status' => MessageStatus::Queued->value,
+                'variant' => $variant,
                 'not_before' => $startsAt,
                 'created_at' => $now,
                 'updated_at' => $now,
@@ -55,13 +65,13 @@ final readonly class DeliveryScheduler
 
             if ($member['sms_reachable'] && $member['phone'] !== null) {
                 $rows[] = [...$base, 'channel' => Channel::Sms->value, 'address' => $member['phone'], 'subject' => null,
-                    'body' => MessageTemplate::render($draft->smsText, $values), 'idempotency_key' => (string) Str::uuid()];
+                    'body' => MessageTemplate::render($texts->smsText, $values), 'idempotency_key' => (string) Str::uuid()];
             }
 
             if ($member['email_reachable'] && $member['email'] !== null) {
                 $rows[] = [...$base, 'channel' => Channel::Email->value, 'address' => $member['email'],
-                    'subject' => MessageTemplate::render($draft->emailSubject, $values),
-                    'body' => MessageTemplate::render($draft->emailBody, $values), 'idempotency_key' => (string) Str::uuid()];
+                    'subject' => MessageTemplate::render($texts->emailSubject, $values),
+                    'body' => MessageTemplate::render($texts->emailBody, $values), 'idempotency_key' => (string) Str::uuid()];
             }
         }
 

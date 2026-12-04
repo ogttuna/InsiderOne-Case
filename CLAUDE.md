@@ -69,7 +69,8 @@ Hard limits (details in REQUIREMENTS):
 **Backend**
 
 - Explicit JSON endpoints for campaign create, edit, approve and report. Validate with Laravel's standard tools
-  (FormRequest, validation rules).
+  (FormRequest, validation rules). `GET /api/campaigns` is paged (20, `ListCampaignsRequest`); its `meta` counts
+  every campaign, never only the page, and `api()` passes `meta` on.
 - Call `env()` only in `config/`; everywhere else use `config()`. Take the model from
   `config('services.anthropic.model')`.
 - Treat LLM output as untrusted input: it must be structured JSON, validated server-side, and never put into SQL
@@ -158,6 +159,14 @@ Hard limits (details in REQUIREMENTS):
   (campaign row locked; before the time; all messages still untried, else 409 `sending_started` and nothing
   changes), which ends them as `skipped` (`schedule_cancelled`) through `MessageSender::cancelUnstarted`. Delivery
   states add `scheduled` and `cancelled`.
+- A/B variants (DECISIONS.md §25): `campaigns.ab_test` is fixed at generation (`ab_test` in the request; one content
+  call writes `{a, b}`, deltas carry `variant`, `done` adds `draft_b` / `checks_b`). A revision's own texts are A, B
+  is in its `b_*` columns (all set or all null); edits send both (`b`, else 422) and both pass `DraftChecker` against
+  the whole reachable audience before saving or approval. `App\Delivery\VariantSplit` is the only place that assigns
+  variants: reachable people grouped by channels, ordered by `sha256("campaign:recipient")`, dealt alternately
+  (people within 1). `DeliveryScheduler` writes the variant on each message at approval; it never changes, so
+  retries and restarts send the same text, and a person's channels share one variant. After approval, the split and a
+  previewed person's variant come from the messages. Results per variant are delivery results only (no winner).
 - Watching delivery (DECISIONS.md §21): `GET /api/metrics` and `GET /api/health` (readiness: database down → 503
   `unhealthy`; queue and delivery warnings → `degraded`, 200); liveness stays `/up`. Both read through
   `App\Monitoring\DeliveryWatch`, so they agree. Readiness answers within `readiness_timeout_seconds` (3 s) however
@@ -191,7 +200,8 @@ Hard limits (details in REQUIREMENTS):
 - Use native `fetch`; streams are read with `ReadableStream` (see `composables/useNdjsonStream.ts`). A body that
   ends without `done` is a failure, never a success. Only the latest run is listened to: a new run, or leaving the
   screen that started it, aborts the request and ignores whatever it still delivers.
-- Screens have URLs (Vue Router, `resources/js/router.ts`); a saved campaign lives at `/campaigns/{id}`.
+- Screens have URLs (Vue Router, `resources/js/router.ts`); `/campaigns` lists them and a saved campaign lives at
+  `/campaigns/{id}`.
 - The campaign editor keeps the revision it started from and the audience version it reviewed apart from the latest
   ones the server reports (`lib/campaignEditor.ts`): unsaved texts never silently move onto a revision saved
   elsewhere, and a changed audience is shown as a difference the user reviews. Approval is disabled while anything
@@ -210,8 +220,10 @@ Hard limits (details in REQUIREMENTS):
   so and retries with a doubling delay (`lib/polling.ts`). Every poll request has a time limit (`withTimeLimit`); one
   without an answer in time is a failure. Without a current health answer the banner is grey ("Güncel duruma
   ulaşılamadı") and the last state is shown only as text with its time, never as the current colour.
-- Shared look (DECISIONS §22): cards, buttons, fields and badges are classes in `resources/css/app.css`; loading, empty
-  and error states use `components/StateMessage.vue`. Keep the `data-testid`s the e2e tests use. API errors reach the
+- Shared look (DECISIONS §22): one shell (`App.vue`: a left menu from `lg` up, a top bar below). Colours are theme
+  tokens in `resources/css/app.css` (ink, paper, line, one accent, `variant-a` / `variant-b`); cards, buttons,
+  fields, badges, tabs and stats are classes there. Icons are `components/AppIcon.vue` (inline SVG); messages are
+  shown with `SmsPreview` / `EmailPreview`; loading, empty and error states use `components/StateMessage.vue`. Keep the `data-testid`s the e2e tests use. API errors reach the
   screen as Turkish messages (framework errors via `bootstrap/app.php`, rule validation via `SegmentRule::MESSAGES`).
 
 **Pending, do not implement before deciding:** the open proposals in REQUIREMENTS under "Açık öneriler" that are not
@@ -225,7 +237,7 @@ marked decided.
   development database (campaigns). The user wants tests to leave development data alone: don't run it unless
   asked; `make e2e` covers generation on isolated data.
 - `make e2e`: the Playwright tests (`tests/e2e/`: delivery, campaign review incl. two tabs, audience change and other
-  origins, unclear approval answers) on an isolated stack (`compose.e2e.yaml`, project `campaign-composer-e2e`, own
+  origins, unclear approval answers, scheduling, A/B variants, more campaigns than a page) on an isolated stack (`compose.e2e.yaml`, project `campaign-composer-e2e`, own
   volumes, removed afterwards). `tests/Experiments/delivery-load.sh`: the load, failure and crash experiment on the
   same isolated stack; each run keeps its records in `storage/experiments/` (not in git).
   `tests/Experiments/wrong-database.sh`: tries stale settings against a temporary database server; the e2e services

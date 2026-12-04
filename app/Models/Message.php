@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $address
  * @property string|null $subject
  * @property string $body
+ * @property 'a'|'b'|null $variant the A/B variant the text was written from; null for a campaign with one content
  * @property string $idempotency_key
  * @property MessageStatus $status
  * @property int $attempts
