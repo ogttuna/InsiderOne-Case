@@ -20,7 +20,8 @@ return [
 
     // Calls per second and channel, shared by every campaign, worker and retry (R-10, §19). The margin spreads
     // calls slightly further apart, so jitter between taking a slot and the call arriving cannot push the
-    // provider over the limit.
+    // provider over the limit. Only 1 to 100 is accepted: anything else stops the app and the workers at boot
+    // (ChannelRateLimiter::perSecond).
     'rate_limit_per_second' => (int) env('DELIVERY_RATE_LIMIT', 100),
     'rate_limit_margin_ms' => (int) env('DELIVERY_RATE_LIMIT_MARGIN_MS', 50),
 

@@ -2,6 +2,7 @@
 
 namespace App\Monitoring;
 
+use App\Delivery\ChannelRateLimiter;
 use App\Delivery\ProviderReconciliation;
 use App\Enums\Channel;
 use App\Enums\MessageStatus;
@@ -71,7 +72,7 @@ final readonly class DeliveryMetrics
                     'permanent' => 0, 'no_answer' => 0, 'last_minute' => 0, 'per_second_last_10s' => 0.0,
                     'peak_per_second_last_5m' => 0, 'rate_limited_last_5m' => 0,
                 ],
-                'rate_limit' => ['per_second' => (int) config('delivery.rate_limit_per_second'), 'paused_until' => null],
+                'rate_limit' => ['per_second' => ChannelRateLimiter::perSecond(), 'paused_until' => null],
             ];
         }
 

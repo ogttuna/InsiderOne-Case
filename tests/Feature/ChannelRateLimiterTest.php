@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Delivery\ChannelRateLimiter;
 use App\Enums\Channel;
+use App\Providers\AppServiceProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 /**
@@ -42,6 +44,25 @@ class ChannelRateLimiterTest extends TestCase
         $this->assertSame([], array_filter($gaps, fn (int $gap): bool => $gap < 10_500), 'no two calls closer than 10.5 ms');
         $this->assertSame(96, self::mostWithin($times, 1_000_000), 'any one second');
         $this->assertSame(100, self::mostWithin($times, 1_050_000), 'any 1.05 seconds: room for 50 ms of network jitter');
+    }
+
+    public function test_a_setting_cannot_raise_the_limit_above_100_the_app_refuses_to_boot_instead(): void
+    {
+        foreach ([1, 100] as $accepted) {
+            config(['delivery.rate_limit_per_second' => $accepted]);
+            (new AppServiceProvider($this->app))->boot();
+            $this->assertSame($accepted, ChannelRateLimiter::perSecond());
+        }
+
+        foreach ([101, 1000, 0] as $refused) {
+            config(['delivery.rate_limit_per_second' => $refused]);
+            try {
+                (new AppServiceProvider($this->app))->boot();
+                $this->fail("A limit of {$refused} was accepted.");
+            } catch (InvalidArgumentException $refusal) {
+                $this->assertStringContainsString("from 1 to 100 calls per second and channel (R-10); got {$refused}.", $refusal->getMessage());
+            }
+        }
     }
 
     public function test_each_channel_has_its_own_limit(): void

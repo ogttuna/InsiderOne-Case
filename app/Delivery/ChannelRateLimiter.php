@@ -5,6 +5,7 @@ namespace App\Delivery;
 use App\Enums\Channel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
+use InvalidArgumentException;
 
 /**
  * At most `rate_limit_per_second` provider calls per second on a channel, for every campaign, worker and retry
@@ -21,6 +22,29 @@ use Illuminate\Support\Sleep;
  */
 final readonly class ChannelRateLimiter
 {
+    /** The brief's ceiling (R-10): no setting may raise the limit above it. */
+    public const int MAX_PER_SECOND = 100;
+
+    /**
+     * The configured calls per second and channel, 1 to 100. Any other value is refused, never clamped: the app and
+     * the workers check it at boot, so a setting above the ceiling stops them instead of sending faster.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function perSecond(): int
+    {
+        $limit = config('delivery.rate_limit_per_second');
+        if (! is_int($limit) || $limit < 1 || $limit > self::MAX_PER_SECOND) {
+            throw new InvalidArgumentException(sprintf(
+                'DELIVERY_RATE_LIMIT must be from 1 to %d calls per second and channel (R-10); got %s.',
+                self::MAX_PER_SECOND,
+                var_export($limit, true),
+            ));
+        }
+
+        return $limit;
+    }
+
     /**
      * Takes the channel's next slot and waits until it comes.
      *
@@ -86,9 +110,7 @@ final readonly class ChannelRateLimiter
 
     public function intervalUs(): int
     {
-        $limit = max(1, (int) config('delivery.rate_limit_per_second'));
-
-        return (int) ceil((1_000_000 + (int) config('delivery.rate_limit_margin_ms') * 1000) / $limit);
+        return (int) ceil((1_000_000 + (int) config('delivery.rate_limit_margin_ms') * 1000) / self::perSecond());
     }
 
     private function lockedNextSlot(Channel $channel): int

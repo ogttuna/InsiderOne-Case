@@ -4,27 +4,27 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Çekirdek akış (Aşama 0–13) tamamlandı:
+> **Durum:** Aşama 0–17 tamamlandı; Aşama 18 (teslim provası) sürüyor. Çekirdek akış:
 > - kitle kuralı ve sayımı;
 > - Claude ile kitle ve içerik üretimi (varsayılan sahte servis; gerçek anahtarla tek deneme turu 2026-12-03, en az
 >   0,0359 $);
 > - taslağın kaydı, düzenlenmesi, önizlenmesi ve incelenen kitleye bağlı onayı;
-> - kuyruk üzerinden mock provider'a gönderim, yeniden deneme ve kanal başına hız sınırı;
+> - kuyruk üzerinden mock provider'a gönderim, yeniden deneme ve kanal başına hız sınırı (saniyede en çok 100; ayarla
+>   yükseltilemez);
 > - canlı takip, metrics, health ve arayüz.
 >
-> Açık kalanlar: yük deneyinin 3. çalıştırmasındaki hatanın nedeni bilinmiyor (DECISIONS.md §18); metrics ve
-> health'in bilinen sınırlamaları [DECISIONS.md](DECISIONS.md) §21'de. Bonuslardan CI (Aşama 14), zamanlanmış
-> gönderim (Aşama 15), A/B varyantları (Aşama 16) ve kullanıcının diline göre içerik (Aşama 17) tamamlandı:
-> - her push ve pull request'te `make check` ve `make e2e` GitHub Actions'ta çalışır;
-> - onayda gönderim ileri bir tarih ve saate planlanabilir, saati gelmeden iptal edilebilir (sınırlamaları
->   [DECISIONS.md](DECISIONS.md) §24'te);
-> - bir kampanya iki içerik varyantıyla onaylanabilir; kitle kişi bazında yarıya bölünür ve sonuçlar varyant bazında
->   görünür ([DECISIONS.md](DECISIONS.md) §25);
-> - Claude her içeriği Türkçe ve İngilizce yazar; her alıcı kayıtlı diline göre birini alır, dili boş ya da
->   desteklenmiyorsa Türkçe. Önizleme kişinin alacağı dili gösterir ([DECISIONS.md](DECISIONS.md) §26).
+> Dört bonusun dördü de yapıldı:
+> - CI (B-4): her push ve pull request'te `make check` ve `make e2e` GitHub Actions'ta çalışır;
+> - zamanlanmış gönderim (B-1): onayda gönderim ileri bir tarih ve saate planlanabilir, saati gelmeden iptal
+>   edilebilir ([DECISIONS.md](DECISIONS.md) §24);
+> - A/B varyantları (B-2): bir kampanya iki içerik varyantıyla onaylanabilir; kitle kişi bazında yarıya bölünür ve
+>   sonuçlar varyant bazında görünür (§25);
+> - kullanıcının diline göre içerik (B-3): Claude her içeriği Türkçe ve İngilizce yazar; her alıcı kayıtlı diline göre
+>   birini alır, dili boş ya da desteklenmiyorsa Türkçe. Önizleme kişinin alacağı dili gösterir (§26).
 >
-> Arayüz Aşama 16'da yeniden tasarlandı (sol menü, kampanyalar sayfası, mesaj önizlemeleri). Aşamalar ve kanıtları
-> için [docs/PLAN.md](docs/PLAN.md) dosyasına bakın.
+> A/B ve iki dil istemleri yalnızca sahte Claude servisiyle doğrulandı; gerçek Claude ile henüz denenmedi.
+> Yetişmeyenler ve bilinen sınırlamalar aşağıdaki [Durum](#durum) bölümünde, aşamalar ve kanıtları
+> [docs/PLAN.md](docs/PLAN.md) dosyasında.
 
 ## Belgeler
 
@@ -47,11 +47,14 @@ docker compose up       # ya da arka planda: make up
 
 Uygulama <http://localhost:8000> adresinde açılır; yalnızca bu makineden erişilir (port `127.0.0.1`'e bağlı) ve API
 başka sitelerden gelen yazma isteklerini reddeder ([DECISIONS.md](DECISIONS.md) §16). İlk açılışta şunlar otomatik yapılır: Composer bağımlılıkları,
-`npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi.
+`npm ci` ve Vite build, `.env` ile `APP_KEY` oluşturma, veritabanı migration'ları ve demo verisi. İlk açılış
+internet bağlantısı ister: Docker imajları, Composer ve npm paketleri indirilir. Yazı tipi repodadır, build sırasında
+indirilmez.
 
 Sol menüde üç ekran vardır: yeni kampanya (brief'ten üretim), kampanyalar (`/campaigns`) ve sistem durumu
 (`/system`). Üretimde "A/B testi" seçilirse Claude iki içerik varyantı yazar. İkisi de düzenlenip önizlenir ve
-birlikte onaylanır; onayda kitle kişi bazında yarıya bölünür ve herkes iki kanalda da aynı varyantı alır.
+birlikte onaylanır; onayda kitle kişi bazında yarıya bölünür ve herkes iki kanalda da aynı varyantı alır. Claude
+her metni Türkçe ve İngilizce yazar; önizleme, seçilen kişinin hangi dilde alacağını ve nedenini gösterir.
 
 Onaylanan kampanyanın mesajları mock provider'a gider; gönderim `/campaigns/{id}/delivery` ekranında izlenir. Onayda
 gönderim hemen başlatılabilir ya da ileri bir tarih ve saate (1 dakika – 30 gün) planlanabilir. Saat, tarayıcının
@@ -261,5 +264,21 @@ denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10, 11, 15 ve 16
 ## Durum
 
 Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryolarının durumu
-[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) dosyasındadır. Teslimde yetişmeyen kısımlar, atlanan bonuslar dahil, bu
-bölümde listelenecek (Aşama 18).
+[docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) dosyasındadır.
+
+**Bonuslar:** Dördü de yapıldı (B-1–B-4, yukarıdaki özet); atlanan bonus yok.
+
+**Yetişmeyenler ve bilinen sınırlamalar:**
+
+- Gerçek Claude ile tek bir deneme turu yapıldı (2026-12-03, Aşama 9). Sonradan eklenen A/B ve iki dil istemleri
+  gerçek Claude ile henüz denenmedi, yalnızca sahte servisle sınandı; kullanıcı ücretli çağrı yapılmamasını istedi
+  ([DECISIONS.md](DECISIONS.md) §25, §26).
+- Gerçek bir 429, 529 ya da 5xx Claude hatası üretilemedi; bu durumlar SDK'nın HTTP katmanı taklit edilerek test
+  edildi (§20).
+- Yük deneyinin 3. çalıştırmasındaki hatanın nedeni bulunamadı (§18).
+- Metrics ve health'in bilinen sınırlamaları §21'de.
+- A/B sonuçları yalnızca teslim sonuçlarıdır; mock provider açılma ve tıklama bildirmez (§25).
+- Arayüz ekran okuyucuyla ve gerçek bir mobil cihazda denenmedi (§22).
+- Oturum açma yoktur; uygulama yalnızca bu makineden erişilir (§16).
+- Oturum export'ları eksik: Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu hiçbir export'ta yok; Aşama 15–18'in oturumu
+  henüz eklenmedi ([ai-sessions/README.md](ai-sessions/README.md)).

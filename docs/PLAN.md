@@ -45,7 +45,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ✅    |
 | 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ✅    |
 | 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ✅    |
-| 18    | Teslim provası                                                         | G · Teslim                             | ⬜    |
+| 18    | Teslim provası                                                         | G · Teslim                             | 🔄    |
 
 Sıranın kimden geldiği ve gerekçesi [DECISIONS.md](../DECISIONS.md) §11'dedir.
 
@@ -1313,6 +1313,9 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
         kuralları geçici olarak çıkarılınca test kırmızı oldu (Türkçe harfler "Liberation Sans" ile çizildi); geri
         alınınca geçti.
       - `make check` geçti (PHPUnit 267 test, Vitest 68 test). `make e2e`: 25 test geçti, 1 test atlandı, 5,5 dk.
+      - Commit `8003e78`, push. CI temiz klonda geçti
+        ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47356232421)): `make check` (PHPUnit 267,
+        Vitest 68) ve `make e2e` (25 geçti, 1 atlandı, 5,6 dk; `campaign-list` 12,4 sn, yazı tipi testi geçti).
 - [ ] **Yapılmadı:** iki dili isteyen prompt gerçek Claude ile denenmedi (ücretli çağrı yapılmadı). Ekran
       görüntüsüyle görsel inceleme yapılmadı; ekranlar yalnızca tarayıcı testiyle sınandı.
 
@@ -1322,7 +1325,7 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
 
 ## G · Teslim
 
-### Aşama 18 · Teslim provası ⬜
+### Aşama 18 · Teslim provası 🔄
 
 **Amaç:** Değerlendiricinin göreceği durumu temiz bir ortamda baştan sona denemek.
 
@@ -1336,11 +1339,66 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
 
 **Tamamlanma kanıtı:**
 
-- [ ] Temiz klonda düz `docker compose up`: uygulama, seed ve mock provider hazır. Örnek brief ile uçtan uca demo
-      yapıldı.
-- [ ] Temiz klonda `make test` ve Playwright akışı geçiyor.
+- [x] Temiz klonda düz `docker compose up`: uygulama, seed ve mock provider hazır. Örnek brief ile uçtan uca demo
+      yapıldı (2026-12-04, kayıtlar `storage/experiments/rehearsal/20261204T160258Z/`, git'te değil).
+      - Yöntem (kullanıcının isteği: son değişiklikleri içeren temiz kopya, ayrı proje ve veritabanı, geliştirme
+        verisi korunur): çalışma ağacının git'in izlediği ve yeni dosyaları, git'in yok saydıkları olmadan (`vendor/`,
+        `node_modules/`, `.env`, `public/build` yok) ayrı bir dizine kopyalandı. Kopyada
+        `COMPOSE_PROJECT_NAME=campaign-composer-rehearsal` ile düz `docker compose up` çalıştı. `compose.yaml`'daki
+        `name:` yüzünden adsız bir `up` geliştirme volume'larını kullanırdı; proje adı `up`'tan önce doğrulandı.
+        Geliştirme yığını yalnızca durduruldu, sonra yeniden başlatıldı.
+      - PHP imajı kopyadaki Dockerfile'dan önbelleksiz derlendi (43 sn, ayrı bir etiketle; sonra silindi). `up`
+        geliştirme için derlenmiş aynı adlı imajı kullanır. Bu makinede imaj derlemesi host ağıyla yapıldı (aşağıdaki
+        ağ notu).
+      - `up`, elle bir adım olmadan 81 sn'de sağlıklı: Composer 118 paket ve npm 254 paket indirdi, Vite build,
+        `.env` ve `APP_KEY`, migration'lar, seed (3.330 alıcı, 7.201 olay), mock provider ve sahte Claude hazır.
+        `/up` 200, `/api/health` `ok`, mod `fake`, anahtar boş.
+      - Kopyada `make test`: PHPUnit 268, Vitest 68 geçti.
+      - Tarayıcı demosu (Playwright, kopyanın yığınında): örnek brief üretildi (kitle 288, SMS 192, e-posta 221;
+        Türkçe 249, İngilizce 20, desteklenmeyen dilde Türkçe 5). SMS düzenlendi, revizyon 2 kaydedildi ve onaylandı.
+        Gönderim `done`: 413 mesajın 413'ü gönderildi, başarısız ya da sonucu bilinmeyen yok. Provider 413 mesaj ve
+        413 ayrı anahtar aldı; karşılaştırmada uyuşmazlık yok. Türkçe SMS'lerin 176'sı düzenlenen metinle, İngilizce
+        16 SMS modelin İngilizce metniyle gitti. Konsolda hata yok.
+      - Geliştirme verisi korundu: alıcı, kampanya ve mesaj özetleri (md5 dahil), sayılar ve volume listesi prova
+        öncesi ve sonrası aynı. Provanın volume'ları silindi; geride volume kalmadı.
+      - Ağ notu: Bu makinede Cloudflare WARP açık. Sistemin üst DNS sunucuları (ISS'ninkiler) bu makineden cevap
+        vermiyor; host, WARP'ın yerel çözücüsünü kullandığı için etkilenmiyor. Docker'ın varsayılan `bridge` ağı ve imaj
+        derlemesi bu üst sunucuları kullandığı için isim çözemiyor. Compose'un kendi ağı Docker'ın DNS'iyle çözüyor ve
+        internete çıkabiliyor. İmaj, sistem ayarına dokunmadan `docker build --network host` ile derlendi. Aynı gün
+        12:17 ve 14:42 UTC'de compose konteynerlerinden de bağlantı zaman aşımına uğramıştı; o sorun 16:00'da yoktu,
+        nedeni bulunamadı.
+      - Önceki iki deneme: ilkinde ağ kapalı sanıldı (yalnızca varsayılan `bridge` ölçülmüştü) ve paketler geliştirme
+        kopyasından alındı; geri kalan sonuçlar aynıydı. İkincisinde imaj derlemesi DNS yüzünden `apt-get update`
+        adımında durdu; geliştirme yığınına dokunulmadan önce kesildi.
+- [x] Temiz klonda `make test` ve Playwright akışı geçiyor: CI'da, sırsız ve temiz bir klonda (2026-12-04,
+      [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47356232421), `8003e78`): `make check`
+      (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı).
+- [x] Ağsız test (AI-15, 2026-12-04): konteynerler internete çıkamazken `make test` geçti (PHPUnit 267, Vitest
+      68); `api.anthropic.com:443`'e bağlantı testlerden önce ve sonra zaman aşımına uğradı.
 - [ ] `grep` taramasında repoda ve `ai-sessions/` dizininde key ya da kişisel bilgi çıkmıyor. Her çalışma
       oturumunun export'u mevcut.
-- [ ] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı.
+      - Tarama (2026-12-04, `ai-sessions/README.md`'deki komutlar ve repoda `git grep`): gerçek anahtar yok; tek
+        eşleşme `claude-real.sh`'teki uydurma anahtar. E-postalar `example.com` örnekleri. `/home/` eşleşmeleri
+        yalnızca kural ve örnek metinleri. Takip edilen `.env` ya da `settings.local.json` yok. Kullanıcı adı yalnızca
+        reponun kendi GitHub adresinde geçiyor.
+      - Yeniden tarama (2026-12-04, Aşama 18 sonu): aynı sonuç. E-posta eşleşmeleri paket yazarları (`composer.lock`,
+        export'lardaki araç çıktıları) ve `example.com` örnekleri; kullanıcının adı ve e-postası geçmiyor.
+      - Export'ların kapsamı (2026-12-04): Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı export'larda
+        arandı. Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu (1 Aralık 18:09 – 2 Aralık 16:28, TSİ) hiçbir export'ta
+        yok; `ai-sessions/README.md`'ye yazıldı. Aşama 15–18'in oturumu (bu oturum) henüz export edilmedi.
+- [x] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı (2026-12-04): açık kalan tek
+      senaryo IS-7 (export'lar), README'nin Durum bölümünde yazılı. Dört bonusun yapıldığı ve A/B ile iki dil
+      istemlerinin gerçek Claude ile denenmediği README, DECISIONS (§25, §26) ve ACCEPTANCE'ta (BN-2, BN-3) aynı.
+- [x] DECISIONS gözden geçirildi (2026-12-04): eski kalmış durumlar kanıtlarıyla güncellendi (§5 gerçek stream ve
+      polling, §14 ve §15 gerçek Claude, §10 API). Gerekçesi konuşulmamış kararlar kullanıcıya soruldu; §1, §2, §3,
+      §8, §10 ve §11'in gerekçeleri kullanıcının cevaplarıyla yazıldı (§1'deki sorumlulukların ayrılması maddesininki
+      konuşulmadı). §25 ve §26'nın durumuna, iki istemin gerçek Claude ile denenmediği yazıldı.
+- [x] Hız sınırı ayarı 100 ile sınırlı (kullanıcının isteği, DECISIONS §19; 2026-12-04): `DELIVERY_RATE_LIMIT`
+      100'ün üstünde ya da 1'in altındaysa uygulama ve worker'lar açılışta durur.
+      - `ChannelRateLimiterTest` içinde tek bir küçük test: 1 ve 100 kabul edilir; 101, 1000 ve 0 reddedilir. Mevcut
+        hız testleri değişmedi. Kontrol bilerek kaldırılınca test düştü ("A limit of 101 was accepted."); geri
+        konunca geçti.
+      - `DELIVERY_RATE_LIMIT=101` ile `php artisan` açılmadı (`InvalidArgumentException`), 100 ile açıldı.
+      - `make check` geçti (PHPUnit 268, Vitest 68).
 
 **Kabul senaryoları:** AK-8, AI-15, IS-4, IS-6, IS-7, IS-8

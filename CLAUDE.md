@@ -143,7 +143,8 @@ Hard limits (details in REQUIREMENTS):
   updates, so a final status (`sent`, `failed`, `skipped`, `unknown`) never changes. An attempt is claimed by its
   number: one call at a time per message, at most `max_attempts` calls, and a last attempt that stopped is looked up,
   never repeated. Consent and address are rechecked right before every call, after any wait; every provider call
-  (status lookups too) takes a slot from `ChannelRateLimiter` and carries the message's idempotency key. A
+  (status lookups too) takes a slot from `ChannelRateLimiter` (1–100 per second; any other `DELIVERY_RATE_LIMIT`
+  stops the app and workers at boot) and carries the message's idempotency key. A
   Retry-After is never shortened, also from a lookup, and pauses the whole channel (`paused_until_us`): a worker
   that slept until its slot rechecks it and does not call. A 2xx without the provider's message id is not an
   acceptance. `SendMessage` never gives up (`$tries = 0`): it leaves the queue only once its message is final, so a

@@ -22,21 +22,27 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Web (`app`) ve queue worker (`queue`) aynı kodu kullanan ayrı süreçlerdir.
   - Mock provider uygulamanın dışında, ayrı bir HTTP servisidir.
   - Sorumluluklar ayrılır, controller'lar ince tutulur ve gereksiz katman eklenmez.
-- **Gerekçe:** Aynı origin için: "ayrı frontend deployment gerekmiyor". Vue şartnamenin frontend şartıdır (R-24).
-  Diğer maddeler konuşulmadı.
+- **Gerekçe (kullanıcı; 2026-12-04'te tamamlandı):**
+  - Laravel: doğrulama, kuyruk ve test altyapısı hazır gelir.
+  - TypeScript: arayüzdeki veri hataları erken yakalanır. Vue şartnamenin frontend şartıdır (R-24).
+  - Aynı origin: "ayrı frontend deployment gerekmiyor".
+  - Ayrı worker: gönderim tarayıcıdan bağımsız sürer.
+  - Ayrı HTTP servisi olarak mock provider: bağlantı ve sağlayıcı hataları gerçekten denenebilir.
+  - Sorumlulukların ayrılması ve gereksiz katman eklenmemesi maddesinin gerekçesi konuşulmadı.
 - **Ek karar (Claude, kurulum sırasında):** CORS kapalı (`config/cors.php` → `paths: []`).
 - **Claude'un notu:** Aynı origin'den sunulan bir SPA'nın CORS'a ihtiyacı yoktur. CORS açık bırakılırsa başka
   siteler, kullanıcının tarayıcısı üzerinden state değiştiren endpoint'leri çağırabilir.
 - **Durum:**
   - Uygulama, SPA kabuğu ve CORS ayarı: uygulandı, doğrulandı (AL-1 – AL-3, AL-6).
-  - Web ve worker konteynerleri ayağa kalkıyor. Worker'ın gerçekten iş işlemesi Aşama 2'de görülecek.
-  - Mock provider: seçildi, doğrulanacak (Aşama 8).
+  - Ayrı worker: uygulandı, doğrulandı. Worker işleri işliyor ve çöken bir worker'ın işi başka bir worker'a geçiyor
+    (Aşama 2 deneyi); gönderim tarayıcı kapansa da sürüyor (PLAN Aşama 8 kanıtı, `delivery.spec.ts`).
+  - Mock provider: uygulandı, doğrulandı (PLAN Aşama 8, 10 ve 11 kanıtı; §17–§19).
 
 ## 2. Veritabanı: PostgreSQL (T-03)
 
 - **Karar:** PostgreSQL (kullanıcı). Sürüm 18 olarak seçildi ve kuyruk, cache ile session da Laravel'in database
   sürücüleriyle aynı veritabanında tutulur (Claude, kurulum sırasında).
-- **Gerekçe:** Konuşulmadı.
+- **Gerekçe (kullanıcı, 2026-12-04):** Veri ilişkiseldir; transaction'lar ve benzersizlik kuralları gerekir.
 - **Durum:** Uygulandı, doğrulandı (AL-5).
 
 ## 3. Kuyruk: database queue, işler tekrar çalışabilir (T-04, T-15)
@@ -46,8 +52,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Bir kuyruk işi birden fazla kez çalışabilir. Engellenecek olan, aynı mesajın provider'a ikinci kez
     gönderilmesidir.
   - Atomiklik deneyinde kayıt ve iş, aynı açık PostgreSQL bağlantısı üzerinden aynı transaction'da yazılır.
-- **Gerekçe:** Database queue seçiminin gerekçesi konuşulmadı. Engellenecek olan şey şartnamenin "aynı kişiye
-  aynı mesaj iki kez gitmez" maddesidir (R-11).
+- **Gerekçe:**
+  - Database queue (kullanıcı, 2026-12-04): ek bir servis kurmadan onay ve kuyruk işi aynı transaction'da tutulur.
+  - Engellenecek olan şey şartnamenin "aynı kişiye aynı mesaj iki kez gitmez" maddesidir (R-11).
 - **Aşama 2 bulguları** (`tests/Experiments/worker-crash.sh`):
   - SIGKILL ile ölen bir worker'ın işi rezerve durumda kalır ve `retry_after` dolunca başka bir worker'a verilir.
     Deneyde bu 6,1 sn sürdü (`retry_after` = 6 sn).
@@ -64,7 +71,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Durum:**
   - Atomiklik: uygulandı, doğrulandı (Aşama 2, `QueueAtomicityTest`; negatif kontrolle).
   - Çöken worker'ın işinin başka bir worker'a geçmesi: doğrulandı (Aşama 2 deneyi).
-  - Tekrar gönderim koruması: seçildi, doğrulanacak (Aşama 8 ve 10).
+  - Tekrar gönderim koruması: uygulandı, doğrulandı (PLAN Aşama 8 ve 10 kanıtı; §17, §18).
 
 ## 4. Frontend ve bağımlılıklar (T-08, T-09)
 
@@ -79,8 +86,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Skeleton'daki kullanılmayan `concurrently` ve `@laravel/multiplex` kaldırıldı.
   - PHP testleri için skeleton'ın PHPUnit'i tutuldu, Pest eklenmedi.
 - **Claude'un notu:** `fetch`, stream okumak için gereken `ReadableStream`'i doğrudan sunar.
-- **Durum:** Geçerli. `fetch` ile stream okuma: seçildi, doğrulanacak (Aşama 3). Vue Router Aşama 7'de, kampanya
-  sayfasının adresi için eklendi (§16).
+- **Durum:** Geçerli. `fetch` ile stream okuma: uygulandı, doğrulandı (PLAN Aşama 3 kanıtı, §5;
+  `useNdjsonStream.test.ts`). Vue Router Aşama 7'de, kampanya sayfasının adresi için eklendi (§16).
 
 ## 5. Stream ve canlı takip (T-06, T-07, T-17)
 
@@ -107,8 +114,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
   HTTP katmanında çalışmak, Ö-24 (mock LLM'in bağlanacağı katman) için bir veri; karar Aşama 6'da verilecek.
 - **Durum:**
   - Stream hattı (sahte servis, SDK, NDJSON, tarayıcı): uygulandı, doğrulandı (PLAN Aşama 3 kanıtı).
-  - Gerçek Claude stream'i: seçildi, doğrulanacak (Aşama 9).
-  - Polling: seçildi, doğrulanacak (Aşama 8).
+  - Gerçek Claude stream'i: uygulandı, doğrulandı (2026-12-03, gerçek anahtarla tek deneme: ilk metin 5,2 sn'de
+    ekrandaydı; PLAN Aşama 9 kanıtı).
+  - Polling: uygulandı, doğrulandı (PLAN Aşama 8 ve 12 kanıtı: takip ekranı `done`'da durur, ağ hatasında sürer).
 
 ## 6. Geliştirme ortamı: Docker Compose (T-11)
 
@@ -187,8 +195,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
 - **Karar:** Resmî Anthropic PHP SDK (kullanıcı). Key ve model `config/services.php` üzerinden okunur. Varsayılan
   model kurulumda `claude-opus-5-5` idi (Claude); Aşama 9'da kullanıcı kararıyla `claude-sonnet-5-5` oldu (§20).
-- **Gerekçe:** Key'in `.env` içindeki `ANTHROPIC_API_KEY` değişkeninden okunması şartnamenin maddesidir (R-21). SDK
-  ve model seçimi konuşulmadı.
+- **Gerekçe:**
+  - Resmî SDK (kullanıcı, 2026-12-04): API istemcisi sıfırdan yazılmaz.
+  - Sonnet (kullanıcı, 2026-12-04): maliyet ile kalite arasında denge.
+  - Key'in `.env` içindeki `ANTHROPIC_API_KEY` değişkeninden okunması şartnamenin maddesidir (R-21).
 - **Claude'un notu:** `claude-opus-5-5` kurulum sırasındaki güncel Opus modeliydi.
 - **Durum:** Uygulandı (§20).
 
@@ -203,8 +213,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
 - **Karar (kullanıcı):** Kampanya oluşturma, düzenleme, onaylama ve raporlama için açık JSON endpoint'leri
   kullanılır. Doğrulama Laravel'in standart araçlarıyla yapılır.
-- **Gerekçe:** Konuşulmadı.
-- **Durum:** Seçildi; Aşama 5'ten itibaren uygulanacak. Endpoint listesi henüz yok (U-01).
+- **Gerekçe (kullanıcı, 2026-12-04):** Frontend ile backend arasındaki iletişim açık ve test edilebilir kalır.
+- **Durum:** Uygulandı, doğrulandı (Aşama 5–17): endpoint listesi README'nin API tablosundadır; her biri feature
+  testleriyle sınanır.
 
 ## 11. Geliştirme sırası ve çalışma yöntemi
 
@@ -214,7 +225,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Yetişme sorunu olmazsa dört bonus da yapılır.
   - Yapılmamış bir iş ya da çalıştırılmamış bir test yapılmış gibi gösterilmez.
   - Teknik ayrıntılar ilgili aşamada çözülür.
-- **Gerekçe:** Sıranın gerekçesi konuşulmadı. Bonuslar için: "yetişmeme durumu olmazsa".
+- **Gerekçe (kullanıcı; sıra için 2026-12-04):**
+  - Deneyler önce: atomiklik ve streaming erken doğrulansın.
+  - Mock LLM önce: ücret ödemeden tekrar tekrar denenebilsin.
+  - Bonuslar için: "yetişmeme durumu olmazsa".
 - **Claude'un notu:** Bonusları teslim provasından önceye koymak Claude'un düzenlemesidir; prova her durumda en sona
   kalır.
 - **Durum:** Geçerli. Ayrıntılar [docs/PLAN.md](docs/PLAN.md) dosyasında.
@@ -267,7 +281,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     Örneğin B-3 için farklı dillerde alıcılar gerektiğinde ayrı bir adımla eklenecek. Bütün veriyi ve referans
     tarihini yeniden üretmek için `make destroy && make up`.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 4 kanıtı). Kitle pencerelerinin referans tarihine göre
-  hesaplanması: seçildi, doğrulanacak (Aşama 5).
+  hesaplanması: uygulandı, doğrulandı (PLAN Aşama 5 kanıtı, §13).
 
 ## 13. Kitle kuralı ve sayımı (T-20; Aşama 5, Ö-01)
 
@@ -326,7 +340,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Claude'un notu:** Kural tarafında desteklenmeyen bir koşul zaten reddediliyor (§13). Modelin desteklenmeyen
   isteği nasıl bildirdiği §15'te, Aşama 9'dan beri §20'de. Belirsiz brief kararı da §20'de.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 6 kanıtı: desteklenmeyen istekte kural, kitle ve içerik üretilmiyor).
-  Gerçek Claude ile: seçildi, doğrulanacak (Aşama 9).
+  Gerçek Claude ile de doğrulandı (2026-12-03, tek deneme): yaş isteği `needs_changes` aldı, içerik çağrısı yapılmadı
+  (PLAN Aşama 9 kanıtı).
 
 ## 15. İçerik üretimi ve mock LLM (Aşama 6; Ö-02, Ö-04, Ö-05, Ö-06, Ö-24, Ö-26, Ö-27)
 
@@ -425,8 +440,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
     Kesin bir durdurma için ekran ayrılırken sunucuya ayrıca "iptal" bildirebilirdi (üretime kimlik, bir iptal
     endpoint'i, her adımda kontrol). Önerildi; kullanıcı istemedi, bu sınırlarla devam edildi (2026-12-03).
-- **Durum:** Mock LLM ile uygulandı, doğrulandı (PLAN Aşama 6 kanıtı). Gerçek Claude ile aynı akış: seçildi,
-  doğrulanacak (Aşama 9).
+- **Durum:** Mock LLM ile uygulandı, doğrulandı (PLAN Aşama 6 kanıtı). Gerçek Claude ile aynı akış doğrulandı
+  (2026-12-03, tek deneme: örnek brief'ten kayıtlı kampanya 8,1 sn'de; PLAN Aşama 9 kanıtı). Sonradan eklenen A/B
+  (§25) ve iki dil (§26) istemleri gerçek Claude ile denenmedi.
 
 ## 16. Kampanya kaydı, düzenleme, önizleme, onay ve erişim (Aşama 7; Ö-06, Ö-08, Ö-09, Ö-18, Ö-20, Ö-28)
 
@@ -770,8 +786,11 @@ Tüm kararlar 2026-12-01 tarihlidir.
   Kanal başına saniyede en çok 100 çağrı yapılır.
   - Üçüncü tur (2026-12-02): Bir worker sırasını alıp beklerken başka bir worker 429 alırsa, bekleyen worker erken
     göndermez. Bu, iki worker aynı anda çalıştırılarak gösterilir.
+  - Teslim provası (2026-12-04): Sınır ayardan (`DELIVERY_RATE_LIMIT`) 100'ün üstüne çıkarılabiliyordu. 100'ün
+    üstündeki değerler reddedilir ve bu küçük bir testle doğrulanır.
 - **Gerekçe:** Sınır şartnamedendir (R-10). Sınırın kanal başına toplam olmasına kullanıcı karar verdi (U-07);
-  ayrıca gerekçe konuşulmadı. Üçüncü turdaki madde kullanıcının sözüdür; ayrıca gerekçe konuşulmadı.
+  ayrıca gerekçe konuşulmadı. Üçüncü turdaki madde kullanıcının sözüdür; ayrıca gerekçe konuşulmadı. 100'ün üstünün
+  reddedilmesi de kullanıcının isteğidir: şartnamedeki sınır bir tavandır ve ayarla aşılmamalıdır.
 - **Ek kararlar (Claude, Aşama 11).** Ayrıntıları ayrıca konuşulmadı.
   - **Çağrı takvimi.** Veritabanında kanal başına tek satır bir sonraki boş çağrı zamanını tutar
     (`channel_rate_limits`). Worker sırayla şunları yapar:
@@ -791,6 +810,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     beklemesi bitince bu değere bakar. Duraklama sürüyorsa slot geçersiz sayılır: çağrı yapılmaz, deneme sayılmaz
     ve iş kalan süre sonra kuyruğa döner.
   - Redis eklenmedi (§3).
+  - **Ayarın kontrolü (teslim provası).** `ChannelRateLimiter::perSecond()` yalnızca 1–100 arasını kabul eder.
+    Değer kırpılmaz; uygulama ve worker'lar açılışta hata verip durur (`AppServiceProvider`). 1'den küçük değerler de
+    reddedilir; önceki kod bunları sessizce 1'e çekiyordu. Bu ayrıntılar ayrıca konuşulmadı.
 - **Claude'un notu:**
   - Sınır, çağrı başlangıcına uygulanır. Ölçüm ise provider'ın gördüğü varış zamanlarıyla yapılır; ikisi arasındaki
     fark 50 ms'lik payı aşarsa provider 1 saniyede 100'den fazla çağrı görebilir. Deneylerde görmedi (PLAN Aşama 11).
@@ -804,7 +826,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - İlk sürüm saati kilidi almadan önce okuyordu. Kilidi bekleyen bir worker bayat saatle hesap yapınca iki çağrı
     10,5 ms'den yakın düşebilir. Çok süreçli testte toplam süre beklenenden kısa çıktı; saat kilitten sonra
     okununca düzeldi.
-- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 11 kanıtı, 2026-12-02).
+- **Durum:** Uygulandı, doğrulandı (PLAN Aşama 11 kanıtı, 2026-12-02). Ayarın 100 ile sınırlanması doğrulandı
+  (PLAN Aşama 18 kanıtı, 2026-12-04).
 
 ## 20. Gerçek Claude entegrasyonu (Aşama 9; Ö-02, Ö-04, Ö-07, Ö-21, Ö-22, Ö-23)
 
@@ -842,6 +865,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Gerekçe:**
   - Varsayılanın mock olması: "anahtarsız demo çalışabilsin".
   - Maliyet: kullanıcının hesabı kısıtlı.
+  - Sonnet: maliyet ile kalite arasında denge (kullanıcı, 2026-12-04; §8).
   - Diğer maddeler kullanıcının ifadeleridir; ayrıca gerekçe konuşulmadı. Anahtarın `.env`'den okunması
     şartnamedendir (R-21).
 - **Ek kararlar (Claude, Aşama 9).** Ayrıntıları ayrıca konuşulmadı.
@@ -1246,7 +1270,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     (2 SMS, 1 e-posta), B'ye 1 kişi (0 SMS, 1 e-posta) düşer.
   - Mock provider açılma ve tıklama bildirmediği için hangi varyantın daha iyi olduğu ölçülemez. Ekran bunu söyler.
   - Varyant sayısı ikidir ve oran yarı yarıyadır; ayarlanamaz.
-- **Durum:** Uygulandı, doğrulandı (2026-12-04; PLAN Aşama 16 kanıtı).
+- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 16 kanıtı). İki varyantı isteyen
+  prompt ve şema gerçek Claude ile denenmedi: kullanıcı ücretli çağrı yapılmamasını istedi. Gerçek modelle bu kısım
+  doğrulanmış değildir.
 
 ## 26. Kullanıcının diline göre içerik (Aşama 17; Ö-32, B-3)
 
@@ -1303,20 +1329,14 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - İki dili her zaman yazmak, gerçek Claude'da içerik çağrısının çıktı token'ını yaklaşık iki katına çıkarır.
     Gerçek Claude ile bu aşamada deneme yapılmadı; prompt ve şema yalnızca sahte servisle denendi.
   - Dil sayısı sabittir. Yeni bir dil enum'a, revizyon kolonlarına, şemaya ve ekrana eklenmelidir.
-- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 17 kanıtı). İki dil isteyen
-  prompt ve şema gerçek Claude ile denenmedi: seçildi, doğrulanacak.
+- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 17 kanıtı). İki dili isteyen
+  prompt ve şema gerçek Claude ile denenmedi: kullanıcı ücretli çağrı yapılmamasını istedi. Gerçek modelle bu kısım
+  doğrulanmış değildir.
 
 ## Gerekçesi netleştirilecekler
 
-Aşağıdaki kararların gerekçesi konuşulmadı. Kullanıcıyla birlikte netleştirilecek:
-
-- §1: PHP / Laravel ve TypeScript seçimi, web ile worker'ın ayrı süreçler olması, mock provider'ın ayrı HTTP servisi
-  olması
-- §2: PostgreSQL
-- §3: Database queue
-- §8: Resmî SDK
-- §10: Açık JSON endpoint'leri
-- §11: Deneylerin ve mock LLM'in öne alınması
+§1, §2, §3, §8, §10 ve §11'in gerekçeleri 2026-12-04'te kullanıcıyla tamamlandı. §1'deki sorumlulukların ayrılması
+maddesinin gerekçesi konuşulmadı.
 
 Claude'un kurulum sırasında verdiği kararlar (§1 CORS, §4 ek kararlar, §6, §7 test veritabanı, §9) kullanıcıyla
 ayrıca konuşulmadı. Kullanıcı itiraz ederse değiştirilir.

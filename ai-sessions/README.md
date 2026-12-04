@@ -22,6 +22,11 @@ komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) ça
 | `03-ucuncu-tur-ve-gercek-claude.txt`     | 02 ile aynı oturumun devamı (ilk 1.215 satırı 02 ile aynı). Aşama 8, 10, 11 üçüncü tur: test ortamı korumaları, 429 ve veritabanı hatası, belirsiz onay cevabı. Aşama 9: gerçek Claude entegrasyonu, iki süre sınırı, deneme betiği, uydurma anahtarla gerçek API denemesi, sayfadan ayrılınca üretimin iptali |
 | `04-izleme-arayuz-ve-ci.txt`             | 03 ile aynı oturumun devamı (ilk 11.252 satırı 03 ile aynı). Aşama 9: gerçek anahtarla tek deneme ve kapanış. Aşama 12 ve 13: metrics, health, provider karşılaştırması, arayüz; kullanıcının denemesinden sonra health süre sınırı, liste çağrısındaki 429 ve bozuk provider listesi düzeltmeleri. Aşama 14: GitHub Actions CI, yeşil ve bilerek kırmızı koşular |
 
+**Eksik kısım (2026-12-04 kontrolü).** Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı export'larda
+arandı. 1 Aralık 18:09 ile 2 Aralık 16:28 (TSİ) arasındaki mesajlar hiçbir export'ta yok. Bu aralıkta Aşama 4–7 ile
+Aşama 8, 10 ve 11'in ilk turu yapıldı; 02 ikinci turun ortasından başlar. Aşama 15–18'in oturumu henüz export
+edilmedi.
+
 ## Eklemeden önce temizleyin
 
 - API key'ler ve token'lar
