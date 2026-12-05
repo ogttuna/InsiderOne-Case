@@ -29,8 +29,10 @@ use RuntimeException;
  *   stream    an API run: POST /api/generations, every NDJSON line kept with its milliseconds.
  *   adapter   L08: the real content call (Claude::draftText) on the hand-written L01 audience, then the app's own
  *             Content parsing and DraftChecker. Not a browser flow, and it never saves anything.
- *   settle    after a run: what its calls cost by the usage Claude reported. A call whose usage is not known counts
- *             as its whole reservation, never as zero.
+ *   settle    after a run: what its calls cost by the usage Claude reported. When the run's call log is missing,
+ *             empty, broken or incomplete (a call the run's own records show is not listed, or Claude did not report
+ *             all of a call's usage), the usage is not known: the run counts as its whole reservation, never as zero,
+ *             and no new run starts.
  *   check     compares a run with its expectations. The model's answer and what the backend did with it are judged
  *             and reported separately.
  *   delivery  the browser run's campaign at the mock provider: address, channel, language, variant and filled-in
@@ -43,6 +45,9 @@ use RuntimeException;
 final class LiveEval
 {
     public const int NOT_RUN = 4;
+
+    /** The run's usage is not known: it counted as its whole reservation, and no new run starts. */
+    public const int USAGE_NOT_KNOWN = 5;
 
     private const string ISOLATED_CLUSTER = 'campaign-composer-e2e';
 
@@ -131,28 +136,31 @@ final class LiveEval
     {
         self::guard();
         $ledger = $this->read('budget.json');
+        $price = $this->read('meta.json')['price'];
+        foreach ($ledger['entries'] as $id => $entry) {
+            if ($entry['status'] === 'running') {
+                // Started, but the script stopped before its usage was read: not known, so it counts as reserved.
+                $ledger = self::afterRun($ledger, (string) $id, self::settlement(null, [], $entry['reservations'], $price));
+            }
+        }
         $run = $this->run($runId);
         $scenario = $this->scenario($run['scenario']);
         // Every call the run may make, not only the expected ones: a brief that should stop at the audience may still
         // get a content call if the model goes wrong.
         $possible = $run['path'] === 'adapter' ? ['content'] : ['segment', 'content'];
-        $reservation = 0.0;
+        $reservations = [];
         foreach ($possible as $stage) {
-            $reservation += $this->callReservation($stage, $scenario);
+            $reservations[$stage] = round($this->callReservation($stage, $scenario), 6);
         }
+        $reservation = array_sum($reservations);
 
-        $reason = match (true) {
-            $this->data['max_runs'] < $ledger['runs'] + 1 => 'the run limit ('.$this->data['max_runs'].') is reached',
-            $this->data['max_calls'] < $ledger['calls'] + count($possible) => 'it could pass the call limit ('.$this->data['max_calls'].')',
-            $ledger['budget_usd'] < $ledger['spent_usd'] + $reservation => sprintf('it may cost up to $%.4f, only $%.4f of the budget is left',
-                $reservation, $ledger['budget_usd'] - $ledger['spent_usd']),
-            default => null,
-        };
+        $reason = self::refusal($ledger, (int) $this->data['max_runs'], (int) $this->data['max_calls'], count($possible), $reservation);
 
         $ledger['entries'][$runId] = [
             'scenario' => $run['scenario'],
             'path' => $run['path'],
             'reserved_usd' => round($reservation, 6),
+            'reservations' => $reservations,
             'max_campaign_id' => (int) DB::table('campaigns')->max('id'),
             'status' => $reason === null ? 'running' : 'not run: '.$reason,
         ];
@@ -288,34 +296,23 @@ final class LiveEval
         self::guard();
         $ledger = $this->read('budget.json');
         $price = $this->read('meta.json')['price'];
-        $scenario = $this->scenario($this->run($runId)['scenario']);
-        $calls = self::calls($callsFile);
-        $cost = 0.0;
-        $lines = [];
-        foreach ($calls as $call) {
-            $usage = $call['usage'] ?? 'incomplete';
-            $known = $usage === 'complete' && is_int($call['input_tokens'] ?? null) && is_int($call['output_tokens'] ?? null);
-            $amount = match (true) {
-                $usage === 'none' => 0.0,
-                $known => ($call['input_tokens'] * $price['input_per_mtok'] + $call['output_tokens'] * $price['output_per_mtok']) / 1e6,
-                // Not known how much it used: it counts as the most it could have cost.
-                default => $this->callReservation((string) $call['stage'], $scenario),
-            };
-            $cost += $amount;
-            $lines[] = sprintf('%-8s attempts=%d in=%s out=%s usage=%s outcome=%s cost=$%.5f%s', $call['stage'], $call['attempts'],
-                $call['input_tokens'] ?? '?', $call['output_tokens'] ?? '?', $usage, $call['outcome'], $amount, $known || $usage === 'none' ? '' : ' (not known: counted as its reservation)');
-        }
-
-        $ledger['spent_usd'] = round($ledger['spent_usd'] + $cost, 6);
-        $ledger['runs']++;
-        $ledger['calls'] += count($calls);
-        $ledger['entries'][$runId] = [...$ledger['entries'][$runId], 'status' => 'ran', 'calls' => $calls, 'spent_usd' => round($cost, 6)];
+        $log = is_file($callsFile) ? file_get_contents($callsFile) : false;
+        $shown = $this->shownStages($runId, (string) $ledger['entries'][$runId]['path']);
+        $settlement = self::settlement($log === false ? null : $log, $shown, $ledger['entries'][$runId]['reservations'], $price);
+        $ledger = self::afterRun($ledger, $runId, $settlement);
         $this->write('budget.json', $ledger);
 
-        foreach ($lines as $line) {
-            echo "  {$line}\n";
+        foreach ($settlement['calls'] as $i => $call) {
+            printf("  %-8s attempts=%s in=%s out=%s usage=%s outcome=%s cost=$%.5f\n", $call['stage'], $call['attempts'] ?? '?',
+                $call['input_tokens'] ?? '?', $call['output_tokens'] ?? '?', $call['usage'] ?? '?', $call['outcome'] ?? '?', $settlement['costs'][$i]);
         }
-        printf("  %s: %d call(s), $%.5f; spent $%.5f of $%.2f\n", $runId, count($calls), $cost, $ledger['spent_usd'], $ledger['budget_usd']);
+        printf("  %s: %d call(s), $%.5f; spent $%.5f of $%.2f\n", $runId, count($settlement['calls']), $settlement['cost'], $ledger['spent_usd'], $ledger['budget_usd']);
+        if ($settlement['uncertain'] !== []) {
+            printf("  usage not known (%s): counted as its whole reservation, $%.4f; no new run starts\n",
+                implode('; ', $settlement['uncertain']), $settlement['cost']);
+
+            return self::USAGE_NOT_KNOWN;
+        }
 
         return 0;
     }
@@ -574,8 +571,135 @@ final class LiveEval
         }
         printf("total: %d run(s), %d model call(s), $%.5f of the $%.2f budget (estimated from the usage Claude reported, list prices; not an invoice)\n",
             $ledger['runs'], $ledger['calls'], $ledger['spent_usd'], $ledger['budget_usd']);
+        if (isset($ledger['halted'])) {
+            echo "stopped: the usage of {$ledger['halted']} is not known; that run counts as its whole reservation\n";
+        }
 
         return 0;
+    }
+
+    /**
+     * The calls a run's own records show were made. An API or browser run always asks for the audience; once the
+     * audience was sent, the content call follows. When the records cannot tell, the content call is assumed.
+     *
+     * @return list<string>
+     */
+    private function shownStages(string $runId, string $path): array
+    {
+        if ($path === 'adapter') {
+            return ['content'];
+        }
+        if ($path === 'api') {
+            $file = "{$this->records}/{$runId}.ndjson";
+            $outcome = is_file($file) ? self::streamed($file) : null;
+            $content = $outcome === null || $outcome['audience_event'] || $outcome['deltas'] > 0 || $outcome['ending'] === 'done';
+        } else {
+            $screen = json_decode((string) @file_get_contents("{$this->records}/{$runId}-screen.json"), true);
+            $content = ! is_array($screen) || ($screen['audienceShown'] ?? false) === true || isset($screen['campaignId']);
+        }
+
+        return $content ? ['segment', 'content'] : ['segment'];
+    }
+
+    /**
+     * Why a run may not start, or null when it may.
+     *
+     * @param  array<string, mixed>  $ledger  budget.json
+     * @param  int  $calls  how many calls the run may make
+     * @param  float  $reservation  the most the run may cost
+     */
+    public static function refusal(array $ledger, int $maxRuns, int $maxCalls, int $calls, float $reservation): ?string
+    {
+        $unsettled = array_keys(array_filter($ledger['entries'], fn (array $entry): bool => $entry['status'] === 'running'));
+
+        return match (true) {
+            isset($ledger['halted']) => 'the usage of an earlier run is not known ('.$ledger['halted'].'); no new call is made',
+            $unsettled !== [] => 'run '.implode(', ', $unsettled).' started but its usage was never read; no new call is made',
+            $maxRuns < $ledger['runs'] + 1 => 'the run limit ('.$maxRuns.') is reached',
+            $maxCalls < $ledger['calls'] + $calls => 'it could pass the call limit ('.$maxCalls.')',
+            $ledger['budget_usd'] < $ledger['spent_usd'] + $reservation => sprintf('it may cost up to $%.4f, only $%.4f of the budget is left',
+                $reservation, $ledger['budget_usd'] - $ledger['spent_usd']),
+            default => null,
+        };
+    }
+
+    /**
+     * What a run cost, by its call log: one `claude.call` record per line.
+     *
+     * @param  string|null  $log  null when the log could not be read
+     * @param  list<string>  $shown  the stages the run's own records show were called
+     * @param  array<string, float>  $reservations  what each stage the run may call was reserved for
+     * @param  array<string, mixed>  $price  input_per_mtok and output_per_mtok
+     * @return array{calls: list<array<string, mixed>>, costs: list<float>, cost: float, uncertain: list<string>}
+     */
+    public static function settlement(?string $log, array $shown, array $reservations, array $price): array
+    {
+        $uncertain = $log === null ? ['the call log could not be read'] : [];
+        $calls = [];
+        $costs = [];
+        foreach (explode("\n", (string) $log) as $number => $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $call = json_decode(trim($line), true);
+            $usage = is_array($call) ? ($call['usage'] ?? null) : null;
+            $whole = is_array($call) && is_string($call['stage'] ?? null) && array_key_exists($call['stage'], $reservations)
+                && is_int($call['attempts'] ?? null) && $call['attempts'] >= 1
+                && in_array($usage, ['complete', 'none', 'incomplete'], true)
+                && ($usage !== 'complete' || (is_int($call['input_tokens'] ?? null) && is_int($call['output_tokens'] ?? null)));
+            if (! $whole) {
+                $uncertain[] = 'line '.($number + 1).' is not a whole call record of this run';
+
+                continue;
+            }
+            /** @var array<string, mixed> $call */
+            $stage = (string) $call['stage'];
+            if (in_array($stage, array_column($calls, 'stage'), true)) {
+                $uncertain[] = "the {$stage} call is listed twice";
+            }
+            if ($usage === 'incomplete') {
+                $uncertain[] = "Claude did not report all of the {$stage} call's usage";
+            }
+            $calls[] = $call;
+            // none: every attempt was refused with an error status, nothing was generated.
+            $costs[] = $usage === 'complete'
+                ? ((int) $call['input_tokens'] * $price['input_per_mtok'] + (int) $call['output_tokens'] * $price['output_per_mtok']) / 1e6
+                : 0.0;
+        }
+        if ($log !== null && $calls === [] && $uncertain === []) {
+            $uncertain[] = 'the call log is empty';
+        }
+        foreach (array_diff($shown, array_column($calls, 'stage')) as $stage) {
+            $uncertain[] = "the run's own records show a {$stage} call the log does not list";
+        }
+
+        // Not known how much the run used: it counts as the most it could have cost, never as less.
+        return ['calls' => $calls, 'costs' => $costs, 'cost' => $uncertain === [] ? array_sum($costs) : array_sum($reservations),
+            'uncertain' => $uncertain];
+    }
+
+    /**
+     * The budget after a run was settled.
+     *
+     * @param  array<string, mixed>  $ledger  budget.json
+     * @param  array{calls: list<array<string, mixed>>, costs: list<float>, cost: float, uncertain: list<string>}  $settlement
+     * @return array<string, mixed>
+     */
+    public static function afterRun(array $ledger, string $runId, array $settlement): array
+    {
+        $known = $settlement['uncertain'] === [];
+        $possible = count($ledger['entries'][$runId]['reservations'] ?? []);
+        $ledger['spent_usd'] = round($ledger['spent_usd'] + $settlement['cost'], 6);
+        $ledger['runs']++;
+        $ledger['calls'] += $known ? count($settlement['calls']) : max(count($settlement['calls']), $possible);
+        $ledger['entries'][$runId] = [...($ledger['entries'][$runId] ?? []),
+            'status' => $known ? 'ran' : 'ran, usage not known: '.implode('; ', $settlement['uncertain']).' (counted as its whole reservation)',
+            'calls' => $settlement['calls'], 'spent_usd' => round($settlement['cost'], 6)];
+        if (! $known) {
+            $ledger['halted'] ??= $runId.' ('.implode('; ', $settlement['uncertain']).')';
+        }
+
+        return $ledger;
     }
 
     /**

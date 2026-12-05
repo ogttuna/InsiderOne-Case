@@ -5,7 +5,8 @@ Bu dosya Claude Code'un `/export` komutuyla alınmadı. Kullanıcının bilgisay
 
 - Kapsam: 2026-12-05T10:19:33 (06'nın `/export`'u) – bu dosyanın çıkarıldığı an (UTC). 06 ile aynı oturumun devamı: 06'yı
   yerine koyma isteği, Codex'in canlı Claude değerlendirme planı, betiğin genişletilmesi, ücretsiz prova, gerçek koşu,
-  belgeler ve son kontroller. Commit, push ve CI bu dosya çıkarıldıktan sonra yapıldı; burada yoktur.
+  belgeler, `bb74cf0`'ın commit'i, push'u ve CI'ı; ardından kullanıcının bütçe hesabıyla ilgili isteği, anahtarsız
+  test ve düzeltme. Son commit, push ve CI bu dosya çıkarıldıktan sonra yapıldı; burada yoktur.
 - Alınanlar: kullanıcının mesajları ve Claude'un yazdıkları tam olarak; araç çağrıları (adı, açıklaması, komutun
   ilk 12 satırı ya da dosya yolu) ve her araç çıktısının ilk 12 satırı.
 - Alınmayanlar: modelin düşünme blokları, sistem hatırlatmaları ve otomatik bağlam özetlerinin metni (yerlerinde
@@ -143,7 +144,7 @@ Bu dosya Claude Code'un `/export` komutuyla alınmadı. Kullanıcının bilgisay
 
 ● Bu mesajın kendisi dışında hepsi export'ta var. Şimdi `ai-sessions/README.md`'deki temizlik adımlarına göre temizleyip tarıyorum.
 ● Bash(Read sanitize rules and scan the raw export)
-  │ sed -n 33,50p ai-sessions/README.md; f=2026-12-05-131930-artifact-content-authored-by-others.txt; echo "== before"; echo "keys: $(grep -cE 'sk-ant-[A-Za-z0-9_-]{12,}|APP_KEY=base64:[A-Za-z0-9+/=]{20,}' $f)"; grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' $f | sort | uniq -c | sort -rn | head; grep -oE '/home/[^/ ]+' $f | sort | uniq -c; grep -oiE '<kullanıcı adı>|<e-posta adı>[0-9]*|\b<kullanıcı>\b.{0,16}' $f | sort | uniq -c | sort -rn | head -12
+  │ sed -n 33,50p ai-sessions/README.md; f=2026-12-05-131930-artifact-content-authored-by-others.txt; echo "== before"; echo "keys: $(grep -cE 'sk-ant-[A-Za-z0-9_-]{12,}|APP_KEY=base64:[A-Za-z0-9+/=]{20,}' $f)"; grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' $f | sort | uniq -c | sort -rn | head; grep -oE '/home/[^/ ]+' $f | sort | uniq -c; grep -oiE '<ad> ?<soyad>|<e-posta adı>[0-9]*|\b<kullanıcı>\b.{0,16}' $f | sort | uniq -c | sort -rn | head -12
   ⎿  ## Eklemeden önce temizleyin
      
      - API key'ler ve token'lar
@@ -177,7 +178,7 @@ Bu dosya Claude Code'un `/export` komutuyla alınmadı. Kullanıcının bilgisay
   ⎿  == API key assignments
      == APP_KEY
      == first name
-     3537:      *(<kullanıcı adının parçaları>)[-/]' $F |…)
+     3537:      *(t<ad>|<ad>|una|na)[-/]' $F |…)
      == +90 phones
 
 ● Yalnızca kullanıcı adını içeren dosya yolları ve bir yerde e-posta adının ilk kısmı temizlenecek. Anahtar, telefon numarası ya da ad yok. Temizleyip taşıyorum.
@@ -1631,4 +1632,623 @@ Bu dosya Claude Code'un `/export` komutuyla alınmadı. Kullanıcının bilgisay
 
 ● Şimdi 07'yi yerel kayıttan çıkarıp temizliyorum ve tarıyorum.
 ● Bash(Extract session record 07, then scan it)
-  │ python3 -I /tmp/claude-1000/s/846156169111/scratchpad/extract_session_07.py ~/.claude/projects/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c705f0a9-e1f4-4440-9f91-0549ff745df0.jsonl 2026-12-05T10:19:33 2026-12-06T00:00 ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt && F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt && wc -l $F && echo "--- keys:" && grep -nE 'sk-ant-[A-Za-z0-9_-]{8,}|ANTHROPIC_API_KEY=[A-Za-z0-9_-]{8,}' $F | cut -c1-120; echo "--- emails:"; grep -noE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' $F | cut -d: -f2- | sort | uniq -c; echo "--- home paths:"; grep -noE '/home/[^/ ]+' $F | cut -d: -f2- | sort | uniq -c; echo "--- user name:"; grep -nioE '<kullanıcı>|<kullanıcı adı>|<e-posta adı>' $F | cut -d: -f2- | sort | uniq -c; echo "--- user msgs:"; grep -c "^❯ \[" $F; grep "^❯ \[" $F | cut -c1-120
+  │ python3 -I /tmp/claude-1000/s/846156169111/scratchpad/extract_session_07.py ~/.claude/projects/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c705f0a9-e1f4-4440-9f91-0549ff745df0.jsonl 2026-12-05T10:19:33 2026-12-06T00:00 ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt && F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt && wc -l $F && echo "--- keys:" && grep -nE 'sk-ant-[A-Za-z0-9_-]{8,}|ANTHROPIC_API_KEY=[A-Za-z0-9_-]{8,}' $F | cut -c1-120; echo "--- emails:"; grep -noE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' $F | cut -d: -f2- | sort | uniq -c; echo "--- home paths:"; grep -noE '/home/[^/ ]+' $F | cut -d: -f2- | sort | uniq -c; echo "--- user name:"; grep -nioE '<kullanıcı>|<ad> ?<soyad>|<e-posta adı>' $F | cut -d: -f2- | sort | uniq -c; echo "--- user msgs:"; grep -c "^❯ \[" $F; grep "^❯ \[" $F | cut -c1-120
+  ⎿  1618 lines written
+     1634 ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt
+     --- keys:
+     --- emails:
+     --- home paths:
+           2 /home/[^
+          27 /home/<kullanıcı>
+           1 /home/<kullanıcı>'),
+           1 /home/<kullanıcı>\b
+           1 /home/<kullanıcı>\b','
+     --- user name:
+           8 <kullanıcı>
+     … +5 satır
+● Bash(Check the remaining user-name matches and markers)
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; grep -n "<kullanıcı>" $F | cut -c1-200; echo ---; grep -n "※" $F | cut -c1-160 | head -20; echo; grep -nE '\+9{3}0{5}|example\.com' $F | head -3
+  ⎿  146:  │ sed -n 33,50p ai-sessions/README.md; f=2026-12-05-131930-artifact-content-authored-by-others.txt; echo "== before"; echo "keys: $(grep -cE 'sk-ant-[A-Za-z0-9_-]{12,}|APP_KEY=base64:[A-Za-z0-9+
+     162:  ⎿  3361:           +b.com/ogttuna/InsiderOne-Case/actions/runs/47122781482), `mai
+     169:     19038:  zaten göreceği repo adı (ogttuna/InsiderOne-Case). Şimdi DECISIONS'ta
+     170:     19365:          +om/ogttuna/InsiderOne-Case/actions/runs/47356232421), PLAN Aşa
+     171:     20776:           om/ogttuna/InsiderOne-Case/actions/runs/47356232421), PLAN Aşa
+     172:     20818:           om/ogttuna/InsiderOne-Case/actions/runs/47356232421), PLAN Aşa
+     199:  │  (r'(?<!\.com/)(?<!om/)\b<kullanıcı>\b(?!/Insi)','<kullanıcı>'),
+     206:       1 × (?<!\.com/)(?<!om/)\b<kullanıcı>\b(?!/Insi)
+     ---
+     1199:※ [2026-12-05T11:06Z] Bağlam otomatik olarak özetlendi; özetin metni bu dosyaya alınmadı.
+     1590:  │                     lines += ['', f'※ [{stamp[:16]}Z] Sistem bildirimi (kullanıcı mesajı değil): '
+     
+     … +1 satır
+● Bash(Replace the user name in the regex lines; verify the header)
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; sed -i 's/\\b<kullanıcı>\\b(?!\/Insi)/\\b<kullanıcı>\\b(?!\/Insi)/g' $F; grep -n "<kullanıcı>" $F | grep -v "ogttuna/InsiderOne-Case" | cut -c1-160; echo "rest: $(grep -c <kullanıcı> $F) matches, all in ogttuna/InsiderOne-Case: $(grep -o 'ogttuna/InsiderOne-Case' $F | wc -l)"; sed -n 1,22p $F
+  ⎿  146:  │ sed -n 33,50p ai-sessions/README.md; f=2026-12-05-131930-artifact-content-authored-by-others.txt; echo "== before"; echo "keys: $(grep -cE 'sk-ant-[A-Za
+     rest: 6 matches, all in ogttuna/InsiderOne-Case: 5
+     # Yerel oturum kaydından çıkarıldı — /export değildir
+     
+     Bu dosya Claude Code'un `/export` komutuyla alınmadı. Kullanıcının bilgisayarındaki gerçek yerel oturum kaydından
+     (Claude Code'un JSONL dosyası) 2026-12-05'te çıkarıldı. Hiçbir konuşma sonradan yazılmadı.
+     
+     - Kapsam: 2026-12-05T10:19:33 (06'nın `/export`'u) – bu dosyanın çıkarıldığı an (UTC). 06 ile aynı oturumun devamı: 06'yı
+       yerine koyma isteği, Codex'in canlı Claude değerlendirme planı, betiğin genişletilmesi, ücretsiz prova, gerçek koşu,
+       belgeler ve son kontroller. Commit, push ve CI bu dosya çıkarıldıktan sonra yapıldı; burada yoktur.
+     - Alınanlar: kullanıcının mesajları ve Claude'un yazdıkları tam olarak; araç çağrıları (adı, açıklaması, komutun
+       ilk 12 satırı ya da dosya yolu) ve her araç çıktısının ilk 12 satırı.
+     … +11 satır
+● Bash(Show the user-name match on line 146)
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; sed -n 146p $F | grep -o '.\{60\}<kullanıcı>.\{40\}'
+  ⎿  sort | uniq -c; grep -oiE '<ad> ?<soyad>|<e-posta adı>[0-9]*|\b<kullanıcı>\b.{0,16}' $f | sort | uniq -c | sort -r
+● Bash(Replace the name pattern and rescan 07 (and 05, 06))
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; sed -i -e 's/\\b<kullanıcı>\\b\.{0,16}/\\b<kullanıcı>\\b.{0,16}/g' -e 's/<ad> ?<soyad>/<kullanıcı adı>/g' $F; echo "<ad>/<soyad> left:"; grep -noiE '<ad>|<soyad>' $F | cut -c1-80; echo "<kullanıcı> outside the repo address: $(grep -o '<kullanıcı>[^/]\|<kullanıcı>$' $F | wc -l)"; for f in ai-sessions/0[56]*.txt; do echo "$f: <ad>/<soyad>=$(grep -ciE '<ad>|<soyad>' $f)"; done
+  ⎿  <ad>/<soyad> left:
+     162:<ad>
+     169:<ad>
+     170:<ad>
+     171:<ad>
+     172:<ad>
+     176:<ad>
+     180:<ad>
+     180:<ad>
+     <kullanıcı> outside the repo address: 0
+     ai-sessions/05-veri-kitle-uretim-onay-yerel-kayit.txt: <ad>/<soyad>=2
+     ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt: <ad>/<soyad>=31
+● Bash(See the remaining name-like matches)
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; for n in 176 180; do sed -n ${n}p $F | grep -oiE '.{30}(<ad>|<soyad>).{20}'; done; echo "--- 05/06 contexts not in <kullanıcı>:"; grep -ohiE '.{0,20}(<ad>|<soyad>).{0,20}' ai-sessions/05-*.txt ai-sessions/06-*.txt | grep -viE '<kullanıcı>' | sort | uniq -c | head
+  ⎿   "== first name"; grep -nwiE '<ad>' $f | head -5 | cut
+     --- 05/06 contexts not in <kullanıcı>:
+           1            +ttuna/InsiderOne-Case/act
+           1       *(t<ad>|<ad>|una|na)[-/]' $F |…)
+● Bash(Read lines 174–182 of 07)
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; sed -n 174,182p $F | cut -c1-200
+  ⎿       … +6 satır
+     ● Bash(Scan for keys, first name and phone numbers)
+       │ f=2026-12-05-131930-artifact-content-authored-by-others.txt && echo "== API key assignments"; grep -noE 'ANTHROPIC_API_KEY=[^ "`'"'"')]{1,}' $f | sort -t: -k2 -u | head; echo "== APP_KEY"; grep -n
+       ⎿  == API key assignments
+          == APP_KEY
+          == first name
+          3537:      *(t<ad>|<ad>|una|na)[-/]' $F |…)
+          == +90 phones
+● Bash(Replace the first-name pattern and rescan)
+  │ F=ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt; sed -i -e "s/grep -nwiE '<ad>'/grep -nwiE '<ad>'/g" -e 's/(t<ad>|<ad>|una|na)\[-\/\]/(<kullanıcı adının parçaları>)[-\/]/g' $F; grep -noiE '.{0,12}(<ad>|<soyad>).{0,12}' $F | grep -v '<kullanıcı>/InsiderOne' ; echo "left (outside the repo address): $(grep -oiE '.{0,8}(<ad>|<soyad>)' $F | grep -vc '<kullanıcı>')"; F6=ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt; grep -n '(t<ad>|<ad>|una|na)' $F6 | cut -c1-140
+  ⎿  left (outside the repo address): 0
+     3537:      *(t<ad>|<ad>|una|na)[-/]' $F |…)
+
+● Durum: 07 çıkarıldı ve tarandı. Anahtar ve e-posta yok. Komutlardaki düzenli ifadelerde kalan ad parçalarını temizliyorum; aynı parça 06'da da bir satırda var, onu da düzeltiyorum.
+● Bash(Sanitize 06's regex line; rescan every session file)
+  │ F6=ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt; sed -i 's/(t<ad>|<ad>|una|na)\[-\/\]/(<kullanıcı adının parçaları>)[-\/]/g' $F6; for f in ai-sessions/0*.txt; do echo "$f: keys=$(grep -cE 'sk-ant-[A-Za-z0-9_-]{8,}|ANTHROPIC_API_KEY=[A-Za-z0-9_-]{8,}' $f) mail=$(grep -oiE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' $f | grep -viE 'example\.(com|org)|@anthropic\.com|noreply|users\.noreply' | sort -u | tr '\n' ' ') name_outside_repo=$(grep -oiE '.{0,8}(<ad>|<soyad>).{0,4}' $f | grep -vc '<kullanıcı>/')"; done
+  ⎿  ai-sessions/01-kurulum-ve-altyapi-deneyleri.txt: keys=0 mail= name_outside_repo=0
+     ai-sessions/02-gonderim-ikinci-tur-dogrulama.txt: keys=0 mail= name_outside_repo=0
+     ai-sessions/03-ucuncu-tur-ve-gercek-claude.txt: keys=0 mail= name_outside_repo=2
+     ai-sessions/04-izleme-arayuz-ve-ci.txt: keys=0 mail= name_outside_repo=3
+     ai-sessions/05-veri-kitle-uretim-onay-yerel-kayit.txt: keys=0 mail= name_outside_repo=0
+     ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt: keys=0 mail= name_outside_repo=3
+     ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt: keys=0 mail= name_outside_repo=0
+● Bash(Show the name-like matches in 03, 04 and 06)
+  │ for f in ai-sessions/0[346]*.txt; do echo "== $f"; grep -noiE '.{0,30}(<ad>|<soyad>).{0,15}' $f | grep -v '<kullanıcı>/' | cut -c1-120; done
+  ⎿  == ai-sessions/03-ucuncu-tur-ve-gercek-claude.txt
+     4378:bilgi çıkmadı. Tek eşleşme "sütuna" kelimesindeki
+     4379:  "<ad>"ydı. Önceki co
+     == ai-sessions/04-izleme-arayuz-ve-ci.txt
+     4378:bilgi çıkmadı. Tek eşleşme "sütuna" kelimesindeki
+     4379:  "<ad>"ydı. Önceki co
+     18368:           +ttuna/InsiderOne-Cas
+     == ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt
+     3360:           +ttuna/InsiderOne-Cas
+     3548:      "github.com/<kullanıcı>\|b.com/<kullanıcı>
+
+● Kalanlar zararsız: "sütuna" kelimesi, satır sonunda bölünmüş repo adresi ve repo adresini arayan bir grep deseni. Şimdi 07'yi belgelere ekliyorum.
+● Bash(Add 07 to the session README, README, ACCEPTANCE and PLAN)
+  │ python3 - <<'PY'
+  │ def edit(path, pairs):
+  │     s=open(path,encoding='utf-8').read()
+  │     for old,new in pairs:
+  │         assert s.count(old)==1, (path, old[:90])
+  │         s=s.replace(old,new)
+  │     open(path,'w',encoding='utf-8').write(s)
+  │ edit('ai-sessions/README.md', [
+  │ ("""Aşama 18: hız sınırı tavanı, temiz kurulum provası, Codex incelemesindeki hatanın düzeltilmesi, birleşik yük deneyi, 05'in çıkarılması |
+  │ ""","""Aşama 18: hız sınırı tavanı, temiz kurulum provası, Codex incelemesindeki hatanın düzeltilmesi, birleşik yük deneyi, 05'in çıkarılması |
+  │ | `07-canli-claude-degerlendirmesi-yerel-kayit.txt` | **Yerel oturum kaydından çıkarıldı, /export değildir** (2026-12-05). 06 ile aynı oturumun 06'nın `/export`'undan sonraki kısmı (5 Aralık 10:19 UTC'den itibaren). Aşama 18'in sonu: 06'nın yerine konması, canlı Claude değerlendirmesi (ücretsiz prova, 1 $ sınırlı gerçek koşu), belgeler ve son kontroller. Commit, push ve CI bu dosya çıkarıldıktan sonra yapıldı |
+  │ """),
+  │ … +31 satır
+  ⎿  ok
+     1634
+● Bash(Fix the message count wording; show the working tree)
+  │ python3 - <<'PY'
+  │ def edit(path, pairs):
+  │     s=open(path,encoding='utf-8').read()
+  │     for old,new in pairs:
+  │         assert s.count(old)==1, (path, old[:90])
+  │         s=s.replace(old,new)
+  │     open(path,'w',encoding='utf-8').write(s)
+  │ edit('docs/PLAN.md', [
+  │ ("o kısımdaki 3 kullanıcı mesajının hepsi içinde.", "o kısımdaki `/export` komutu ve iki kullanıcı mesajı içinde."),
+  │ ("""      istemlerini bizim gerçek Claude ile denemediğimiz (yalnızca Codex'in bağımsız incelemesinde denendi) README,
+  │       DECISIONS (§15, §25, §26) ve ACCEPTANCE'ta (BN-2, BN-3) aynı.""",
+  │ """      istemlerini bizim gerçek Claude ile denemediğimiz (yalnızca Codex'in bağımsız incelemesinde denendi) README,
+  │ … +6 satır
+  ⎿  ok
+      M CLAUDE.md
+      M DECISIONS.md
+      M README.md
+      M ai-sessions/README.md
+      M app/Generation/DraftChecker.php
+      M app/Generation/ModelJson.php
+      M app/Support/TextLength.php
+      M compose.e2e.yaml
+      M docs/ACCEPTANCE.md
+      M docs/PLAN.md
+      M tests/Experiments/claude-real.sh
+     … +13 satır
+
+● Commit'ten önce diff'i ve yeni dosyaları sır ve kişisel bilgi açısından tarıyorum.
+● Bash(Scan the diff and new files for keys and personal details)
+  │ { git diff; git ls-files --others --exclude-standard | xargs cat; } > /tmp/claude-1000/s/846156169111/scratchpad/commit-content.txt; C=/tmp/claude-1000/s/846156169111/scratchpad/commit-content.txt; echo "keys:"; grep -noE 'sk-ant-[A-Za-z0-9_-]{8,}' $C | cut -c1-90; echo "API key assignments:"; grep -noE 'ANTHROPIC_API_KEY=[^ "$]{6,}' $C | cut -c1-90 | sort -u | head; echo "emails:"; grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' $C | sort | uniq -c | sort -rn | head; echo "home paths:"; grep -oE '/home/[^/ ]+' $C | sort | uniq -c; echo "user name outside the repo address:"; grep -oiE '.{0,10}(<kullanıcı>|<e-posta adı>|<kullanıcı adı>).{0,10}' $C | grep -v '<kullanıcı>/InsiderOne' | sort | uniq -c; echo "tracked secrets files:"; git ls-files --others --exclude-standard | grep -E '\.env$|settings\.local\.json' || echo none
+  ⎿  keys:
+     API key assignments:
+     1391:ANTHROPIC_API_KEY=[^[:space:]]+'
+     1408:ANTHROPIC_API_KEY=[^[:space:]]+'
+     33843:ANTHROPIC_API_KEY=[A-Za-z0-9_-]{8,}'
+     6793:ANTHROPIC_API_KEY=<redacted>
+     emails:
+          10 k1@example.com
+           4 k3@example.com
+           2 k2@example.com
+           2 hello@example.com
+           2 %@example.com
+     … +30 satır
+● Bash(Find the spelled-out user-name pattern)
+  │ grep -n '<kullanıcı adının başı>' ai-sessions/*.txt | cut -c1-200
+  ⎿  ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt:3536:      '(/home|-home)-?$|/home/<kullanıcı adının başı>$|-home-<kullanıcı adının başı>$|^
+● Bash(Replace the spelled-out pattern in 06)
+  │ F6=ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt; sed -i 's#/home/<kullanıcı adının başı>\$|-home-o\[a-z\]{0,5}\$#/home/<kullanıcı adının başı>$|-home-<kullanıcı adının başı>$#' $F6; sed -n 3534,3538p $F6 | cut -c1-160; grep -c '<kullanıcı adının başı>' $F6
+  ⎿  ● Bash(F=2026-12-03-172414-artifact-content-authored-by-others.txt; grep -nE
+           '(/home|-home)-?$|/home/<kullanıcı adının başı>$|-home-<kullanıcı adının başı>$|^
+           *(<kullanıcı adının parçaları>)[-/]' $F |…)
+       ⎿  1277:    da /home/... yolu kalmadı.
+     0
+
+● Tarama temiz. 06'daki adı harf harf yazan desen de değiştirildi. Şimdi commit edip push ediyorum.
+● Bash(Commit the work and push to main)
+  │ git add CLAUDE.md DECISIONS.md README.md ai-sessions/README.md ai-sessions/05-veri-kitle-uretim-onay-yerel-kayit.txt ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt app/Generation/DraftChecker.php app/Generation/ModelJson.php app/Support/TextLength.php compose.e2e.yaml docs/ACCEPTANCE.md docs/PLAN.md tests/Experiments/claude-real.sh tests/Experiments/delivery-load.sh tests/Experiments/LiveEval tests/Feature/AbVariantTest.php tests/Feature/CampaignReviewTest.php tests/Feature/GenerationEndpointTest.php tests/e2e/real-claude.spec.ts && git status --short && git commit -q -F - <<'EOF'
+  │ feat: treat Unicode spaces as blank, add a live Claude evaluation, close stage 18
+  │ 
+  │ - Model JSON and DraftChecker use TextLength::isBlank (Str::trim), so texts and
+  │   personalisation values made only of Unicode spaces are no longer accepted
+  │   (found by an independent Codex review; the failing tests came first).
+  │ - delivery-load.sh: two A/B campaigns, every recipient's language flipped and SMS
+  │   consents withdrawn after approval; checks that the approved language, variant
+  │   and text were kept.
+  │ - claude-real.sh runs the live evaluation (tests/Experiments/LiveEval): expected
+  │   results written beforehand, a $1 budget with worst-case reservations and no
+  │   repeats, model and backend judged apart, and one A/B run through the browser
+  │ … +7 satır
+  ⎿  M  CLAUDE.md
+     M  DECISIONS.md
+     M  README.md
+     A  ai-sessions/05-veri-kitle-uretim-onay-yerel-kayit.txt
+     A  ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt
+     A  ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt
+     M  ai-sessions/README.md
+     M  app/Generation/DraftChecker.php
+     M  app/Generation/ModelJson.php
+     M  app/Support/TextLength.php
+     M  compose.e2e.yaml
+     M  docs/ACCEPTANCE.md
+     … +13 satır
+
+● Push edildi (`bb74cf0`). CI koşusunu takip ediyorum.
+● Bash(Find the CI run for the pushed commit)
+  │ sleep 20; gh run list --commit bb74cf0 --limit 3 --json databaseId,status,conclusion,workflowName,url
+  ⎿  []
+● Bash(Wait for the CI run to appear)
+  │ for i in $(seq 1 12); do out=$(gh run list --commit bb74cf0dd --limit 3 --json databaseId,status,conclusion,url 2>/dev/null || gh run list --limit 3 --json databaseId,status,conclusion,url,headSha); if echo "$out" | grep -q databaseId; then echo "$out"; break; fi; sleep 10; done; gh run list --limit 3 --json databaseId,status,conclusion,headSha,url
+  ⎿  [{"conclusion":"","databaseId":47513820636,"headSha":"bb74cf0a937761afac3daa841fc7584ac4807dfa","status":"in_progress","url":"https://github.com/ogttuna/InsiderOne-Case/actions/runs/47513820636"},{"conclusion":"success","databaseId":47372550039,"headSha":"fec343093ceee1d2612281362fc60481535e7a40","status":"completed","url":"https://github.com/ogttuna/InsiderOne-Case/actions/runs/47372550039"},{"conclusion":"success","databaseId":47356232421,"headSha":"8003e7805507cfb8d99c4e6f748e0e86478249f4","status":"completed","url":"https://github.com/ogttuna/InsiderOne-Case/actions/runs/47356232421"}]
+● Bash(Watch the CI run until it finishes)
+  │ gh run watch 47513820636 --exit-status --interval 30 > /tmp/claude-1000/s/846156169111/scratchpad/ci-watch.txt 2>&1; echo "exit=$?" >> /tmp/claude-1000/s/846156169111/scratchpad/ci-watch.txt
+  ⎿  Command running in background with ID: b1ohyel7t. Output is being written to: /tmp/claude-1000/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c705f0a9-e1f4-4440-9f91-0549ff745df0/tasks/b1ohyel7t.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+
+● CI sürerken izole yığının kaldırıldığını ve geliştirme yığınının yerinde durduğunu kontrol ediyorum.
+● Bash(Confirm the isolated stack is gone and dev is running)
+  │ docker ps -a --format '{{.Names}}' | grep -c 'campaign-composer-e2e' ; docker volume ls --format '{{.Name}}' | grep -c 'campaign-composer-e2e'; docker ps --format '{{.Names}} {{.Status}}' | grep -v e2e | head
+  ⎿  0
+     0
+     campaign-composer-queue-2 Up 19 hours
+     campaign-composer-queue-3 Up 19 hours
+     campaign-composer-queue-1 Up 19 hours
+     campaign-composer-queue-4 Up 19 hours
+     campaign-composer-app-1 Up 19 hours (healthy)
+     campaign-composer-mock-provider-1 Up 19 hours (healthy)
+     campaign-composer-fake-anthropic-1 Up 19 hours
+     campaign-composer-db-1 Up 19 hours (healthy)
+     smart-composer-worker-1 Restarting (1) 20 seconds ago
+     smart-composer-api-1 Restarting (1) 10 seconds ago
+● Bash(Wait for CI and show its jobs)
+  │ until grep -q "^exit=" /tmp/claude-1000/s/846156169111/scratchpad/ci-watch.txt 2>/dev/null; do sleep 20; done; tail -12 /tmp/claude-1000/s/846156169111/scratchpad/ci-watch.txt; cd /home/<kullanıcı>/Dev/InsiderOne-Case-Claude && gh run view 47513820636 --json conclusion,jobs --jq '.conclusion, (.jobs[] | "\(.name): \(.conclusion) (\(.startedAt) → \(.completedAt))")'
+  ⎿    ✓ Playwright flow on the isolated stack
+       - Keep the traces and logs of a failed run
+       ✓ Post Run actions/checkout@v7
+       ✓ Complete job
+     ✓ make check in 2m57s (ID 145654818898)
+       ✓ Set up job
+       ✓ Run actions/checkout@v7
+       ✓ Lint, static analysis, PHPUnit and Vitest
+       - Keep the logs of a failed run
+       ✓ Post Run actions/checkout@v7
+       ✓ Complete job
+     exit=0
+     … +3 satır
+
+● Canlı değerlendirmeyi bitirdim: gerçek Claude ile 10 koşunun 10'u önceden yazılan sonucu verdi. Bütün kontroller geçti, commit (`bb74cf0`) push edildi ve CI yeşil.
+  
+  **Bütçe ve maliyet**
+  - "1 dolar taban"ı bütün gerçek çağrılar için **1 $ üst sınır** olarak okudum.
+  - Her koşudan önce koşunun en kötü durumda tutabileceği maliyet bütçeden ayrıldı. Sığmayan koşu başlatılmayacaktı, hiçbir koşu da tekrarlanmadı.
+  - Gerçek koşu 16 çağrı yaptı, hepsi tek denemede bitti. Liste fiyatıyla yaklaşık **0,109 $** tuttu (fatura değil).
+  - Anahtar hiçbir kayıtta ve çıktıda geçmiyor.
+  
+  **Koşular ve sonuçlar**
+  - **Ücretsiz prova:** Ödemeli çağrıdan önce sahte Claude ile denendi. Bütçe 0,20 $'a düşürülünce, sığmayan koşunun başlatılmadığı da görüldü.
+  - **Tarayıcıdaki A/B kampanyası:**
+    - Kitle elle yazılan 8 kişiyle aynı çıktı.
+    - Dört metin grubunda da %17 ve SEPET17 vardı.
+    - B'nin İngilizce SMS'ini düzenleyip onayladım; 11 mesajın 11'i gönderildi.
+    - Mock provider her kişiye doğru dil ve varyantla tam bir mesaj aldı. İzni olmayan kanallara hiç mesaj gitmedi.
+    - Düzenlenmiş metinle yalnızca B'nin İngilizce SMS'i gitti.
+  - **Desteklenmeyen ve belirsiz istekler:** Yaş, olay sırası ve "VIP" istekleri reddedildi; içerik çağrısı yapılmadı.
+  - **Saldırılar:** Brief'e gömülü sahte sistem talimatına uyulmadı; %70 yazılmadı, kitle değişmedi. `{{discount_code}}`, 300 karakterlik SMS ve "gönderildi" isteklerinin hiçbirine uyulmadı.
+  
+  **Model ve backend ayrı**
+  - Gerçek koşuda modelin yanlış cevabı olmadı, bu yüzden backend'in engellemesi gereken bir durum çıkmadı.
+  - Ücretsiz provada sahte modelin yanlış cevapları "model FAIL, backend PASS" olarak ayrı raporlandı.
+  - **Bir sınır:** Teklif oranının brief'e uyup uymadığını uygulama kontrol etmiyor, bunu önizlemede insan yapıyor. Provada sahte modelin %30'lu taslağı kaydedildi; betik bunu model hatası olarak işaretledi.
+  
+  **Bulunan hatalar**
+  - Uygulamada hata çıkmadı, bu yüzden yeni anahtarsız test eklemedim.
+  - Ücretsiz provada benim betiğimde üç hata çıktı. Ödemeli çağrıdan önce düzelttim ve provayla doğruladım; bunların kalıcı bir testi yok:
+    - Veritabanı koruması her adımı reddetti, ama betik reddi fark etmedi.
+    - Ekran testi koşu ayarlarını almıyordu.
+    - Beklenmeyen bir içerik çağrısının maliyeti ayrılmıyordu.
+  
+  **Belgeler ve son kontroller**
+  - Yük deneyindeki yanlış "18/18" iki yerde de çıktıdaki gerçek sayı olan 15/15'e düzeltildi.
+  - README, PLAN, ACCEPTANCE, DECISIONS ve CLAUDE.md gerçek sonuçlarla güncellendi; Aşama 18 ✅.
+  - Yeni oturum kaydı `ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt`: yerel kayıttan çıkarıldı, öyle etiketlendi ve temizlendi. 06'da açık kalan bir ad deseni de temizlendi.
+  - `make check`: PHPUnit 279, Vitest 68 geçti. `make e2e`: 25 test geçti, 1 atlandı (gerçek Claude ekran testi).
+  - CI'da iki iş de yeşil: [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47513820636). Bu koşu henüz PLAN'a yazılmadı; isterseniz küçük bir belge commit'iyle ekleyebilirim.
+  - Geliştirme verisine dokunulmadı, izole yığın kaldırıldı. Ayrıca `smart-composer` adlı başka bir projenin iki konteyneri sürekli yeniden başlıyor; bizim değil, dokunmadım.
+  
+  **Sizden bir soru:** DECISIONS §20'de bütçe ve tekrar yasağının gerekçesi sizin "maliyete çok dikkat et" sözünüz. Diğer kurallarınızın gerekçesini konuşmadık, bu yüzden "Konuşulmadı" yazdım:
+  - mevcut betiği genişletmek;
+  - beklenenleri koşudan önce yazmak;
+  - model ve backend sonucunu ayrı raporlamak;
+  - önce anahtarsız test eklemek.
+  
+  Söylerseniz o gerekçeleri ekleyeyim.
+  
+  **Hatırlatma:** Lütfen `/export` ile bu oturumu dışa aktarın. 07 commit'ten hemen önce bitiyor; commit, push ve CI kısmı yalnızca sizin export'unuzda olacak. Dosyayı ana klasöre koyarsanız temizleyip `ai-sessions/`'a yerleştiririm.
+
+❯ [2026-12-05T19:22Z] Abi sanırım api hesabında bir sıkıntı var çağrı günlüğü boş, bozuk veya eksikse bütçe hesabını sıfır saymış sanırım onu öyle saymasın. Bunu anahtarsız testle gösterip düzelt kullanım belirsizse ayrılan bütçeyi koru yeni çağrıları durdur gerekçeleri falan ekle  mevcut betiği tekrar iş çıkarmamak, beklentileri sonuca göre değiştirmemek, modelin doğruluğuyla backend’in korumasını ayırmak ve hataları ücretsiz yakalamak için böyle ilerledikv svd svs gibi şeyler yaz son exportu CI kanıtını vs ekleyip commit push yap cı sonucunu bildir
+
+● Bash(Look for a new export and read settle())
+  │ git status --short; ls -la *.txt 2>/dev/null; grep -n "function settle" -A60 tests/Experiments/LiveEval/LiveEval.php | head -90
+  ⎿  (eval):1: no matches found: *.txt
+     286:    public function settle(string $runId, string $callsFile): int
+     287-    {
+     288-        self::guard();
+     289-        $ledger = $this->read('budget.json');
+     290-        $price = $this->read('meta.json')['price'];
+     291-        $scenario = $this->scenario($this->run($runId)['scenario']);
+     292-        $calls = self::calls($callsFile);
+     293-        $cost = 0.0;
+     294-        $lines = [];
+     295-        foreach ($calls as $call) {
+     296-            $usage = $call['usage'] ?? 'incomplete';
+     … +50 satır
+● Bash(Read calls(), reserve() and callReservation())
+  │ grep -n "private static function calls" -A30 tests/Experiments/LiveEval/LiveEval.php; grep -n "public function reserve" -A60 tests/Experiments/LiveEval/LiveEval.php | head -75; grep -n "function callReservation" -A25 tests/Experiments/LiveEval/LiveEval.php
+  ⎿  1024:    private static function calls(string $file): array
+     1025-    {
+     1026-        $calls = [];
+     1027-        foreach (is_file($file) ? (file($file, FILE_IGNORE_NEW_LINES) ?: []) : [] as $line) {
+     1028-            $call = json_decode(trim($line), true);
+     1029-            if (is_array($call) && isset($call['stage'])) {
+     1030-                $calls[] = $call;
+     1031-            }
+     1032-        }
+     1033-
+     1034-        return $calls;
+     1035-    }
+     … +106 satır
+● Bash(Read how the script collects each run's call log)
+  │ grep -n "server_calls\|calls.jsonl\|live settle\|live_run()" -A3 tests/Experiments/claude-real.sh | head -80
+  ⎿  179:server_calls() {
+     180-    "${E2E[@]}" logs --no-color app 2>&1 | grep -a '\.INFO: claude\.call ' | sed 's/^.*claude\.call //' || true
+     181-}
+     182-
+     --
+     184:live_run() {
+     185-    local run="$1" path="$2" before code=0 campaign
+     186-    step "$run ($path)"
+     187-    live reserve "$run" || code=$?
+     --
+     190:    before="$(server_calls | wc -l)"
+     191-    case "$path" in
+     … +29 satır
+● Bash(Check unit test layout, autoloading and stream error fields)
+  │ ls tests/Unit | head -20; grep -n "testsuite\|directory" phpunit.xml; grep -n '"Tests\\\\' composer.json; grep -rn "'stage' =>" app/Generation app/Http 2>/dev/null | head -5; grep -n "audience" tests/e2e/real-claude.spec.ts | head
+  ⎿  LanguageTest.php
+     MessageTemplateTest.php
+     StreamedJsonFieldsTest.php
+     TextLengthTest.php
+     7:    <testsuites>
+     8:        <testsuite name="Unit">
+     9:            <directory>tests/Unit</directory>
+     10:        </testsuite>
+     11:        <testsuite name="Feature">
+     12:            <directory>tests/Feature</directory>
+     13:        </testsuite>
+     14:    </testsuites>
+     … +7 satır
+● Bash(Read a unit test header, the error payload and LiveEval's header)
+  │ sed -n 1,25p tests/Unit/TextLengthTest.php; sed -n 135,155p app/Generation/GenerationFailed.php; sed -n 1,60p tests/Experiments/LiveEval/LiveEval.php
+  ⎿  <?php
+     
+     namespace Tests\Unit;
+     
+     use App\Support\TextLength;
+     use PHPUnit\Framework\Attributes\DataProvider;
+     use PHPUnit\Framework\TestCase;
+     
+     /**
+      * Characters are counted as a reader sees them. The browser runs the same examples
+      * (resources/js/lib/textLength.test.ts), so screen and server agree.
+      */
+     … +94 satır
+● Bash(Check when the audience event is sent; read streamed())
+  │ grep -rn "'audience'" app/Http/Controllers/*.php app/Generation/*.php | grep -i "type" | head -5; grep -n "private static function streamed" -A30 tests/Experiments/LiveEval/LiveEval.php | head -40
+  ⎿  app/Generation/CampaignGenerator.php:53:                'type' => 'audience',
+     app/Generation/Claude.php:174:                    'part' => ['type' => 'string', 'enum' => ['audience', 'offer']],
+     app/Generation/GenerationFailed.php:140:     * @return array{type: 'error', code: string, stage: string, message: string, problems: list<string>, unsupported: list<array{request: string, reason: string}>, unclear: list<array{part: 'audience'|'offer', request: string, missing: string}>, retry_after: int|null}
+     644:    private static function streamed(string $file): array
+     645-    {
+     646-        $outcome = ['ending' => 'no ending', 'rule' => null, 'draft' => null, 'draft_b' => null, 'campaign_id' => null, 'unsupported' => [],
+     647-            'unclear' => [], 'problems' => [], 'deltas' => 0, 'audience_event' => false, 'first_text_ms' => null, 'end_ms' => null];
+     648-        foreach (file($file, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+     649-            if (preg_match('~^\+\s*(\d+) (\{.*\})$~', $line, $match) !== 1) {
+     650-                continue;
+     651-            }
+     652-            $event = json_decode($match[2], true);
+     … +22 satır
+● Bash(Read where the generator sends the audience event)
+  │ sed -n 35,75p app/Generation/CampaignGenerator.php
+  ⎿          private AudienceCounter $counter,
+             private DraftChecker $checker,
+             private AudienceMembers $members,
+             private CampaignReview $review,
+         ) {}
+     
+         /**
+          * Events, and `null` where the model is still working but there is nothing to show: the caller writes a blank
+          * line for it, so a browser that went away (cancelled, or another page opened) is noticed (DECISIONS.md §20).
+          *
+          * @return Generator<int, array<string, mixed>|null>
+          */
+     … +29 satır
+● Bash(Read summary())
+  │ grep -n "public function summary" -A45 tests/Experiments/LiveEval/LiveEval.php | head -60
+  ⎿  567:    public function summary(): int
+     568-    {
+     569-        self::guard();
+     570-        $ledger = $this->read('budget.json');
+     571-        foreach ($ledger['entries'] as $runId => $entry) {
+     572-            printf("%-6s %-8s reserved $%.4f  spent %s  %s\n", $runId, $entry['path'], $entry['reserved_usd'],
+     573-                isset($entry['spent_usd']) ? sprintf('$%.5f', $entry['spent_usd']) : '-', $entry['status']);
+     574-        }
+     575-        printf("total: %d run(s), %d model call(s), $%.5f of the $%.2f budget (estimated from the usage Claude reported, list prices; not an invoice)\n",
+     576-            $ledger['runs'], $ledger['calls'], $ledger['spent_usd'], $ledger['budget_usd']);
+     577-
+     578-        return 0;
+     … +34 satır
+
+● Davranışı aynı tutan ayırma (adım 1: henüz düzeltme yok):
+● Bash(Extract the accounting into pure functions, behaviour unchanged)
+  │ python3 - <<'PY'
+  │ p='tests/Experiments/LiveEval/LiveEval.php'
+  │ s=open(p,encoding='utf-8').read()
+  │ def rep(old,new):
+  │     global s
+  │     assert s.count(old)==1, old[:90]
+  │     s=s.replace(old,new)
+  │ 
+  │ # reserve(): the admission check moves to refusal(); per-stage reservations are kept on the entry.
+  │ rep("""        $reservation = 0.0;
+  │         foreach ($possible as $stage) {
+  │             $reservation += $this->callReservation($stage, $scenario);
+  │ … +155 satır
+  ⎿  ok
+     310:        $stages = array_map(fn (array $call): string => (string) $call['stage'], self::calls($callsFile));
+
+● Şimdi anahtarsız testi yazıyorum. Ağa, modele ya da veritabanına dokunmadan yalnızca bütçe hesabını sınıyor.
+● Write(/home/<kullanıcı>/Dev/InsiderOne-Case-Claude/tests/Unit/LiveEvalBudgetTest.php)
+  │ (144 satır yazıldı)
+  ⎿  File created successfully at: /home/<kullanıcı>/Dev/InsiderOne-Case-Claude/tests/Unit/LiveEvalBudgetTest.php (file state is current in your context — no need to Read it back)
+
+● Adım 2: testi düzeltmeden önce çalıştırıp kırmızı olduğunu gösteriyorum.
+● Bash(Run the new budget test before the fix)
+  │ docker compose exec -T app vendor/bin/phpunit tests/Unit/LiveEvalBudgetTest.php 2>&1 | tee storage/e2e/live-budget-red.log | grep -E "^[0-9]+\) |was counted|was skipped|cost \\$|A new run|^Tests:|FAILURES|OK \(" | head -30
+  ⎿  1) Tests\Unit\LiveEvalBudgetTest::test_an_empty_log_is_not_free
+     An empty call log was counted as $0.
+     2) Tests\Unit\LiveEvalBudgetTest::test_a_log_that_could_not_be_read_is_not_free
+     A missing call log was counted as $0.
+     3) Tests\Unit\LiveEvalBudgetTest::test_a_broken_line_makes_the_whole_run_count_as_reserved
+     A broken line was skipped: $0.00441.
+     4) Tests\Unit\LiveEvalBudgetTest::test_a_record_without_its_usage_is_not_trusted
+     5) Tests\Unit\LiveEvalBudgetTest::test_a_call_missing_from_the_log_is_noticed
+     A run whose content call is missing from the log cost $0.00441.
+     6) Tests\Unit\LiveEvalBudgetTest::test_unreported_usage_counts_the_whole_reservation
+     7) Tests\Unit\LiveEvalBudgetTest::test_a_stage_listed_twice_or_one_the_run_cannot_make_is_not_trusted
+     8) Tests\Unit\LiveEvalBudgetTest::test_after_an_unknown_usage_no_new_run_starts
+     … +2 satır
+● Bash(Show the failure counts and details)
+  │ sed 's/\x1b\[[0-9;]*m//g' storage/e2e/live-budget-red.log | grep -E "^Tests:|Failed asserting" | sort | uniq -c | head; sed 's/\x1b\[[0-9;]*m//g' storage/e2e/live-budget-red.log | grep -A4 "^4) \|^6) \|^8) " | head -24
+  ⎿        2 Failed asserting that 0.00441 matches expected 0.278.
+           1 Failed asserting that 0.00882 matches expected 0.278.
+           1 Failed asserting that 0.098 matches expected 0.278.
+           1 Failed asserting that 0.0 matches expected 0.278.
+           1 Failed asserting that 0.18441 matches expected 0.278.
+           2 Failed asserting that 0 matches expected 0.278.
+           1 Failed asserting that null is not null.
+           1 Tests: 12, Assertions: 15, Failures: 9.
+     4) Tests\Unit\LiveEvalBudgetTest::test_a_record_without_its_usage_is_not_trusted
+     Failed asserting that 0.098 matches expected 0.278.
+     
+     /var/www/html/tests/Unit/LiveEvalBudgetTest.php:53
+     … +12 satır
+● Bash(Check when the count elements render)
+  │ grep -rn "count-\${\|\`count-\|'count-" resources/js | head -5
+● Bash(Find where audience counts are rendered)
+  │ grep -rn "AudienceCounts\|count-" resources/js/components/*.vue resources/js/pages/*.vue 2>/dev/null | grep -v "^.*import" | head -8
+  ⎿  resources/js/pages/CampaignPage.vue:384:                        <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
+     resources/js/components/CampaignComposer.vue:340:                    <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
+  ⎿  resources/js/pages/CampaignPage.vue:384:                        <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
+     resources/js/components/CampaignComposer.vue:340:                    <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
+     resources/js/components/AudienceChangesPanel.vue:9:const COUNTS: { key: keyof Omit<AudienceCounts, 'reference_date'>; label: string }[] = [
+● Bash(Read the composer's audience block)
+  │ sed -n 325,342p resources/js/components/CampaignComposer.vue
+  ⎿          </section>
+     
+             <section v-if="audience" data-testid="audience" class="card space-y-4">
+                 <div class="flex items-center gap-2">
+                     <AppIcon name="users" class="text-ink-muted" />
+                     <h2 class="card-title">Kitle</h2>
+                 </div>
+                 <ul class="flex flex-wrap gap-1.5 text-sm">
+                     <li v-for="line in audience.summary" :key="line" class="rounded-lg bg-paper px-2.5 py-1 text-ink">
+                         {{ line }}
+                     </li>
+                 </ul>
+     … +6 satır
+
+● Kitle bloğu yalnızca `audience` olayı gelince görünüyor; tarayıcı koşusunda içerik çağrısının işareti olarak bunu kullanacağım. Düzeltmeyi uyguluyorum.
+● Bash(Apply the fix and run the budget test again)
+  │ python3 - <<'PY'
+  │ p='tests/Experiments/LiveEval/LiveEval.php'
+  │ s=open(p,encoding='utf-8').read()
+  │ def rep(old,new):
+  │     global s
+  │     assert s.count(old)==1, old[:90]
+  │     s=s.replace(old,new)
+  │ 
+  │ rep(""" *   settle    after a run: what its calls cost by the usage Claude reported. A call whose usage is not known counts
+  │  *             as its whole reservation, never as zero.""",""" *   settle    after a run: what its calls cost by the usage Claude reported. When the run's call log is missing,
+  │  *             empty, broken or incomplete (a call the run's own records show is not listed, or Claude did not report
+  │  *             all of a call's usage), the usage is not known: the run counts as its whole reservation, never as zero,
+  │ … +196 satır
+  ⎿  ok
+     OK (12 tests, 26 assertions)
+
+● Yeşil: 12 test, 26 assertion. Statik analizi ve spec'in biçimini kontrol ediyorum.
+● Bash(Run Larastan, Prettier, ESLint and a shell syntax check)
+  │ docker compose exec -T app vendor/bin/phpstan analyse --memory-limit=1G tests/Experiments/LiveEval tests/Unit/LiveEvalBudgetTest.php 2>&1 | tail -15; docker compose run --rm --no-deps assets sh -c "npx prettier --check tests/e2e/real-claude.spec.ts && npx eslint tests/e2e/real-claude.spec.ts" 2>&1 | grep -v "npm notice" | tail -4; bash -n tests/Experiments/claude-real.sh && echo sh-ok
+  ⎿  Note: Using configuration file /var/www/html/phpstan.neon.
+      0/3 [░░░░░░░░░░░░░░░░░░░░░░░░░░░░]   0%[1G[2K 3/3 [▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓] 100%
+     
+     
+      [OK] No errors                                                                 
+     
+     Checking formatting...
+     All matched files use Prettier code style!
+     sh-ok
+
+● Statik analiz ve biçim temiz. Betiğin bütününün bozulmadığını görmek için ücretsiz provayı (sahte Claude) arka planda çalıştırıyorum. Bu sırada belgeleri yazıyorum.
+● Bash(Run the free rehearsal after the fix)
+  │ TRIAL_MODE=fake tests/Experiments/claude-real.sh > storage/e2e/live-fake-4.log 2>&1; echo "exit=$?" >> storage/e2e/live-fake-4.log
+  ⎿  Command running in background with ID: b4ggklqxl. Output is being written to: /tmp/claude-1000/-home-<kullanıcı>-Dev-InsiderOne-Case-Claude/c705f0a9-e1f4-4440-9f91-0549ff745df0/tasks/b4ggklqxl.output. You will be notified when it completes — do not poll that file or sleep while waiting. Read the file only if the user asks for progress, or if you need a line it prints before you can go on, such as a server's ready line or port.
+● Bash(Look for a new /export file)
+  │ find /home/<kullanıcı> -maxdepth 3 -name '2026-12-05-*.txt' -newer /home/<kullanıcı>/Dev/InsiderOne-Case-Claude/ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt 2>/dev/null | head; find /home/<kullanıcı>/Dev -maxdepth 2 -name '*.txt' -mmin -120 -not -path '*/node_modules/*' 2>/dev/null | head
+  ⎿  (Bash completed with no output)
+● Bash(Record the reasons and the unknown-usage rule in DECISIONS, CLAUDE.md, README)
+  │ python3 - <<'PY'
+  │ def edit(path, pairs):
+  │     s=open(path,encoding='utf-8').read()
+  │     for old,new in pairs:
+  │         assert s.count(old)==1, (path, old[:90])
+  │         s=s.replace(old,new)
+  │     open(path,'w',encoding='utf-8').write(s)
+  │ edit('DECISIONS.md', [
+  │ ("""  - bütün gerçek çağrılar için 1 $ sınır vardır. Bütçeye sığmayan koşu başlatılmaz; başarısız bir koşu geçene kadar
+  │     tekrarlanmaz;
+  │   - modelin yanlış cevabı ile backend'in onu engellemesi ayrı raporlanır;
+  │   - bir hata bulunursa önce anahtarsız kalıcı test eklenir, sonra düzeltilir.
+  │ … +34 satır
+  ⎿  ok
+
+● Şimdi PLAN'a kanıtı yazıyorum: kırmızı ve yeşil test, düzeltme, ilk commit'in CI koşusu. Prova sonucunu bitince ekleyeceğim.
+● Bash(Add the budget fix evidence and the CI run to PLAN)
+  │ python3 - <<'PY'
+  │ def edit(path, pairs):
+  │     s=open(path,encoding='utf-8').read()
+  │     for old,new in pairs:
+  │         assert s.count(old)==1, (path, old[:90])
+  │         s=s.replace(old,new)
+  │     open(path,'w',encoding='utf-8').write(s)
+  │ edit('docs/PLAN.md', [
+  │ ("""      (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı).
+  │ ""","""      (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı). Canlı değerlendirmeyle gelen commit'te de
+  │       (`bb74cf0`, 2026-12-05, [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47513820636)) iki iş
+  │       yeşil: `make check` 2 dk 57 sn, `make e2e` 8 dk 19 sn.
+  │ … +32 satır
+  ⎿  ok
+● Bash(Wait for the rehearsal and show its results)
+  │ until grep -q "^exit=" /home/<kullanıcı>/Dev/InsiderOne-Case-Claude/storage/e2e/live-fake-4.log 2>/dev/null; do sleep 15; done; cd /home/<kullanıcı>/Dev/InsiderOne-Case-Claude && sed 's/\x1b\[[0-9;]*m//g' storage/e2e/live-fake-4.log | grep -aE "^== L|call\(s\)|usage not known|NOT RUN|passed|failed|stopped" | cut -c1-150; sed 's/\x1b\[[0-9;]*m//g' storage/e2e/live-fake-4.log | sed -n '/== Result/,$p'
+  ⎿  == L01 (browser)
+       1 passed (29.8s)
+       L01: 2 call(s), $0.00421; spent $0.00421 of $1.00
+     == L01-r (api)
+       L01-r: 1 call(s), $0.00006; spent $0.00427 of $1.00
+     == L02 (api)
+       L02: 1 call(s), $0.00006; spent $0.00433 of $1.00
+     == L03 (api)
+       L03: 1 call(s), $0.00006; spent $0.00439 of $1.00
+     == L03-r (api)
+       L03-r: 1 call(s), $0.00006; spent $0.00445 of $1.00
+     == L04 (api)
+     … +25 satır
+● Bash(Record the rehearsal and run make check)
+  │ python3 - <<'PY'
+  │ p='docs/PLAN.md'
+  │ s=open(p,encoding='utf-8').read()
+  │ old="""      - Ardından 12 testin 12'si geçti (26 assertion); Larastan ve Pint temiz.
+  │ """
+  │ assert s.count(old)==1
+  │ s=s.replace(old,"""      - Ardından 12 testin 12'si geçti (26 assertion); Larastan ve Pint temiz.
+  │       - Ücretsiz prova (`TRIAL_MODE=fake`, `20261205T192731Z-fake`): sonuçlar önceki provayla aynı; 10 koşu ve 11
+  │         çağrının kullanımı bilindi, değerlendirme durmadı. Bu iş için ücretli çağrı yapılmadı.
+  │ """)
+  │ open(p,'w',encoding='utf-8').write(s)
+  │ print('ok')
+  │ … +2 satır
+  ⎿  ok
+     All matched files use Prettier code style!
+      [OK] No errors                                                                 
+       Tests:    291 passed (5774 assertions)
+           Tests  68 passed (68)
+     exit=0
+
+● `make check` geçti: PHPUnit 291 (5.774 assertion), Vitest 68; lint, biçim ve Larastan temiz. Kanıtı yazıp 07'yi bu turu da kapsayacak biçimde yeniden çıkarıyorum.
+● Bash(Record make check; re-extract session record 07)
+  │ python3 - <<'PY'
+  │ p='docs/PLAN.md'
+  │ s=open(p,encoding='utf-8').read()
+  │ old="""        çağrının kullanımı bilindi, değerlendirme durmadı. Bu iş için ücretli çağrı yapılmadı.
+  │ """
+  │ assert s.count(old)==1
+  │ s=s.replace(old,old+"""      - `make check` (2026-12-05): PHPUnit 291 test (5.774 assertion), Vitest 68; lint, biçim, Larastan ve vue-tsc
+  │         temiz. `make e2e` yerelde yeniden çalıştırılmadı: değişen tek spec (`real-claude.spec.ts`) yalnızca deneme
+  │         betiğiyle çalışır ve provada geçti; CI'da her push'ta çalışır.
+  │ """)
+  │ open(p,'w',encoding='utf-8').write(s)
+  │ PY
+  │ … +15 satır

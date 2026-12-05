@@ -1372,7 +1372,9 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
         adımında durdu; geliştirme yığınına dokunulmadan önce kesildi.
 - [x] Temiz klonda `make test` ve Playwright akışı geçiyor: CI'da, sırsız ve temiz bir klonda (2026-12-04,
       [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47356232421), `8003e78`): `make check`
-      (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı).
+      (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı). Canlı değerlendirmeyle gelen commit'te de
+      (`bb74cf0`, 2026-12-05, [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47513820636)) iki iş
+      yeşil: `make check` 2 dk 57 sn, `make e2e` 8 dk 19 sn.
 - [x] Ağsız test (AI-15, 2026-12-04): konteynerler internete çıkamazken `make test` geçti (PHPUnit 267, Vitest
       68); `api.anthropic.com:443`'e bağlantı testlerden önce ve sonra zaman aşımına uğradı.
 - [x] `grep` taramasında repoda ve `ai-sessions/` dizininde key ya da kişisel bilgi çıkmıyor. Her çalışma
@@ -1397,13 +1399,16 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       - 06'nın temizliği ve taranması (2026-12-05): kullanıcı adını içeren 10 yerel yol ve e-posta adresinin bir
         parçası değiştirildi. Anahtar, telefon numarası ya da ad çıkmadı; e-postalar `example.com` örnekleri;
         kullanıcı adı yalnızca reponun GitHub adresinde.
-      - 06'nın `/export`'undan sonraki kısım (06'nın taşınması ve canlı değerlendirme) 2026-12-05'te yerel oturum
-        kaydından çıkarıldı: `ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt`. Başında /export
-        olmadığı ve commit, push ve CI'ın sonra yapıldığı yazılı; o kısımdaki `/export` komutu ve iki kullanıcı mesajı içinde.
+      - 06'nın `/export`'undan sonraki kısım (06'nın taşınması, canlı değerlendirme ve bütçe düzeltmesi)
+        2026-12-05'te yerel oturum kaydından çıkarıldı: `ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt`.
+        Bütçe düzeltmesini de kapsasın diye son commit'ten hemen önce yeniden çıkarıldı; kullanıcının yeni bir
+        `/export` dosyası yoktu. Başında /export olmadığı ve son commit, push ve CI'ın sonra yapıldığı yazılı; o
+        kısımdaki `/export` komutu ve üç kullanıcı mesajı içinde.
       - 07'nin temizliği ve 01–07'nin taranması (2026-12-05): 07'de kullanıcı adını içeren yollar, ayrıca önceki
         temizlik komutlarının desenlerinde açık kalan kullanıcı adı ve ad değiştirildi. Aynı türden bir desen 06'da
         da bir satırda vardı; o da değiştirildi. Yedi dosyada anahtar ve e-posta yok; kullanıcı adı yalnızca reponun
-        GitHub adresinde.
+        GitHub adresinde. Yeniden çıkarılan 07'de, temizlik komutlarının kendisinde geçen ad, soyad ve kullanıcı adı
+        desenleri de değiştirildi; tarama aynı sonucu verdi.
 - [x] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı (2026-12-04): açık kalan tek
       senaryo IS-7 (export'lar), README'nin Durum bölümünde yazılı. 2026-12-05'te IS-7 de ✅ oldu; ⬜ senaryo kalmadı. Dört bonusun yapıldığı ve A/B ile iki dil
       istemlerini bizim gerçek Claude ile denemediğimiz (yalnızca Codex'in bağımsız incelemesinde denendi) README,
@@ -1516,5 +1521,31 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       - Son kontroller (2026-12-05, canlı değerlendirmeden sonra): `make check` geçti (PHPUnit 279 test, 5.747
         assertion; Vitest 68; lint, biçim, Larastan ve vue-tsc temiz). `make e2e`: 25 test geçti, 1 test atlandı
         (gerçek Claude ekran testi), 5,7 dk.
+- [x] Bilinmeyen kullanım bütçede sıfır sayılmaz (kullanıcının isteği, DECISIONS §20; 2026-12-05).
+      - Hata: çağrı günlüğü yoksa ya da boşsa koşunun harcaması 0 $ sayılıyordu. Bozuk satırlar sessizce atlanıyordu.
+        Koşunun kendi kayıtlarında görünen bir çağrının günlükte olmaması fark edilmiyordu. Kullanımı tam
+        bildirilmemiş bir çağrı yalnızca kendi ayırması kadar sayılıyordu ve sonraki koşular yine başlıyordu.
+      - Etki: gerçek koşuda (`20261205T110418Z-real`) 16 satırın hepsi tam kullanım bildirdi ve koşuların kayıtlarıyla
+        uyuştu. 0,109 $ bu hatadan etkilenmedi; Claude Console'daki kullanımla ayrıca karşılaştırılmadı.
+      - Önce anahtarsız test: `tests/Unit/LiveEvalBudgetTest.php`. Bütçe hesabı davranışı değiştirilmeden saf
+        fonksiyonlara ayrıldı (`settlement`, `afterRun`, `refusal`). Test ağa, modele ve veritabanına dokunmuyor.
+        Düzeltmeden önce 12 testin 9'u düştü: boş ve okunamayan günlük 0 $, bozuk satır ve eksik içerik çağrısıyla
+        0,00441 $, kullanımı bildirilmemiş çağrıyla 0,18441 $ (beklenen: ayrılan 0,278 $). Kullanımı bilinmeyen
+        koşudan sonra ve hiç kapatılmamış bir koşudan sonra yeni koşu başlayabiliyordu.
+      - Düzeltme:
+        - Bir koşunun kullanımı ancak şu durumda bilinir sayılır: günlük okunabiliyor ve boş değil, her satır bu
+          koşunun tam bir çağrı kaydı, hiçbir aşama iki kez yok, koşunun kendi kayıtlarında görünen her çağrı
+          günlükte var ve Claude kullanımı tam bildirmiş.
+        - Kendi kayıtları: API koşusunda akıştaki `audience` olayı, tarayıcı koşusunda ekranda görünen kitle.
+          Kayıtlar bunu söyleyemiyorsa içerik çağrısı yapılmış sayılır.
+        - Kullanım bilinmiyorsa koşu ayrılan bütçesinin tamamı, yapabileceği bütün çağrılar kadar sayılır. Değerlendirme
+          durur: sonraki her koşu NOT RUN olur, betik FAIL ile biter.
+        - Başlayıp kapatılmamış bir koşu (betik yarıda kaldıysa) da aynı biçimde sayılır.
+      - Ardından 12 testin 12'si geçti (26 assertion); Larastan ve Pint temiz.
+      - Ücretsiz prova (`TRIAL_MODE=fake`, `20261205T192731Z-fake`): sonuçlar önceki provayla aynı; 10 koşu ve 11
+        çağrının kullanımı bilindi, değerlendirme durmadı. Bu iş için ücretli çağrı yapılmadı.
+      - `make check` (2026-12-05): PHPUnit 291 test (5.774 assertion), Vitest 68; lint, biçim, Larastan ve vue-tsc
+        temiz. `make e2e` yerelde yeniden çalıştırılmadı: değişen tek spec (`real-claude.spec.ts`) yalnızca deneme
+        betiğiyle çalışır ve provada geçti; CI'da her push'ta çalışır.
 
 **Kabul senaryoları:** AK-8, AI-15, IS-4, IS-6, IS-7, IS-8

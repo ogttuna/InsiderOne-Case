@@ -208,7 +208,8 @@ live_run() {
     else
         server_calls | tail -n +"$((before + 1))" >"$RECORDS/$run-calls.jsonl"
     fi
-    live settle "$run" "$RECORDS/$run-calls.jsonl"
+    # A usage that is not known counts as the run's whole reservation and stops the evaluation (LiveEval::settle).
+    live settle "$run" "$RECORDS/$run-calls.jsonl" || FAILED=1
     case "$path" in
         api) live check "$run" "$RECORDS/$run.ndjson" "$RECORDS/$run-calls.jsonl" || FAILED=1 ;;
         adapter)

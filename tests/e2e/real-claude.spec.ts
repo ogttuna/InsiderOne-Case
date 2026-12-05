@@ -74,7 +74,11 @@ test('live L01: an A/B campaign is generated, its English B SMS edited, approved
     const started = Date.now();
     await page.getByTestId('generate').click();
 
-    // The audience first, with the counts written by hand in live-eval.json.
+    // The audience first. Once it is shown, the content call follows: the budget expects it in the call log.
+    await expect(page.getByTestId('audience')).toBeVisible({ timeout: AUDIENCE_WAIT_MS });
+    record.audienceShown = true;
+    keep();
+    // The counts written by hand in live-eval.json.
     await expect(page.getByTestId('count-SMS')).toHaveText(String(scenario?.reachable?.sms), {
         timeout: AUDIENCE_WAIT_MS,
     });

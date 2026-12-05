@@ -258,7 +258,9 @@ marked decided.
   isolated stack (`CONFIRM_REAL_CLAUDE=1`; `TRIAL_MODE=fake` is a free rehearsal). Scenarios, fixture people, expected
   results and limits are written beforehand in `tests/Experiments/LiveEval/live-eval.json` and are not changed after a
   real run; `LiveEval.php` checks the fixture, reserves each run's worst-case cost ($1 budget: a run that does not fit
-  is NOT RUN, nothing is repeated to pass) and judges the model and the backend separately. One run drives the browser
+  is NOT RUN, nothing is repeated to pass) and judges the model and the backend separately. A run whose call log is
+  missing, empty, broken or incomplete is never counted as free: it costs its whole reservation and no new run starts
+  (`LiveEvalBudgetTest`). One run drives the browser
   (`tests/e2e/real-claude.spec.ts`): A/B generation, an English edit, approval, delivery to the mock provider. Never
   run it without the user's approval.
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.

@@ -951,11 +951,19 @@ Tüm kararlar 2026-12-01 tarihlidir.
     ulaştığı kontrol edilir;
   - bütün gerçek çağrılar için 1 $ sınır vardır. Bütçeye sığmayan koşu başlatılmaz; başarısız bir koşu geçene kadar
     tekrarlanmaz;
+  - kullanımı bilinmeyen koşu (çağrı günlüğü yok, boş, bozuk ya da eksik; ya da Claude kullanımı tam bildirmemiş)
+    sıfır sayılmaz: ayrılan bütçesinin tamamı harcanmış sayılır ve yeni çağrı yapılmaz (kullanıcının sonraki isteği,
+    aynı gün);
   - modelin yanlış cevabı ile backend'in onu engellemesi ayrı raporlanır;
   - bir hata bulunursa önce anahtarsız kalıcı test eklenir, sonra düzeltilir.
 
-  Gerekçe: bütçe ve tekrar yasağı için kullanıcının hesabı kısıtlı ("maliyete çok çok dikkat et"). Diğer maddelerin
-  gerekçesi konuşulmadı.
+  Gerekçe (kullanıcı):
+  - Mevcut betik genişletildi, çünkü ayrı bir sistem aynı işi tekrar çıkarırdı.
+  - Beklenenler önceden yazıldı ki sonuca göre değiştirilmesin.
+  - Model ve backend ayrı raporlanır, çünkü modelin doğruluğu ile backend'in koruması ayrı şeylerdir.
+  - Önce anahtarsız test ve ücretsiz prova, çünkü hatalar ücretsiz yakalanmalı.
+  - Bütçe sınırı, tekrar yasağı ve bilinmeyen kullanımın sıfır sayılmaması: hesap kısıtlı ("maliyete çok çok dikkat
+    et").
 - **Claude'un notu:**
   - Gerçek bir 429, 529 ya da 5xx ucuza üretilemez. Bu durumlar yalnızca SDK'nın HTTP katmanı taklit edilerek test
     edildi (`ClaudeCallTest`).
