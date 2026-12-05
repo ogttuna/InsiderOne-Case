@@ -122,6 +122,7 @@ class CampaignReviewTest extends TestCase
         yield 'subject over 80' => [self::texts(subject: '{{city}} '.str_repeat('a', 72)), 'email.subject', 'en fazla 81 karakter'];
         yield 'unknown variable' => [self::texts(body: 'Kodun: {{discount_code}}'), 'email.body', 'desteklenmeyen değişken {{discount_code}}'];
         yield 'blank text' => [self::texts(subject: '   '), 'email.subject', 'boş olamaz.'];
+        yield 'text of Unicode spaces' => [self::texts(subject: "\u{00A0}\u{2003}\u{2028}"), 'email.subject', 'boş olamaz.'];
         yield 'missing field' => [['sms' => self::DRAFT['sms'], 'email' => ['subject' => 'Konu'], 'en' => self::DRAFT['en']], 'email.body', 'eksik.'];
     }
 
@@ -213,6 +214,19 @@ class CampaignReviewTest extends TestCase
             ['değerler yerleşince en fazla 168 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.'],
             $response->json('errors')['sms.text'],
         );
+        $this->assertSame('draft', $campaign->refresh()->status->value);
+    }
+
+    public function test_a_revision_whose_text_is_only_unicode_spaces_cannot_be_approved(): void
+    {
+        // Saved before such texts were taken as blank (a model answer of no-break spaces passed): the approval
+        // checks the texts again and refuses it, as an edit with the same text is refused.
+        $campaign = $this->campaign(draft: self::texts(sms: "\u{00A0}\u{2028}"));
+
+        $details = $this->getJson("/api/campaigns/{$campaign->id}")->assertOk();
+        $this->assertSame([false, ['invalid_draft']], [$details->json('data.approval.allowed'), $details->json('data.approval.blockers')]);
+        $response = $this->approve($campaign, 1)->assertUnprocessable()->assertJsonPath('code', 'invalid_draft');
+        $this->assertSame(['boş olamaz.'], $response->json('errors')['sms.text']);
         $this->assertSame('draft', $campaign->refresh()->status->value);
     }
 

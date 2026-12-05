@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Normalizer;
 
@@ -24,6 +25,16 @@ final class TextLength
         }
 
         return $length;
+    }
+
+    /**
+     * Blank: nothing left once Unicode spaces and invisible characters are trimmed. This is how every request is
+     * trimmed (Laravel's TrimStrings uses Str::trim), so a text from the model, an edit and a recipient's value are
+     * blank in exactly the same cases. PHP's trim() only knows ASCII spaces: a no-break space passed it.
+     */
+    public static function isBlank(?string $text): bool
+    {
+        return $text === null || Str::trim($text) === '';
     }
 
     public static function normalize(string $text): string

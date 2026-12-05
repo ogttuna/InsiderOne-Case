@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# Stages 8, 10 and 11 experiment (docs/PLAN.md, DECISIONS.md §17-§19): the whole demo dataset is sent by two
-# campaigns at once, through a provider that fails, answers 429, answers slowly and loses answers, while workers are
-# killed with SIGKILL and the app and the workers are restarted. Afterwards:
+# Stages 8, 10 and 11 experiment, with A/B variants and both languages (docs/PLAN.md, DECISIONS.md §17-§19, §25,
+# §26): the whole demo dataset is sent by two A/B campaigns at once, through a provider that fails, answers 429,
+# answers slowly and loses answers, while workers are killed with SIGKILL and the app and the workers are restarted.
+# Right after the approval every recipient's language is turned around (Turkish ⇄ English) and some withdraw their
+# SMS consent. Afterwards:
 #
 #   - every message is final, and none reached the provider twice (by key, and by campaign + address + channel);
-#   - the database and the provider agree: every "sent" message was accepted, no "failed" or "skipped" one was;
+#   - the database and the provider agree: every "sent" message was accepted, no "failed" or "skipped" one was, and
+#     what was accepted is the approved text, subject and address;
+#   - every message kept the language, variant, texts and address it was approved with: the language a person had at
+#     the approval, not the one after; the text of its variant in that language; one variant per person on every
+#     channel; the people of each group (channels × language) dealt evenly between A and B;
 #   - consent withdrawn after approval: no such message was accepted once calls already under way at that moment
 #     could have finished (consent is checked right before each call; GRACE seconds later nothing may arrive);
 #   - the provider never saw more than 100 calls on a channel within any one second (its own measurement).
+#
+# Settings: QUEUE_WORKERS and the PROVIDER_* rates below can be given in the environment, e.g. QUEUE_WORKERS=8
+# PROVIDER_FAIL_RATE=0.25 PROVIDER_LOSE_RATE=0.1 PROVIDER_SLOW_RATE=0.02.
 #
 # Usage, from the repository root (Docker running):
 #
@@ -15,7 +24,8 @@
 #
 # Records: every run keeps what it saw in storage/experiments/delivery-load/<UTC time>/ (not in git) before the stack
 # is removed, whether the checks pass or not: this output, the messages, jobs and failed jobs tables, the provider's
-# store (accepted messages and every call it received) and the logs of the app, the workers and the provider.
+# store (accepted messages and every call it received) and the logs of the app, the workers and the provider, and
+# the people and messages as they were at the approval.
 #
 # Safety: everything runs on the isolated end-to-end stack (compose.e2e.yaml, project campaign-composer-e2e), which
 # has its own database and provider volumes and is recreated from scratch here. Its services refuse to start unless
@@ -58,7 +68,7 @@ report() {
 finished() { sql "select count(*) filter (where status in ('sent','failed','skipped','unknown')) || '/' || count(*) from messages"; }
 save_records() {
     [ "$STARTED" = 1 ] || return 0
-    for table in messages jobs failed_jobs; do
+    for table in messages jobs failed_jobs load_people_at_approval load_messages_at_approval; do
         sql "copy (select * from $table order by id) to stdout with csv header" >"$RECORDS/$table.csv" 2>/dev/null || true
     done
     docker cp "$("${E2E[@]}" ps -aq mock-provider)":/data "$RECORDS/provider" >/dev/null 2>&1 || true
@@ -80,7 +90,7 @@ trap cleanup EXIT
 STARTED=1
 echo "isolated database: $(sql "select current_setting('cluster_name') || ' / ' || current_database()"); recipients: $(sql 'select count(*) from recipients')"
 
-step "2. Two campaigns that together cover everyone, approved through the API at the same moment"
+step "2. Two A/B campaigns that together cover everyone, approved through the API at the same moment"
 IDS=$(php_in_app <<'PHP' | tail -n 1
 <?php
 require 'vendor/autoload.php';
@@ -102,18 +112,34 @@ if ($cluster !== getenv('E2E_DB_CLUSTER') || $cluster === '' || DB::table('campa
     exit(2);
 }
 
+// The people as they are at the approval: the languages of their messages must be these, whatever happens later.
+DB::statement('create table load_people_at_approval as select id, locale, sms_consent, email_consent from recipients');
+
 $review = app(CampaignReview::class);
-// Turkish and English texts (Stage 17, DECISIONS.md §26): the demo data has English speakers too.
-$draft = new Content(
+// Two variants in Turkish and English (DECISIONS.md §25, §26). Every text starts with its variant ("A:" / "B:"), and
+// its language shows: Turkish texts say "yük deneyi", English ones "load experiment".
+$variantA = new Content(
     Draft::normalized(
-        'Merhaba {{first_name}}, bu bir yük deneyi mesajıdır.',
-        '{{first_name}}, yük deneyi',
-        "Merhaba {{first_name}} {{last_name}},\n{{city}} için yük deneyi e-postası.",
+        'A: Merhaba {{first_name}}, bu bir yük deneyi mesajıdır.',
+        'A: {{first_name}}, yük deneyi',
+        "A: Merhaba {{first_name}} {{last_name}},\n{{city}} için yük deneyi e-postası.",
     ),
     Draft::normalized(
-        'Hi {{first_name}}, this is a load experiment message.',
-        '{{first_name}}, load experiment',
-        "Hi {{first_name}} {{last_name}},\na load experiment email for {{city}}.",
+        'A: Hi {{first_name}}, this is a load experiment message.',
+        'A: {{first_name}}, load experiment',
+        "A: Hi {{first_name}} {{last_name}},\na load experiment email for {{city}}.",
+    ),
+);
+$variantB = new Content(
+    Draft::normalized(
+        'B: {{first_name}}, ikinci varyant: yük deneyi.',
+        'B: Yük deneyi, ikinci varyant',
+        "B: {{first_name}} {{last_name}}, {{city}} için ikinci varyant, yük deneyi.",
+    ),
+    Draft::normalized(
+        'B: {{first_name}}, second variant: load experiment.',
+        'B: Load experiment, second variant',
+        "B: {{first_name}} {{last_name}}, the second variant for {{city}}, load experiment.",
     ),
 );
 $ids = [];
@@ -121,7 +147,7 @@ foreach ([true, false] as $happened) {
     $rule = SegmentRule::fromArray(['conditions' => [
         ['type' => 'activity', 'event' => 'cart_add', 'happened' => $happened, 'within_days' => 365],
     ]]);
-    $ids[] = $review->create('Yük deneyi '.($happened ? 'A' : 'B'), $rule, $draft)->id;
+    $ids[] = $review->create('Yük deneyi '.($happened ? 'A' : 'B'), $rule, $variantA, $variantB)->id;
 }
 
 $base = 'http://localhost:8000/api/campaigns';
@@ -144,6 +170,17 @@ PHP
 read -r A B <<<"$IDS"
 APPROVED_AT=$(date +%s.%N)
 echo "campaigns $A and $B approved; messages: $(sql "select string_agg(channel || ' ' || n, ', ') from (select channel, count(*) n from messages group by channel order by channel) c")"
+echo "  by variant and language: $(sql "select string_agg(variant || '/' || language || ' ' || n, ', ') from (select variant, language, count(*) n from messages group by 1, 2 order by 1, 2) c")"
+
+# The messages as approved, to compare with at the end (texts and variants are written once, at the approval).
+sql "create table load_messages_at_approval as select id, campaign_id, recipient_id, channel, language, variant, subject, body, address, idempotency_key from messages"
+
+# Every recipient's language turned around right after the approval: English becomes Turkish, everything else
+# (Turkish, blank or unsupported) English. Already written messages must keep the language they were approved in.
+FLIPPED=$(sql "with changed as (update recipients set updated_at = now(), locale = case
+        when lower(split_part(translate(trim(coalesce(locale, '')), '_', '-'), '-', 1)) = 'en' then 'tr' else 'en-GB' end
+    returning id) select count(*) from changed")
+echo "language turned around for $FLIPPED recipients"
 
 # Withdraw SMS consent of the last recipients (their messages are sent last) right after the approval.
 read -r WITHDRAWN_IDS WITHDRAWN_AT <<<"$(sql "with last as (select distinct recipient_id from messages where channel = 'sms' order by recipient_id desc limit $WITHDRAWN),
@@ -192,6 +229,7 @@ require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
+use App\Enums\Language;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -229,8 +267,39 @@ foreach ([...$sentMissing->all(), ...$notSent->all()] as $key) {
     echo "      {$m->id} {$m->channel} {$m->status} attempts={$m->attempts} unknown=".json_encode($m->outcome_unknown)
         ." error=".json_encode($m->last_error).' provider='.json_encode($accepted[$key] ?? null)."\n";
 }
-$sameText = $messages->where('status', 'sent')->every(fn ($m) => $accepted[$m->idempotency_key]['body'] === $m->body && $accepted[$m->idempotency_key]['to'] === $m->address);
-$check('accepted text and address equal the approved message', $sameText);
+$sameText = $messages->where('status', 'sent')->every(fn ($m) => $accepted[$m->idempotency_key]['body'] === $m->body
+    && $accepted[$m->idempotency_key]['to'] === $m->address && ($accepted[$m->idempotency_key]['subject'] ?? null) === $m->subject);
+$check('accepted text, subject and address equal the approved message', $sameText);
+
+// Language, variant and texts: as approved, whatever changed in the people afterwards.
+$approved = DB::table('load_messages_at_approval')->get()->keyBy('id');
+$fields = ['campaign_id', 'recipient_id', 'channel', 'language', 'variant', 'subject', 'body', 'address', 'idempotency_key'];
+$changed = $messages->filter(fn ($m) => ! isset($approved[$m->id])
+    || array_diff_assoc(array_intersect_key((array) $m, array_flip($fields)), (array) $approved[$m->id]) !== []);
+$check('every message kept the language, variant, texts and address it was approved with',
+    $changed->isEmpty() && $approved->count() === $messages->count(), "{$approved->count()} at the approval, {$changed->count()} changed");
+$before = DB::table('load_people_at_approval')->pluck('locale', 'id');
+$now = DB::table('recipients')->pluck('locale', 'id');
+$turned = $before->filter(fn ($locale, $id) => Language::forLocale($locale) !== Language::forLocale($now[$id]))->count();
+$wrongLanguage = $messages->filter(fn ($m) => $m->language !== Language::forLocale($before[$m->recipient_id])->value);
+$check("each message is in its person's language at the approval, not the one after", $wrongLanguage->isEmpty() && $turned === $before->count(),
+    "{$turned} / {$before->count()} people's language turned around after the approval, {$wrongLanguage->count()} messages in another language");
+$marker = ['tr' => 'yük deneyi', 'en' => 'load experiment'];
+$wrongText = $messages->filter(fn ($m) => ! str_starts_with($m->body, strtoupper($m->variant).':')
+    || ! str_contains($m->body, $marker[$m->language])
+    || ($m->channel === 'email' && (! str_starts_with((string) $m->subject, strtoupper($m->variant).':') || ! str_contains(mb_strtolower((string) $m->subject), $marker[$m->language]))));
+$check("each text is its variant's, in its message's language", $wrongText->isEmpty(),
+    $messages->groupBy(fn ($m) => "{$m->variant}/{$m->language}")->map->count()->sortKeys()->map(fn ($n, $k) => "{$k} {$n}")->implode(', '));
+$variantsPerPerson = $messages->groupBy(fn ($m) => "{$m->campaign_id}|{$m->recipient_id}")->filter(fn ($g) => $g->pluck('variant')->unique()->count() > 1);
+$check('each person has one variant on every channel', $variantsPerPerson->isEmpty());
+// VariantSplit deals each group of people (same channels, same language) alternately: A and B differ by at most one.
+$groups = $messages->groupBy(fn ($m) => "{$m->campaign_id}|{$m->recipient_id}")
+    ->map(fn ($g) => ['campaign' => $g->first()->campaign_id, 'variant' => $g->first()->variant,
+        'group' => $g->pluck('channel')->sort()->implode('+').'/'.$g->first()->language])
+    ->groupBy(fn ($p) => "{$p['campaign']} {$p['group']}");
+$uneven = $groups->filter(fn ($people) => abs($people->where('variant', 'a')->count() - $people->where('variant', 'b')->count()) > 1);
+$check('the people of each group are dealt evenly between A and B', $uneven->isEmpty(),
+    $groups->map(fn ($people, $group) => "{$group} ".$people->where('variant', 'a')->count().'/'.$people->where('variant', 'b')->count())->implode(', '));
 $unknown = $messages->where('status', 'unknown');
 echo '      unknown outcome: '.$unknown->count().', of which the provider in fact accepted '.$unknown->keys()->intersect($accepted->keys())->count()."\n";
 

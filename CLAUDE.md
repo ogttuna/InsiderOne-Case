@@ -123,7 +123,9 @@ Hard limits (details in REQUIREMENTS):
 - Characters are counted with `App\Support\TextLength` (NFC + graphemes) and on screen with `lib/textLength.ts`;
   both are tested against `tests/Fixtures/text-length.json`. Limits are checked after each reachable recipient's
   values are filled in (`DraftChecker`); variables are only `{{first_name}}`, `{{last_name}}`, `{{city}}`
-  (`MessageTemplate`), and a blank value is reported, never replaced by a fallback.
+  (`MessageTemplate`), and a blank value is reported, never replaced by a fallback. Blank, for texts and values
+  alike, is `TextLength::isBlank` (`Str::trim`, as requests are trimmed): never PHP's `trim()`, which misses Unicode
+  spaces.
 - Campaigns change only through `App\Campaigns\CampaignReview` (DECISIONS §16): every edit names its
   `base_revision` and becomes a new, immutable revision; an approval names the revision and the reviewed
   `audience_version`, and passes only for the latest revision of a draft, when the audience is still exactly that
@@ -248,11 +250,17 @@ marked decided.
 - `make e2e`: the Playwright tests (`tests/e2e/`: delivery, campaign review incl. two tabs, audience change and other
   origins, unclear approval answers, scheduling, A/B variants, more campaigns than a page) on an isolated stack (`compose.e2e.yaml`, project `campaign-composer-e2e`, own
   volumes, removed afterwards). `tests/Experiments/delivery-load.sh`: the load, failure and crash experiment on the
-  same isolated stack; each run keeps its records in `storage/experiments/` (not in git).
+  same isolated stack, with two A/B campaigns, every recipient's language turned around and SMS consents withdrawn
+  after approval; it checks that the approved language, variant and texts were kept. Each run keeps its records in
+  `storage/experiments/` (not in git).
   `tests/Experiments/wrong-database.sh`: tries stale settings against a temporary database server; the e2e services
-  and PHPUnit must stop before writing. `tests/Experiments/claude-real.sh`: a few real, billed Claude calls on the
-  isolated stack (`CONFIRM_REAL_CLAUDE=1`; `TRIAL_MODE=fake` is a free rehearsal); never run it without the user's
-  approval.
+  and PHPUnit must stop before writing. `tests/Experiments/claude-real.sh`: the live Claude evaluation on the
+  isolated stack (`CONFIRM_REAL_CLAUDE=1`; `TRIAL_MODE=fake` is a free rehearsal). Scenarios, fixture people, expected
+  results and limits are written beforehand in `tests/Experiments/LiveEval/live-eval.json` and are not changed after a
+  real run; `LiveEval.php` checks the fixture, reserves each run's worst-case cost ($1 budget: a run that does not fit
+  is NOT RUN, nothing is repeated to pass) and judges the model and the backend separately. One run drives the browser
+  (`tests/e2e/real-claude.spec.ts`): A/B generation, an English edit, approval, delivery to the mock provider. Never
+  run it without the user's approval.
 - `make lint`, `format`, `analyse`, `check`: Pint, ESLint, Prettier, Larastan (level 8) and vue-tsc.
 - CI (`.github/workflows/ci.yml`, DECISIONS §23): `make check` and `make e2e` as two parallel jobs on every push and
   pull request, from a fresh clone and without secrets. Tests must not depend on local state: a fresh clone has no

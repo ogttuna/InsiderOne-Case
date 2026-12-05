@@ -186,6 +186,13 @@ class GenerationEndpointTest extends TestCase
         yield 'no English texts' => [['sms' => $valid['sms'], 'email' => $valid['email']], '`en` eksik'];
         yield 'English field missing' => [[...$valid, 'en' => ['sms' => $valid['en']['sms'], 'email' => ['body' => 'Body']]], '`en.email.subject` eksik'];
         yield 'blank English SMS' => [self::draft('Merhaba', 'Konu', 'Gövde', self::english(' ', 'Subject', 'Body')), '`en.sms.text` boş olmayan bir metin olmalı'];
+        // Blank as the request trimming sees it (Str::trim): Unicode spaces and invisible characters too, so a text
+        // the edit screen could never save is never saved from the model either.
+        yield 'SMS of no-break spaces' => [self::draft("\u{00A0}\u{00A0}", 'Konu', 'Gövde'), '`sms.text` boş olmayan bir metin olmalı'];
+        yield 'English body of a line separator and a zero-width space' => [
+            self::draft('Merhaba', 'Konu', 'Gövde', self::english('Hi', 'Subject', "\u{2028}\u{200B}")),
+            '`en.email.body` boş olmayan bir metin olmalı',
+        ];
         yield 'unknown variable' => [self::draft('Merhaba {{first_name}}, kodun {{discount_code}}', 'Konu', 'Gövde'), '{{discount_code}}'];
 
         // 148 more characters after the names: "Ayşe Yılmaz" gives 160, "Mehmet Demir" 161. The family emoji is five
@@ -206,9 +213,10 @@ class GenerationEndpointTest extends TestCase
         ];
     }
 
-    public function test_a_blank_value_is_reported_with_a_count_and_left_empty_not_an_error(): void
+    #[DataProvider('blankValues')]
+    public function test_a_blank_value_is_reported_with_a_count_and_left_empty_not_an_error(string $blank): void
     {
-        DB::table('recipients')->where('external_ref', 'ref-K1')->update(['first_name' => '  ']);
+        DB::table('recipients')->where('external_ref', 'ref-K1')->update(['first_name' => $blank]);
         (new FakeClaude(
             ExampleBrief::answer(),
             self::draft('Merhaba {{first_name}}!', '{{first_name}}, sepetin seni bekliyor', 'Merhaba {{last_name}}'),
@@ -223,6 +231,18 @@ class GenerationEndpointTest extends TestCase
             ['channel' => 'email', 'field' => 'first_name', 'recipients' => 1],
         ], $done['checks']['missing_values']);
         $this->assertSame('Merhaba {{first_name}}!', $done['draft']['sms']['text'], 'no fallback text is put in');
+    }
+
+    /**
+     * Blank by the same definition as the texts (Str::trim); the value is still put in as it is, never replaced.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function blankValues(): iterable
+    {
+        yield 'ASCII spaces' => ['  '];
+        yield 'a no-break space' => ["\u{00A0}"];
+        yield 'an em space and a zero-width space' => ["\u{2003}\u{200B}"];
     }
 
     /**

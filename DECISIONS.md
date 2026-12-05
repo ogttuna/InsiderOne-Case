@@ -442,7 +442,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     endpoint'i, her adımda kontrol). Önerildi; kullanıcı istemedi, bu sınırlarla devam edildi (2026-12-03).
 - **Durum:** Mock LLM ile uygulandı, doğrulandı (PLAN Aşama 6 kanıtı). Gerçek Claude ile aynı akış doğrulandı
   (2026-12-03, tek deneme: örnek brief'ten kayıtlı kampanya 8,1 sn'de; PLAN Aşama 9 kanıtı). Sonradan eklenen A/B
-  (§25) ve iki dil (§26) istemleri gerçek Claude ile denenmedi.
+  (§25) ve iki dil (§26) istemleri 2026-12-05'teki canlı değerlendirmede gerçek Claude ile denendi (§20).
 
 ## 16. Kampanya kaydı, düzenleme, önizleme, onay ve erişim (Aşama 7; Ö-06, Ö-08, Ö-09, Ö-18, Ö-20, Ö-28)
 
@@ -499,6 +499,19 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - 422 `no_reachable_recipients`: kitlede ulaşılabilen kimse yok.
   - **Tek kontrol.** Modelin taslağı, her düzenleme, canlı önizleme ve onay aynı `DraftChecker` kontrolünden
     geçer: boş metin, değişkenler ve değerler yerleşince 160 / 80. Boş metin kontrolü bu aşamada eklendi.
+    - **Boş metin ve boş değer (teslim provası, 2026-12-05).** Codex'in bağımsız incelemesi (kullanıcı yaptırdı,
+      kaynak `fec3430`) bir hata buldu: modelden yalnızca Unicode boşlukları (ör. U+00A0, U+2003, U+2028) gelince
+      taslak kaydediliyor ve onaylanabiliyordu. Aynı metin düzenlemede 422 alıyordu. Hata bizim kodumuzda da
+      testle gösterildi.
+      - Karar (kullanıcı): Üretimde ve düzenlemede aynı doğrulama çalışır. Kişiselleştirme değerleri de aynı tanımla
+        kontrol edilir, ama mevcut davranış korunur: eksik alan gösterilir, otomatik yedek metin eklenmez, girişe
+        engel konmaz.
+      - Tanım (Claude önerdi; kullanıcı "saydığın düzeltmeleri yap" diyerek onayladı): Unicode boşluklar ve görünmez
+        karakterler kırpılınca hiçbir şey kalmıyorsa metin boştur (`TextLength::isBlank`, Laravel'in `Str::trim`'i).
+        Düzeltmeden önce kaydedilmiş böyle bir revizyon onayda yeniden kontrol edilir ve reddedilir.
+      - Claude'un notu: Her isteği kırpan `TrimStrings` de `Str::trim` kullanır. Bu yüzden model yanıtı, düzenleme
+        ve alıcının değeri aynı durumlarda boş sayılır. PHP'nin `trim()`'i yalnızca ASCII boşlukları tanıdığı için
+        hata oluşmuştu.
   - **Onay şartları.** Hepsi aynı transaction'da, kampanya satırı kilitliyken kontrol edilir:
     - kampanya taslak durumunda;
     - istenen revizyon son kaydedilen revizyon;
@@ -930,6 +943,19 @@ Tüm kararlar 2026-12-01 tarihlidir.
     sabitler. İzole e2e yığını (`compose.e2e.yaml`) `.env` ne derse desin sahte servisle çalışır. Gerçek mod
     yalnızca `tests/Experiments/claude-real.sh` ile açılır; bu betik `CONFIRM_REAL_CLAUDE=1` olmadan çalışmaz.
     İzole yığın günlüğünü artık geliştirme günlük dosyasına değil, konteyner çıktısına yazar.
+- **Karar (kullanıcı, 2026-12-05): canlı değerlendirme (Aşama 18).** Codex'in önerdiği canlı Claude değerlendirmesi
+  yapılır:
+  - mevcut deneme betiği (`claude-real.sh`) genişletilir, ayrı bir test sistemi kurulmaz;
+  - beklenen sonuçlar koşudan önce yazılır (`tests/Experiments/LiveEval/live-eval.json`), koşu izole ortamda yapılır;
+  - bir A/B kampanyası tarayıcıda üretilir, İngilizce metni düzenlenir ve mock provider'a doğru dil ve varyantla
+    ulaştığı kontrol edilir;
+  - bütün gerçek çağrılar için 1 $ sınır vardır. Bütçeye sığmayan koşu başlatılmaz; başarısız bir koşu geçene kadar
+    tekrarlanmaz;
+  - modelin yanlış cevabı ile backend'in onu engellemesi ayrı raporlanır;
+  - bir hata bulunursa önce anahtarsız kalıcı test eklenir, sonra düzeltilir.
+
+  Gerekçe: bütçe ve tekrar yasağı için kullanıcının hesabı kısıtlı ("maliyete çok çok dikkat et"). Diğer maddelerin
+  gerekçesi konuşulmadı.
 - **Claude'un notu:**
   - Gerçek bir 429, 529 ya da 5xx ucuza üretilemez. Bu durumlar yalnızca SDK'nın HTTP katmanı taklit edilerek test
     edildi (`ClaudeCallTest`).
@@ -938,9 +964,15 @@ Tüm kararlar 2026-12-01 tarihlidir.
     bakmak gerekir.
   - Yapılandırılmış çıktıda şema ilk istekte derlenir, sonra bir süre önbellekte kalır. İlk isteğin daha yavaş
     olması beklenir.
+  - Kullanıcı "1 dolar taban" dedi; bunu bütün gerçek çağrılar için üst sınır olarak okudum. Kullanıcıya ayrıca
+    sorulmadı, raporda söylendi.
+  - Canlı değerlendirmede her koşudan önce en kötü durumun maliyeti ayrılır: koşunun yapabileceği her çağrı (yalnızca
+    kitle çağrısı beklenen koşularda içerik çağrısı da), iki deneme, tam girdi ve `max_tokens`. Harcanan, koşu başına
+    ayrılanın yüzde 2–7'si oldu. On koşu bir örnektir; modelin ne sıklıkla hata yaptığını ölçmez.
 - **Durum:** Uygulandı, doğrulandı. Anahtarsız testler ve uydurma anahtarla gerçek API (2026-12-02); gerçek
   anahtarla tek deneme (2026-12-03): sekiz kontrolün hepsi geçti, en az 0,0359 $ (PLAN Aşama 9 kanıtı). Token
-  sınırları bu denemeden sonra şimdilik değiştirilmedi (Ö-21).
+  sınırları bu denemeden sonra şimdilik değiştirilmedi (Ö-21). Canlı değerlendirme (2026-12-05): 10 koşu ve 16
+  çağrının hepsi beklenen sonucu verdi, yaklaşık 0,109 $ (PLAN Aşama 18 kanıtı).
 
 ## 21. Metrics ve health (Aşama 12; Ö-16, Ö-17)
 
@@ -1270,9 +1302,13 @@ Tüm kararlar 2026-12-01 tarihlidir.
     (2 SMS, 1 e-posta), B'ye 1 kişi (0 SMS, 1 e-posta) düşer.
   - Mock provider açılma ve tıklama bildirmediği için hangi varyantın daha iyi olduğu ölçülemez. Ekran bunu söyler.
   - Varyant sayısı ikidir ve oran yarı yarıyadır; ayarlanamaz.
-- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 16 kanıtı). İki varyantı isteyen
-  prompt ve şema gerçek Claude ile denenmedi: kullanıcı ücretli çağrı yapılmamasını istedi. Gerçek modelle bu kısım
-  doğrulanmış değildir.
+- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 16 kanıtı). Gerçek Claude
+  ile canlı değerlendirmede denendi (2026-12-05, §20; PLAN Aşama 18 kanıtı). A/B üç kez üretildi: ikisi kayıtlı
+  kampanya oldu, biri yalnızca içerik çağrısıydı. Dört metin kümesi her seferinde tamamlandı, sınırlar içinde kaldı
+  ve brief'teki oranı ve kodu taşıdı. Tarayıcıda onaylanan kampanyanın 11 mesajı provider'a kişinin varyantıyla
+  ulaştı; B'nin düzenlenen İngilizce SMS'i düzenlenmiş haliyle gitti. Daha önce kullanıcının yaptırdığı bağımsız
+  Codex incelemesi de (2026-12-04) A/B ve iki dili gerçek Claude ile denemişti; o Codex'in koşusudur, kanıtları bu
+  repoda değil.
 
 ## 26. Kullanıcının diline göre içerik (Aşama 17; Ö-32, B-3)
 
@@ -1329,9 +1365,11 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - İki dili her zaman yazmak, gerçek Claude'da içerik çağrısının çıktı token'ını yaklaşık iki katına çıkarır.
     Gerçek Claude ile bu aşamada deneme yapılmadı; prompt ve şema yalnızca sahte servisle denendi.
   - Dil sayısı sabittir. Yeni bir dil enum'a, revizyon kolonlarına, şemaya ve ekrana eklenmelidir.
-- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 17 kanıtı). İki dili isteyen
-  prompt ve şema gerçek Claude ile denenmedi: kullanıcı ücretli çağrı yapılmamasını istedi. Gerçek modelle bu kısım
-  doğrulanmış değildir.
+- **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 17 kanıtı). Gerçek Claude ile
+  canlı değerlendirmede denendi (2026-12-05, §20; PLAN Aşama 18 kanıtı). Yedi içerik üretiminin hepsinde Türkçe ve
+  İngilizce metin tamamlandı; İngilizce yazılmış bir brief de vardı. Teslimde dili `en-GB`, `en-US` ve `en` olan kişiler
+  İngilizce, Türkçe kişiler Türkçe metni aldı. Codex'in önceki koşusu da (2026-12-04) iki dili denemişti; kanıtları
+  bu repoda değil.
 
 ## Gerekçesi netleştirilecekler
 

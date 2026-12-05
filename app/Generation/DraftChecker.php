@@ -46,7 +46,7 @@ final class DraftChecker
         $problems = [];
 
         foreach ($draft->fields() as $field => $text) {
-            if (trim($text) === '') {
+            if (TextLength::isBlank($text)) {
                 $problems[] = ['field' => $field, 'message' => 'boş olamaz.'];
             }
 
@@ -139,7 +139,7 @@ final class DraftChecker
         foreach ($variables as $variable) {
             $blank = count(array_filter(
                 $recipients,
-                fn (array $values): bool => trim((string) ($values[$variable] ?? '')) === '',
+                fn (array $values): bool => TextLength::isBlank($values[$variable] ?? null),
             ));
 
             if ($blank > 0) {

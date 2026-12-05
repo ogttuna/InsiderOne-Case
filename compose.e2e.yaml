@@ -79,6 +79,8 @@ services:
             # Set only by tests/Experiments/claude-real.sh (real or fake): runs tests/e2e/real-claude.spec.ts.
             E2E_CLAUDE_TRIAL: ${E2E_CLAUDE_TRIAL:-}
             E2E_RECORDS: ${E2E_RECORDS:-}
+            E2E_LIVE_RUN: ${E2E_LIVE_RUN:-}
+            E2E_LIVE_BRIEF: ${E2E_LIVE_BRIEF:-}
         volumes:
             - .:/var/www/html
         command: ["npx", "playwright", "test"]

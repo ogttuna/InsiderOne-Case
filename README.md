@@ -4,10 +4,10 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–17 tamamlandı; Aşama 18 (teslim provası) sürüyor. Çekirdek akış:
+> **Durum:** Aşama 0–18 tamamlandı. Çekirdek akış:
 > - kitle kuralı ve sayımı;
-> - Claude ile kitle ve içerik üretimi (varsayılan sahte servis; gerçek anahtarla tek deneme turu 2026-12-03, en az
->   0,0359 $);
+> - Claude ile kitle ve içerik üretimi (varsayılan sahte servis; gerçek anahtarla iki deneme turu: 2026-12-03, en az
+>   0,0359 $; teslimden önce canlı değerlendirme, 2026-12-05, yaklaşık 0,109 $);
 > - taslağın kaydı, düzenlenmesi, önizlenmesi ve incelenen kitleye bağlı onayı;
 > - kuyruk üzerinden mock provider'a gönderim, yeniden deneme ve kanal başına hız sınırı (saniyede en çok 100; ayarla
 >   yükseltilemez);
@@ -22,7 +22,8 @@ kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claud
 > - kullanıcının diline göre içerik (B-3): Claude her içeriği Türkçe ve İngilizce yazar; her alıcı kayıtlı diline göre
 >   birini alır, dili boş ya da desteklenmiyorsa Türkçe. Önizleme kişinin alacağı dili gösterir (§26).
 >
-> A/B ve iki dil istemleri yalnızca sahte Claude servisiyle doğrulandı; gerçek Claude ile henüz denenmedi.
+> A/B ve iki dil istemleri sahte Claude servisiyle test edildi; teslimden önce 1 $ sınırlı canlı değerlendirmede
+> gerçek Claude ile de denendi (aşağıda).
 > Yetişmeyenler ve bilinen sınırlamalar aşağıdaki [Durum](#durum) bölümünde, aşamalar ve kanıtları
 > [docs/PLAN.md](docs/PLAN.md) dosyasında.
 
@@ -256,10 +257,10 @@ denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10, 11, 15 ve 16
 | Atomik kuyruk                           | `make test` (`QueueAtomicityTest`)                                                                                                              |
 | Worker çökmesi (SIGKILL)                | `tests/Experiments/worker-crash.sh [tries]`                                                                                                     |
 | Streaming (sahte Claude servisi ile)    | Deney sayfası Aşama 6'da gerçek üretim ekranı gelince kaldırıldı; sonuçları PLAN Aşama 3'te                                                     |
-| Gönderim: yük, hata, çökme, hız sınırı  | `tests/Experiments/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tamamı, iki kampanya; kayıtları `storage/experiments/`'te kalır)    |
+| Gönderim: yük, hata, çökme, hız sınırı, A/B ve dil  | `tests/Experiments/delivery-load.sh` (ayrı ve geçici yığında, demo verisinin tamamı, iki A/B kampanyası; onaydan sonra herkesin dili tersine çevrilir ve SMS izinleri geri çekilir; worker'lar SIGKILL ile öldürülür, app ve worker'lar yeniden başlar. Onaylanan dil, varyant ve metnin korunduğunu da kontrol eder. Ayarlar ortam değişkeniyle: `QUEUE_WORKERS=8 PROVIDER_FAIL_RATE=0.25 …`. Kayıtları `storage/experiments/`'te kalır) |
 | Zamanlanmış gönderim ve yeniden başlatma | `tests/Experiments/scheduled-restart.sh` (ayrı ve geçici yığında; 90 sn sonrasına planlanan kampanya, saatinden önce bütün yığın kapatılıp açılır; kayıtları `storage/experiments/`'te kalır). `AB=1` ile A/B kampanyası: varyantların yeniden başlatmadan sonra değişmediği ve provider'a her mesajın kendi varyantıyla ulaştığı da kontrol edilir |
 | Yanlış veritabanına giden eski ayarlar  | `tests/Experiments/wrong-database.sh` (geçici bir veritabanı sunucusunda; uçtan uca servisler ve testler yazmadan durmalı)                       |
-| Gerçek Claude (ücretli, birkaç kısa çağrı) | `CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh` (ayrı ve geçici yığında; `.env`'deki anahtarla). Her denemeyi beklenen sonuçla karşılaştırır, biri tutmazsa FAIL yazar ve 1 ile çıkar; kayıtlar her durumda `storage/experiments/claude-real/` altında kalır. Token'ları ve tahmini maliyeti yazar; Claude'un bildirmediği token'ı "?" gösterir, toplamı o zaman "en az" diye verir. Ücretsiz prova: `TRIAL_MODE=fake` |
+| Gerçek Claude: canlı değerlendirme (ücretli, 1 $ sınırlı) | `CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh` (ayrı ve geçici yığında; `.env`'deki anahtarla). Beklenen sonuçları önceden yazılmış 8 senaryo, 10 koşu (`tests/Experiments/LiveEval/live-eval.json`). Bir koşu tarayıcıda A/B kampanyası üretir, B'nin İngilizce SMS'ini düzenler, onaylar ve mock provider'a kişinin dili ve varyantıyla ulaştığını kontrol eder. Her koşudan önce en kötü maliyeti ayırır; bütçeye sığmayanı başlatmaz (NOT RUN), hiçbir koşuyu tekrarlamaz. Model ve backend sonucunu ayrı yazar; tutmayan koşuda FAIL yazar ve 1 ile çıkar. Kayıtlar `storage/experiments/claude-real/` altında. Ücretsiz prova: `TRIAL_MODE=fake`; daha düşük bütçe: `LIVE_EVAL_BUDGET_USD` |
 
 ## Durum
 
@@ -270,9 +271,12 @@ Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryola
 
 **Yetişmeyenler ve bilinen sınırlamalar:**
 
-- Gerçek Claude ile tek bir deneme turu yapıldı (2026-12-03, Aşama 9). Sonradan eklenen A/B ve iki dil istemleri
-  gerçek Claude ile henüz denenmedi, yalnızca sahte servisle sınandı; kullanıcı ücretli çağrı yapılmamasını istedi
-  ([DECISIONS.md](DECISIONS.md) §25, §26).
+- Gerçek Claude ile iki deneme turu yapıldı: Aşama 9'da (2026-12-03) ve teslimden önce canlı değerlendirmede
+  (2026-12-05). Canlı değerlendirmede 10 koşu ve 16 çağrının hepsi beklenen sonucu verdi (yaklaşık 0,109 $). Her
+  senaryo bir kez, ikisi önceden kararlaştırılmış birer tekrarla koştu. Bu bir örnektir; modelin ne sıklıkla hata
+  yaptığını ölçmez ([docs/PLAN.md](docs/PLAN.md) Aşama 18, [DECISIONS.md](DECISIONS.md) §20). Kullanıcının
+  yaptırdığı bağımsız Codex incelemesi de (2026-12-04) A/B ve iki dili gerçek Claude ile denemişti; o Codex'in
+  koşusudur, kanıtları bu repoda değil.
 - Gerçek bir 429, 529 ya da 5xx Claude hatası üretilemedi; bu durumlar SDK'nın HTTP katmanı taklit edilerek test
   edildi (§20).
 - Yük deneyinin 3. çalıştırmasındaki hatanın nedeni bulunamadı (§18).
@@ -280,5 +284,6 @@ Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryola
 - A/B sonuçları yalnızca teslim sonuçlarıdır; mock provider açılma ve tıklama bildirmez (§25).
 - Arayüz ekran okuyucuyla ve gerçek bir mobil cihazda denenmedi (§22).
 - Oturum açma yoktur; uygulama yalnızca bu makineden erişilir (§16).
-- Oturum export'ları eksik: Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu hiçbir export'ta yok; Aşama 15–18'in oturumu
-  henüz eklenmedi ([ai-sessions/README.md](ai-sessions/README.md)).
+- Oturum export'ları: Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu hiçbir `/export`'ta yoktu; son oturumun
+  `/export`'tan sonraki kısmı (canlı değerlendirme) da yoktu. Bu iki kısım gerçek yerel oturum kaydından çıkarıldı ve
+  öyle etiketlendi (05, 07); diğerleri `/export`'larda ([ai-sessions/README.md](ai-sessions/README.md)).

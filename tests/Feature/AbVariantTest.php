@@ -158,6 +158,10 @@ class AbVariantTest extends TestCase
             ['a' => [...self::A, 'sms' => ['text' => '{{code}}']], 'b' => self::B],
             'A varyantı · Türkçe SMS',
         ];
+        yield "variant B's English subject of an em space" => [
+            ['a' => self::A, 'b' => [...self::B, 'en' => [...self::B['en'], 'email' => ['subject' => "\u{2003}", 'body' => 'Body']]]],
+            '`b.en.email.subject` boş olmayan bir metin olmalı.',
+        ];
         yield 'variant B without English texts' => [
             ['a' => self::A, 'b' => ['sms' => self::B['sms'], 'email' => self::B['email']]],
             '`b.en` eksik.',
@@ -196,19 +200,117 @@ class AbVariantTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors(['b']);
     }
 
-    public function test_an_ab_campaign_is_approved_only_when_both_variants_pass(): void
+    /**
+     * @param  array{sms: array{text: string}, email: array{subject: string, body: string}, en: array{sms: array{text: string}, email: array{subject: string, body: string}}}  $b
+     * @param  array<string, string>  $k1  changes to K1's record
+     */
+    #[DataProvider('variantsOverTheLimit')]
+    public function test_an_ab_campaign_is_approved_only_when_both_variants_pass(array $b, array $k1, string $field, string $message): void
     {
         $this->seed(ReferenceAudienceSeeder::class);
-        // Variant B fits on its own but not once "Mehmet Demir" is filled in.
-        $campaign = $this->abCampaign(b: [...self::B, 'sms' => ['text' => str_repeat('z', 155).' {{first_name}}']]);
+        if ($k1 !== []) {
+            DB::table('recipients')->where('email', 'k1@example.com')->update($k1);
+        }
+        $campaign = $this->abCampaign(b: $b);
 
+        // Variant A passes in both languages; only B's one text is reported, and it blocks the approval.
         $details = $this->getJson("/api/campaigns/{$campaign->id}")->assertOk();
         $this->assertSame([false, ['invalid_draft']], [$details->json('data.approval.allowed'), $details->json('data.approval.blockers')]);
         $this->assertSame([], $details->json('data.checks.problems'));
-        $this->assertSame('sms.text', $details->json('data.checks_b.problems.0.field'));
+        $this->assertSame([['field' => $field, 'message' => $message]], $details->json('data.checks_b.problems'));
 
-        $this->approve($campaign)->assertUnprocessable()->assertJsonStructure(['errors' => ['b.sms.text']]);
+        $this->approve($campaign)->assertUnprocessable()->assertJsonPath('errors', ["b.{$field}" => [$message]]);
         $this->assertDatabaseEmpty('messages');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, string>, string, string}>
+     */
+    public static function variantsOverTheLimit(): iterable
+    {
+        // Fits on its own and for "Ayşe", but not once "Mehmet" is filled in.
+        yield "Turkish B's SMS" => [
+            [...self::B, 'sms' => ['text' => str_repeat('z', 155).' {{first_name}}']],
+            [],
+            'sms.text',
+            'değerler yerleşince en fazla 162 karakter oluyor (sınır 160); 1 / 2 alıcıda sınırı aşıyor.',
+        ];
+        // Only K1 gets English, and K1's long name pushes only B's English SMS over 160: 140 + 1 + 21 = 162. The
+        // other three texts, which K1's name also goes into, still fit.
+        yield "English B's SMS, for one English speaker's long name" => [
+            [...self::B, 'en' => [...self::B['en'], 'sms' => ['text' => str_repeat('z', 140).' {{first_name}}']]],
+            ['locale' => 'en-GB', 'first_name' => 'Maximiliana-Alexandra'],
+            'en.sms.text',
+            'değerler yerleşince en fazla 162 karakter oluyor (sınır 160); 1 / 1 alıcıda sınırı aşıyor.',
+        ];
+    }
+
+    /**
+     * @param  'cut'|'max_tokens'  $ending
+     */
+    #[DataProvider('unfinishedAnswers')]
+    public function test_an_ab_answer_that_stops_in_its_last_english_field_saves_nothing(string $ending): void
+    {
+        $this->seed(ReferenceAudienceSeeder::class);
+        // The last field written is variant B's English email body. Cut inside it, or whole but stopped at
+        // max_tokens: either way the answer is not finished.
+        $answer = FakeClaude::json(['a' => self::A, 'b' => self::B]);
+        if ($ending === 'cut') {
+            $answer = substr($answer, 0, (int) strrpos($answer, '{{last_name}}.'));
+        }
+        (new FakeClaude(ExampleBrief::answer(), $answer, $ending))->bind($this->app);
+
+        $events = $this->events($this->postJson('/api/generations', ['brief' => self::BRIEF, 'ab_test' => true]));
+
+        // That field was already on screen, then the generation failed and nothing was saved.
+        $last = array_pop($events);
+        $this->assertIsArray($last);
+        $this->assertSame(['error', 'incomplete'], [$last['type'], $last['code'] ?? null]);
+        $deltas = array_filter($events, fn (array $event): bool => $event['type'] === 'delta'
+            && [$event['variant'], $event['language'], $event['field']] === ['b', 'en', 'email.body']);
+        $this->assertStringStartsWith('B body, {{first_name}}', implode('', array_column($deltas, 'text')));
+        $this->assertNotContains('done', array_column($events, 'type'));
+        $this->assertDatabaseEmpty('campaigns');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unfinishedAnswers(): iterable
+    {
+        yield 'connection cut inside the field' => ['cut'];
+        yield 'whole answer, stopped at max_tokens' => ['max_tokens'];
+    }
+
+    public function test_a_single_reachable_person_gets_variant_a_on_both_channels_and_b_is_reported_empty(): void
+    {
+        $this->seed(ReferenceAudienceSeeder::class);
+        // Only K1 (both channels, English) is left to reach.
+        DB::table('recipients')->where('email', 'k1@example.com')->update(['locale' => 'en-US']);
+        DB::table('recipients')->where('email', 'k2@example.com')->update(['sms_consent' => false]);
+        DB::table('recipients')->where('email', 'k3@example.com')->update(['email_consent' => false]);
+        $campaign = $this->abCampaign();
+
+        $this->assertSame(
+            ['a' => ['people' => 1, 'sms' => 1, 'email' => 1], 'b' => ['people' => 0, 'sms' => 0, 'email' => 0]],
+            $this->getJson("/api/campaigns/{$campaign->id}")->json('data.split'),
+        );
+        $this->approve($campaign)->assertOk();
+        $this->workUntilDelivered();
+
+        // One person, two messages, both variant A in English.
+        $this->assertSame(['en', 'en'], Message::query()->pluck('language')->all());
+        $this->assertSame(['a', 'a'], Message::query()->pluck('variant')->all());
+        $accepted = array_column($this->provider->accepted, 'body', 'to');
+        $this->assertSame(['+9990000000001' => 'A: Hi Ayşe, your cart is waiting!', 'k1@example.com' => "A body, Ayşe.\nİstanbul"], $accepted);
+
+        // Variant B is reported with nobody in it: zeros, not missing.
+        $delivery = $this->getJson("/api/campaigns/{$campaign->id}/delivery")->json('data');
+        $this->assertSame('done', $delivery['state']);
+        $this->assertSame([1, 2, 2], [$delivery['variants']['a']['people'], $delivery['variants']['a']['total'], $delivery['variants']['a']['sent']]);
+        $b = $delivery['variants']['b'];
+        $this->assertSame([0, 0, 0, 0], [$b['people'], $b['total'], $b['sent'], $b['failed']]);
+        $this->assertSame([0, 0], [$b['channels']['sms']['total'], $b['channels']['email']['total']]);
     }
 
     public function test_the_review_screen_shows_the_split_and_which_variant_a_previewed_person_gets(): void

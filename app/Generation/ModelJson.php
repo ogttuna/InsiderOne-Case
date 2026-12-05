@@ -2,6 +2,7 @@
 
 namespace App\Generation;
 
+use App\Support\TextLength;
 use JsonException;
 
 /**
@@ -86,7 +87,7 @@ final class ModelJson
      */
     public static function isText(mixed $value, string $path, array &$problems): bool
     {
-        if (! is_string($value) || trim($value) === '') {
+        if (! is_string($value) || TextLength::isBlank($value)) {
             $problems[] = "`{$path}` boş olmayan bir metin olmalı.";
 
             return false;

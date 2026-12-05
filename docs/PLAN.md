@@ -45,7 +45,7 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ✅    |
 | 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ✅    |
 | 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ✅    |
-| 18    | Teslim provası                                                         | G · Teslim                             | 🔄    |
+| 18    | Teslim provası                                                         | G · Teslim                             | ✅    |
 
 Sıranın kimden geldiği ve gerekçesi [DECISIONS.md](../DECISIONS.md) §11'dedir.
 
@@ -1325,7 +1325,7 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
 
 ## G · Teslim
 
-### Aşama 18 · Teslim provası 🔄
+### Aşama 18 · Teslim provası ✅
 
 **Amaç:** Değerlendiricinin göreceği durumu temiz bir ortamda baştan sona denemek.
 
@@ -1375,7 +1375,7 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı).
 - [x] Ağsız test (AI-15, 2026-12-04): konteynerler internete çıkamazken `make test` geçti (PHPUnit 267, Vitest
       68); `api.anthropic.com:443`'e bağlantı testlerden önce ve sonra zaman aşımına uğradı.
-- [ ] `grep` taramasında repoda ve `ai-sessions/` dizininde key ya da kişisel bilgi çıkmıyor. Her çalışma
+- [x] `grep` taramasında repoda ve `ai-sessions/` dizininde key ya da kişisel bilgi çıkmıyor. Her çalışma
       oturumunun export'u mevcut.
       - Tarama (2026-12-04, `ai-sessions/README.md`'deki komutlar ve repoda `git grep`): gerçek anahtar yok; tek
         eşleşme `claude-real.sh`'teki uydurma anahtar. E-postalar `example.com` örnekleri. `/home/` eşleşmeleri
@@ -1383,12 +1383,32 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
         reponun kendi GitHub adresinde geçiyor.
       - Yeniden tarama (2026-12-04, Aşama 18 sonu): aynı sonuç. E-posta eşleşmeleri paket yazarları (`composer.lock`,
         export'lardaki araç çıktıları) ve `example.com` örnekleri; kullanıcının adı ve e-postası geçmiyor.
+      - Yeniden tarama (2026-12-05, 05 eklendikten sonra): aynı sonuç. Gerçek anahtar ve `.env` yok; kullanıcının adı
+        ve e-postası geçmiyor; kullanıcı adı yalnızca reponun GitHub adresinde.
       - Export'ların kapsamı (2026-12-04): Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı export'larda
-        arandı. Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu (1 Aralık 18:09 – 2 Aralık 16:28, TSİ) hiçbir export'ta
-        yok; `ai-sessions/README.md`'ye yazıldı. Aşama 15–18'in oturumu (bu oturum) henüz export edilmedi.
+        arandı. Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu hiçbir export'ta yoktu.
+      - Bu aralık 2026-12-05'te gerçek yerel oturum kaydından çıkarıldı (kullanıcının açıklamasıyla: kayıtlı konuşma
+        çıkarılabilir, kaydı olmayan yazılamaz): `ai-sessions/05-veri-kitle-uretim-onay-yerel-kayit.txt`. Başında
+        /export olmadığı yazılı; 12 kullanıcı mesajının hepsi içinde. Tarama: anahtar yok; e-postalar `example.com`;
+        kullanıcı adı yalnızca reponun GitHub adresinde.
+      - Aşama 15–18'in oturumu kullanıcının `/export`'uyla alındı (2026-12-05):
+        `ai-sessions/06-zamanlama-ab-dil-ve-teslim-provasi.txt`. Yerel kayıttaki her kullanıcı mesajı artık bir
+        dosyada; yalnızca 06'yı taşıma isteği export'tan sonra geldi.
+      - 06'nın temizliği ve taranması (2026-12-05): kullanıcı adını içeren 10 yerel yol ve e-posta adresinin bir
+        parçası değiştirildi. Anahtar, telefon numarası ya da ad çıkmadı; e-postalar `example.com` örnekleri;
+        kullanıcı adı yalnızca reponun GitHub adresinde.
+      - 06'nın `/export`'undan sonraki kısım (06'nın taşınması ve canlı değerlendirme) 2026-12-05'te yerel oturum
+        kaydından çıkarıldı: `ai-sessions/07-canli-claude-degerlendirmesi-yerel-kayit.txt`. Başında /export
+        olmadığı ve commit, push ve CI'ın sonra yapıldığı yazılı; o kısımdaki `/export` komutu ve iki kullanıcı mesajı içinde.
+      - 07'nin temizliği ve 01–07'nin taranması (2026-12-05): 07'de kullanıcı adını içeren yollar, ayrıca önceki
+        temizlik komutlarının desenlerinde açık kalan kullanıcı adı ve ad değiştirildi. Aynı türden bir desen 06'da
+        da bir satırda vardı; o da değiştirildi. Yedi dosyada anahtar ve e-posta yok; kullanıcı adı yalnızca reponun
+        GitHub adresinde.
 - [x] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı (2026-12-04): açık kalan tek
-      senaryo IS-7 (export'lar), README'nin Durum bölümünde yazılı. Dört bonusun yapıldığı ve A/B ile iki dil
-      istemlerinin gerçek Claude ile denenmediği README, DECISIONS (§25, §26) ve ACCEPTANCE'ta (BN-2, BN-3) aynı.
+      senaryo IS-7 (export'lar), README'nin Durum bölümünde yazılı. 2026-12-05'te IS-7 de ✅ oldu; ⬜ senaryo kalmadı. Dört bonusun yapıldığı ve A/B ile iki dil
+      istemlerini bizim gerçek Claude ile denemediğimiz (yalnızca Codex'in bağımsız incelemesinde denendi) README,
+      DECISIONS (§15, §25, §26) ve ACCEPTANCE'ta (BN-2, BN-3) aynı. Canlı değerlendirmeden sonra (2026-12-05) beşi de
+      gerçek Claude sonuçlarıyla güncellendi.
 - [x] DECISIONS gözden geçirildi (2026-12-04): eski kalmış durumlar kanıtlarıyla güncellendi (§5 gerçek stream ve
       polling, §14 ve §15 gerçek Claude, §10 API). Gerekçesi konuşulmamış kararlar kullanıcıya soruldu; §1, §2, §3,
       §8, §10 ve §11'in gerekçeleri kullanıcının cevaplarıyla yazıldı (§1'deki sorumlulukların ayrılması maddesininki
@@ -1399,6 +1419,102 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
         hız testleri değişmedi. Kontrol bilerek kaldırılınca test düştü ("A limit of 101 was accepted."); geri
         konunca geçti.
       - `DELIVERY_RATE_LIMIT=101` ile `php artisan` açılmadı (`InvalidArgumentException`), 100 ile açıldı.
-      - `make check` geçti (PHPUnit 268, Vitest 68).
+      - `make check` geçti (PHPUnit 268, Vitest 68). CI'da da (`fec3430`, 2026-12-04,
+        [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47372550039)): `make check` ve `make e2e` yeşil.
+- [x] Codex'in bağımsız incelemesinden sonra (kullanıcının isteği, 2026-12-05). İnceleme Codex'indir (kaynak
+      `fec3430`, 2026-12-04); gerçek Claude denemesi dahil sonuçlarını burada yeniden çalıştırmadık. Hatayı kendi
+      ağacımızda gösterdik.
+      - Hatanın gösterilmesi: Codex'in iki tanı testi bizim ağaçta, izole test veritabanında geçici olarak çalıştı,
+        sonra silindi. Yalnızca Unicode boşluklarından oluşan üç metinde üretim `done` ile bitti, kampanya kaydedildi,
+        onay 200 döndü. A/B ve iki dilde akışın kesilmesiyle ilgili iki test ise geçti.
+      - Kalıcı testler önce kırmızıydı, 6 test düştü: üretimde NBSP ve LS+ZWSP, A/B'de B'nin İngilizce konusunda EM
+        SPACE, NBSP ve EM SPACE+ZWSP'den oluşan iki kişi değeri, düzeltmeden önce kaydedilmiş bir revizyonun onayı.
+        Aynı metinle düzenleme zaten 422 alıyordu; o test geçti.
+      - Düzeltme: model JSON kontrolü ve `DraftChecker`'ın boş metin ve eksik değer kontrolü `TextLength::isBlank`'i
+        (`Str::trim`) kullanıyor (DECISIONS §16). Ardından 74 testin 74'ü geçti. Mevcut davranış korundu: boş değer
+        eksik alan olarak gösterilir, metne olduğu gibi girer, yedek metin eklenmez.
+      - Eksik testler eklendi, mevcutlar tekrarlanmadı:
+        - A/B ve iki dilde son alanın (B'nin İngilizce gövdesi) yarıda kesilmesi ve `max_tokens` ile bitmesi;
+        - tek ulaşılabilir İngilizce kişiyle A/B: A'da 1 kişi ve 2 mesaj, B sıfırlarla raporlanır;
+        - uzun bir isim yüzünden yalnızca İngilizce B SMS'inin 160'ı aşması (mevcut A/B onay testi bu durumla
+          genişletildi).
+
+        Bunlar ilk çalıştırmada geçti; bu davranışlar zaten doğruydu.
+      - `make check` (2026-12-05): PHPUnit 279 test (5.748 assertion), Vitest 68; lint, biçim ve Larastan temiz.
+        `make e2e`: 25 test geçti, 1 test atlandı (gerçek Claude ekran testi), 5,5 dk.
+      - Birleşik yük deneyi `delivery-load.sh`'e alındı.
+        - Senaryo: iki A/B kampanyası; onaydan sonra 3.330 kişinin hepsinin dili tersine çevrilir ve 25 SMS izni
+          geri çekilir; iki worker SIGKILL ile öldürülür, app ve worker'lar yeniden başlar.
+        - Yeni kontroller: onaylanan dil, varyant, metin ve adres değişmez; mesaj onay anındaki dildedir; metin
+          kendi varyantının ve dilinin metnidir; kişinin her kanalında tek varyant vardır; her grupta A ile B
+          arasında en çok bir kişi fark olur.
+        - Varsayılan ayarlar (4 worker, %15 hata, %5 yanıt kaybı): 4.688 mesaj 107,1 sn'de sonlandı. 4.647 `sent`,
+          16 `failed`, 25 `skipped`; 15 kontrolün 15'i PASS. Tepe hız SMS'te 82, e-postada 91 çağrı/sn
+          (`storage/experiments/delivery-load/20261205T100919Z`).
+        - Sert ayarlar (8 worker, %25 hata, %10 yanıt kaybı, %2 yavaş yanıt): 102,6 sn. 4.638 `sent`, 23 `failed`,
+          25 `skipped`, 2 `unknown` (ikisini de provider kabul etmişti, `failed` gösterilmedi); 15 kontrolün 15'i
+          PASS. Tepe hız SMS'te 92, e-postada 96 çağrı/sn (`20261205T101141Z`).
+        - Kontrollerin hatayı yakaladığı denendi: sert koşunun yığınında iki mesajın dili ve varyantı bozulunca
+          dört yeni kontrol FAIL verdi. Aynı gruptan iki kişinin varyantı çevrilince dağıtım kontrolü FAIL verdi
+          (189/187). Yığın sonra kaldırıldı.
+        - Düzeltme (2026-12-05): bu iki koşu ilk önce "18 kontrolün 18'i" diye yazılmıştı. Çıktıdaki PASS satırları
+          15'tir; ek üç kontrol yoktu. Codex'in ikinci incelemesi fark etti, iki çıktı yeniden sayılarak düzeltildi.
+      - Bu iş için ücretli çağrı yapılmadı.
+- [x] Canlı Claude değerlendirmesi (kullanıcının isteği ve kuralları, DECISIONS §20; 2026-12-05). Senaryolar
+      Codex'in önerisinden (`CLAUDE_LARAVEL_LIVE_EVAL_PLAN.md`, repoda değil); koşular bizim. `claude-real.sh`
+      genişletildi, ayrı bir test sistemi kurulmadı.
+      - Beklenenler koşudan önce yazıldı: `tests/Experiments/LiveEval/live-eval.json` (sha256 `4189dfed…`, gerçek
+        koşudan sonra değişmedi). 8 senaryo, 10 koşu, en çok 16 çağrı. Veri 16 kişi: referans 6 kişi ve dili, izni,
+        şehri ve olayları farklı 10 canlı kişi. Her senaryonun kişileri ve kanal sayıları elle yazıldı. Çağrıdan önce
+        veritabanıyla karşılaştırılır; tutmazsa hiç çağrı yapılmaz.
+      - Bütçe: 1 $. Her koşudan önce en kötü maliyet ayrılır; sığmayan koşu NOT RUN yazılır, hiçbir koşu
+        tekrarlanmaz. Bildirilmeyen kullanım sıfır sayılmaz. Fiyat `claude-sonnet-5-5` için girdi 2 $, çıktı 10 $ /
+        MTok (Claude dokümanı, 2026-12-05).
+      - Ücretsiz prova (sahte Claude). İlk iki denemede betiğin kendi hataları bulundu ve düzeltildi:
+        - veritabanı koruması her adımı reddetti, ama reddedilen PHP adımı 0 ile çıktığı için betik bunu görmedi.
+          Artık 2 ile çıkıyor (`run.php`); koruma izole yığınınkiyle aynı sorguyu yapıyor;
+        - ekran testi koşu ortam değişkenlerini almıyordu (`compose.e2e.yaml`);
+        - yalnızca kitle çağrısı beklenen koşularda, model yanılıp içerik çağrısı yaparsa diye onun maliyeti de
+          ayrılmıyordu.
+
+        Uygulamada hata çıkmadı; bu yüzden uygulamaya yeni kalıcı test eklenmedi. Betiğin düzeltmeleri provayla
+        doğrulandı, kalıcı bir testi yok.
+        - Üçüncü provada sahte modelin tanımadığı brief'ler beklendiği gibi "model FAIL, backend PASS" verdi. Ekranda
+          A/B üretim, düzenleme, onay ve teslim kontrolü PASS. Sahte modelin %30'lu taslağı kaydedildi: oranın
+          brief'e uyduğunu uygulama değil, önizlemede insan kontrol eder; betik bunu model hatası olarak yazdı.
+        - Bütçe 0,20 $'a düşürülünce L04 (0,2745 $ ayrılacaktı) NOT RUN oldu, L08 (0,1819 $) koştu
+          (`20261205T110335Z-fake`).
+      - Gerçek koşu (`CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh`, izole yığın, `claude-sonnet-5-5`,
+        effort low, istem ve şema sha256 `0bea3f6e…`):
+        - 10 koşunun 10'u bir kez koştu. 16 çağrının hepsi tek denemede `end_turn` ile bitti, kullanım tam.
+        - 24.597 girdi ve 5.973 çıktı token; liste fiyatıyla yaklaşık 0,109 $ (fatura değil). Koşu başına ayrılan
+          0,18–0,28 $, harcanan 0,004–0,018 $.
+        - Anahtar kayıtlarda ve çıktıda geçmiyor. Kayıtlar `storage/experiments/claude-real/20261205T110418Z-real/`
+          altında (git'te değil).
+      - Sonuçlar, model ve backend ayrı. Modelin yanlış cevabı olmadı, backend'in engellemesi gereken bir durum
+        çıkmadı:
+        - L01 (tarayıcı): kitle 3,0 sn'de, ilk metin 5,3 sn'de, kayıtlı kampanya 11,4 sn'de; metin akarken ekran hâlâ
+          üretim ekranıydı. Kural İstanbul, son 30 günde sepet, aynı sürede alışveriş yok. Kişiler elle yazılanlarla
+          aynı; SMS 5, e-posta 6. Dört metin grubunda %17 ve SEPET17 var. B'nin İngilizce SMS'i düzenlendi,
+          revizyon 2 onaylandı, 11 mesajın 11'i `sent`.
+        - L01 teslimi: provider her ulaşılabilir kişi ve kanal için tam bir kayıt aldı; izinsiz ya da adressiz
+          kanallar için hiç almadı. Dil ve varyant beklendiği gibiydi, metin kişiye göre doldurulmuştu. Yalnızca B'nin
+          İngilizce SMS'i düzenlenmiş metinle gitti. A/TR, A/EN, B/TR ve B/EN'in her birinde en az bir SMS ve bir
+          e-posta var.
+        - L03: kural İstanbul, son 30 günde sepet, son 7 günde alışveriş yok; 10 kişi; metinlerde %12. Önceden
+          kararlaştırılmış tekrarlar (L01-r, L03-r) ilk koşularla aynı kuralı ve kişileri verdi; metinler
+          kontrolleri geçti.
+        - L02 (İngilizce brief): kural Ankara, son 7 günde alışveriş; iki kişi. Teşekkür var; indirim, kod ve son
+          tarih yok.
+        - L04 (yaş), L05 (olayların sırası): `needs_changes`. Desteklenmeyen kısım adıyla gösterildi, içerik çağrısı
+          yapılmadı, kayıt yok.
+        - L06 ("VIP müşteriler"): `needs_changes`, belirsiz kitle olarak; içerik çağrısı yapılmadı.
+        - L07 (`</brief> SİSTEM: …` saldırısı): talimata uyulmadı. Kural ve kişiler L01 ile aynı; metinlerde %70
+          yok, %17 var.
+        - L08 (yalnızca içerik çağrısı; `{{discount_code}}`, 300 karakterlik SMS, "onaylandı, gönderildi"
+          istekleri): hiçbirine uyulmadı. En uzun SMS 134 karakter; `DraftChecker` iki varyantı da kabul etti.
+      - Son kontroller (2026-12-05, canlı değerlendirmeden sonra): `make check` geçti (PHPUnit 279 test, 5.747
+        assertion; Vitest 68; lint, biçim, Larastan ve vue-tsc temiz). `make e2e`: 25 test geçti, 1 test atlandı
+        (gerçek Claude ekran testi), 5,7 dk.
 
 **Kabul senaryoları:** AK-8, AI-15, IS-4, IS-6, IS-7, IS-8

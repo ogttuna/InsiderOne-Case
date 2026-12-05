@@ -9,6 +9,9 @@ Amaç, problemin nasıl ele alındığının ve AI çıktısının nasıl doğru
 - **Claude Code:** Oturumu `/export` komutuyla dışa aktarın ve bu dizine sıra numaralı bir adla kaydedin
   (ör. `02-veri-modeli-ve-seed.txt`). Kapsadığı aşamaları aşağıdaki tabloya ekleyin.
 - **claude.ai:** Paylaşım linklerini `links.md` dosyasına, kısa bir açıklamayla ekleyin.
+- **Hiçbir export'ta olmayan bir aralık:** Bilgisayardaki gerçek yerel oturum kaydından (Claude Code'un JSONL
+  dosyası) çıkarılabilir. Dosyanın başında "yerel oturum kaydından çıkarıldı, /export değildir" yazar ve dosya
+  aşağıdaki gibi temizlenir. Kaydı olmayan bir konuşma sonradan yazılıp eklenmez.
 
 Claude export'u kendisi alamaz. Bu yüzden her aşamanın sonunda ve bir oturum kapanırken kullanıcıya `/export`
 komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) çalışma kuralı 4).
@@ -21,11 +24,14 @@ komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) ça
 | `02-gonderim-ikinci-tur-dogrulama.txt`   | Aşama 8, 10, 11 ikinci tur, oturumun son özetten sonraki kısmı: kararların belgelenmesi, yük deneyi 5–7, eski ekran koduyla onay testi, son `make check` ve `make e2e` |
 | `03-ucuncu-tur-ve-gercek-claude.txt`     | 02 ile aynı oturumun devamı (ilk 1.215 satırı 02 ile aynı). Aşama 8, 10, 11 üçüncü tur: test ortamı korumaları, 429 ve veritabanı hatası, belirsiz onay cevabı. Aşama 9: gerçek Claude entegrasyonu, iki süre sınırı, deneme betiği, uydurma anahtarla gerçek API denemesi, sayfadan ayrılınca üretimin iptali |
 | `04-izleme-arayuz-ve-ci.txt`             | 03 ile aynı oturumun devamı (ilk 11.252 satırı 03 ile aynı). Aşama 9: gerçek anahtarla tek deneme ve kapanış. Aşama 12 ve 13: metrics, health, provider karşılaştırması, arayüz; kullanıcının denemesinden sonra health süre sınırı, liste çağrısındaki 429 ve bozuk provider listesi düzeltmeleri. Aşama 14: GitHub Actions CI, yeşil ve bilerek kırmızı koşular |
+| `05-veri-kitle-uretim-onay-yerel-kayit.txt` | **Yerel oturum kaydından çıkarıldı, /export değildir** (2026-12-05). Sırada 01 ile 02 arasındadır: 1 Aralık 15:09 – 2 Aralık 13:59 (UTC). Aşama 4–7 (veri modeli ve seed, kitle hesabı, sahte Claude ile üretim, kayıt, düzenleme ve onay) ile Aşama 8, 10 ve 11'in ilk turu. Kullanıcı mesajları ve Claude'un yazdıkları tam; araç çıktıları kısaltılmış, düşünme blokları yok |
+| `06-zamanlama-ab-dil-ve-teslim-provasi.txt` | 04 ile aynı oturumun devamı (ilk 3.514 satırı 04'ün son kısmının tekrarı). Aşama 14'ün kapanışı. Aşama 15: planlı gönderim, onay cevabı beklenirken ekrandan ayrılma. Aşama 16: A/B varyantları, yeni arayüz, sayfalı kampanya listesi. Aşama 17: alıcının dilinde içerik. Aşama 18: hız sınırı tavanı, temiz kurulum provası, Codex incelemesindeki hatanın düzeltilmesi, birleşik yük deneyi, 05'in çıkarılması |
+| `07-canli-claude-degerlendirmesi-yerel-kayit.txt` | **Yerel oturum kaydından çıkarıldı, /export değildir** (2026-12-05). 06 ile aynı oturumun 06'nın `/export`'undan sonraki kısmı (5 Aralık 10:19 UTC'den itibaren). Aşama 18'in sonu: 06'nın yerine konması, canlı Claude değerlendirmesi (ücretsiz prova, 1 $ sınırlı gerçek koşu), belgeler ve son kontroller. Commit, push ve CI bu dosya çıkarıldıktan sonra yapıldı |
 
-**Eksik kısım (2026-12-04 kontrolü).** Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı export'larda
-arandı. 1 Aralık 18:09 ile 2 Aralık 16:28 (TSİ) arasındaki mesajlar hiçbir export'ta yok. Bu aralıkta Aşama 4–7 ile
-Aşama 8, 10 ve 11'in ilk turu yapıldı; 02 ikinci turun ortasından başlar. Aşama 15–18'in oturumu henüz export
-edilmedi.
+**Kapsam kontrolü (2026-12-04, 2026-12-05).** Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı
+export'larda arandı. 1 Aralık 18:09 ile 2 Aralık 16:59 (TSİ) arası hiçbir export'ta yoktu; bu aralık 05'e yerel
+kayıttan çıkarıldı. Aşama 15–18 06'dadır. 06'nın `/export`'undan sonraki kısım (06'yı taşıma isteği ve canlı değerlendirme) 07'ye
+yerel kayıttan çıkarıldı. Kayıttaki her kullanıcı mesajı bir dosyada var.
 
 ## Eklemeden önce temizleyin
 

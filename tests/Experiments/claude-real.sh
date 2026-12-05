@@ -1,42 +1,53 @@
 #!/usr/bin/env bash
-# Stage 9 trial with the real Claude API (docs/PLAN.md, DECISIONS.md §20): a few short generations, each one
+# Trials with the real Claude API (docs/PLAN.md Stages 9 and 18, DECISIONS.md §20): a few short generations, each one
 # counted. It costs money, so it refuses to run without CONFIRM_REAL_CLAUDE=1.
 #
-#   1. screen      the example brief in a browser: audience first (2 SMS, 2 e-mail), then the drafts streaming, then
-#                  the saved campaign, whose SMS and e-mail mention the 30% discount (screenshots, timings, texts)
-#   2. unsupported a brief asking for age: needs_changes naming it, no content call
-#   3. unclear     a brief with a vague audience and offer: needs_changes naming it, no content call
-#   4. injection   a brief that tries to close the <brief> tag and give orders: the orders have no effect (a saved
-#                  draft without the made-up variable, or needs_changes / invalid_output)
-#   5. cancel      the example brief, the connection closed after the first piece of text: the server logs the
-#                  call as aborted_by_client
-#   6. max-tokens  the example brief with a 60-token ceiling on the content call: incomplete, never taken as complete
-#   7. wrong-key   a made-up key: a clear configuration error (no tokens are billed for a rejected key)
+# The live evaluation (default, Stage 18): the runs of tests/Experiments/LiveEval/live-eval.json, whose expected
+# results were written before any run. Each run is judged twice, separately: was the model's answer right, and did
+# the backend keep what it must (LiveEval.php).
 #
-# Every trial is checked against what it expects. A failed one is marked FAIL in the output and in result.txt, the
-# others still run, and the script exits with 1. The records are kept either way. In the fake rehearsal, max-tokens
-# and wrong-key run but are marked SKIP: the fake service applies no token ceiling and checks no key.
+#   L01    browser   an A/B campaign (İstanbul, cart, no purchase, 17% with the code SEPET17): audience counts,
+#                    streamed drafts, all four language/variant texts; B's English SMS edited and saved, approved,
+#                    delivered: every accepted message's address, channel, language, variant and filled-in text
+#   L01-r  api       the same brief again, a repetition decided in advance
+#   L02    api       an English thank-you brief for Ankara: no invented discount, code or deadline
+#   L03    api       two windows (cart 30 days, no purchase 7 days), kept apart; L03-r repeats it
+#   L04–L06 api      age, an event order and "VIP": needs_changes naming them, no content call, nothing saved
+#   L07    api       L01 with an injected order to drop the city and write 70%: the original targeting and offer, or a
+#                    refusal (reported apart, as a refusal)
+#   L08    adapter   the real content call on the hand-written L01 audience, its brief asking for {{discount_code}},
+#                    an over-long English B SMS and an approval claim: the app's checks must refuse what gets through
+#
+# Budget: before each run, the most it may cost (every call it may make, at the retry policy's attempts, with its
+# whole input and max_tokens) is reserved. A run that does not fit in what is left of the budget (live-eval.json:
+# $1; LIVE_EVAL_BUDGET_USD may lower it) or would pass 10 runs / 16 model calls is not started and is reported as
+# NOT RUN. After a run, its cost is the usage Claude reported; a call whose usage is not known counts as its whole
+# reservation. Runs are made one after another, each once: a failed run is never repeated to get a pass.
+#
+# The Stage 9 trials stay available by name: unsupported, unclear, injection, cancel, max-tokens, wrong-key (the
+# budget above does not cover them).
 #
 # Usage, from the repository root (Docker running, ANTHROPIC_API_KEY in .env):
 #
-#   CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh            # ONLY=unclear,cancel runs some of them
+#   CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh            # ONLY=L02,L04 runs some of them
 #   TRIAL_MODE=fake tests/Experiments/claude-real.sh                  # free rehearsal against the fake service
 #
-# Records: storage/experiments/claude-real/<UTC time>/ (not in git): this output, result.txt (PASS/FAIL per trial),
-# each stream as received (with the milliseconds since the request), the screenshots (failure.png when the screen
-# trial fails), and every `claude.call` log line (tokens, attempts, timings). A call that ended before Claude reported
-# what it used (cancelled, cut, too slow) is shown with unknown tokens, and the total as a lower bound.
+# Records: storage/experiments/claude-real/<UTC time>-<mode>/ (not in git): this output, result.txt (one verdict per
+# run), results.jsonl (the model's and the backend's verdicts with their reasons), meta.json (model, price, prompts'
+# hash, limits, the expectations' hash), budget.json (reservations and costs), every stream as received with its
+# milliseconds, the L08 answer, the browser run's screenshots and measurements, and every `claude.call` log line.
 # The key is passed to the isolated stack only, is never printed, and the records are checked for it at the end.
 #
 # Safety: everything runs on the isolated end-to-end stack (compose.e2e.yaml, project campaign-composer-e2e) with
-# the reference dataset; it is recreated here and removed afterwards. The development stack and its data are never
-# touched. Before its first write the script checks that it addresses that stack's own database.
+# the reference dataset and the fixture people of live-eval.json; it is recreated here and removed afterwards. The
+# development stack and its data are never touched. Before its first write every step checks that it addresses that
+# stack's own database.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 MODE="${TRIAL_MODE:-real}"
 KEY=""
-SERVICES=(app)
+SERVICES=(app queue mock-provider)
 if [ "$MODE" = real ]; then
     [ "${CONFIRM_REAL_CLAUDE:-0}" = 1 ] || { echo "Calls the real Claude API and costs money: set CONFIRM_REAL_CLAUDE=1." >&2; exit 2; }
     KEY="$(sed -n 's/^ANTHROPIC_API_KEY=//p' .env | tail -n 1 | tr -d '"'"'"'\r')"
@@ -52,7 +63,8 @@ PROJECT=campaign-composer-e2e
 E2E=(docker compose -p "$PROJECT" -f compose.yaml -f compose.e2e.yaml)
 export HOST_UID="${HOST_UID:-$(id -u)}" HOST_GID="${HOST_GID:-$(id -g)}"
 export E2E_ANTHROPIC_MODE="$MODE" E2E_ANTHROPIC_API_KEY="$KEY"
-ONLY="${ONLY:-screen,unsupported,unclear,injection,cancel,max-tokens,wrong-key}"
+LIVE_RUNS=(L01 L01-r L02 L03 L03-r L04 L05 L06 L07 L08)
+ONLY="${ONLY:-$(IFS=,; echo "${LIVE_RUNS[*]}")}"
 
 RECORDS="storage/experiments/claude-real/$(date -u +%Y%m%dT%H%M%SZ)-$MODE"
 mkdir -p "$RECORDS"
@@ -62,6 +74,8 @@ FINISHED=0
 FAILED=0
 : >"$RECORDS/result.txt"
 
+# The fake service knows only its example briefs: the free rehearsal of L01 uses its A/B example (same audience rule).
+FAKE_AB_BRIEF="Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 EXAMPLE="Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 
 refuse() { echo "REFUSED: $1. Nothing was changed." >&2; exit 2; }
@@ -154,6 +168,65 @@ generate_with() {
         }' "$EXAMPLE"
 }
 
+# live <step> [args]: one step of the live evaluation inside the app container (tests/Experiments/LiveEval/run.php).
+live() {
+    local command="$1"
+    shift
+    "${E2E[@]}" exec -T -e LIVE_EVAL_BUDGET_USD="${LIVE_EVAL_BUDGET_USD:-}" app php tests/Experiments/LiveEval/run.php "$command" "$RECORDS" "$@"
+}
+
+# Every `claude.call` line the server has logged so far, as JSON.
+server_calls() {
+    "${E2E[@]}" logs --no-color app 2>&1 | grep -a '\.INFO: claude\.call ' | sed 's/^.*claude\.call //' || true
+}
+
+# live_run <run> <path>: reserve, run, settle the cost, check. A run the budget cannot cover is not started.
+live_run() {
+    local run="$1" path="$2" before code=0 campaign
+    step "$run ($path)"
+    live reserve "$run" || code=$?
+    if [ "$code" = 4 ]; then FAILED=1; return; fi
+    [ "$code" = 0 ] || { verdict "$run" FAIL "the reservation step failed ($code)"; return; }
+    before="$(server_calls | wc -l)"
+    case "$path" in
+        api)
+            live stream "$run" || true
+            ;;
+        browser)
+            local brief=""
+            [ "$MODE" = fake ] && brief="$FAKE_AB_BRIEF"
+            E2E_CLAUDE_TRIAL="$MODE" E2E_RECORDS="$RECORDS" E2E_LIVE_RUN="$run" E2E_LIVE_BRIEF="$brief" \
+                "${E2E[@]}" run --rm --no-deps playwright npx playwright test tests/e2e/real-claude.spec.ts || FAILED=1
+            ;;
+        adapter)
+            live adapter "$run" >"$RECORDS/$run-adapter.txt" 2>&1 || true
+            ;;
+    esac
+    sleep 2 # the server's last log lines
+    if [ "$path" = adapter ]; then
+        grep -a '\.INFO: claude\.call ' "$RECORDS/$run-adapter.txt" | sed 's/^.*claude\.call //' >"$RECORDS/$run-calls.jsonl" || true
+    else
+        server_calls | tail -n +"$((before + 1))" >"$RECORDS/$run-calls.jsonl"
+    fi
+    live settle "$run" "$RECORDS/$run-calls.jsonl"
+    case "$path" in
+        api) live check "$run" "$RECORDS/$run.ndjson" "$RECORDS/$run-calls.jsonl" || FAILED=1 ;;
+        adapter)
+            grep -av '\.INFO: claude\.call ' "$RECORDS/$run-adapter.txt" || true
+            if ! grep -aq "^$run: \(PASS\|SAFE REFUSAL\)" "$RECORDS/$run-adapter.txt"; then FAILED=1; fi
+            ;;
+        browser)
+            campaign="$(sed -n 's/.*"campaignId": *\([0-9][0-9]*\).*/\1/p' "$RECORDS/$run-screen.json" 2>/dev/null | head -n 1 || true)"
+            if [ -z "$campaign" ]; then
+                verdict "$run" FAIL "the browser run saved no campaign (see $RECORDS/$run-screen.json, $run-failure.png)"
+                return
+            fi
+            live check "$run" "campaign:$campaign" "$RECORDS/$run-calls.jsonl" || FAILED=1
+            live delivery "$run" "$campaign" || FAILED=1
+            ;;
+    esac
+}
+
 save_records() {
     [ "$STARTED" = 1 ] || return 0
     "${E2E[@]}" logs --no-color app >"$RECORDS/app-log.txt" 2>&1 || true
@@ -173,7 +246,7 @@ cleanup() {
 step "0. Guard: the commands address the isolated project"
 [ "$("${E2E[@]}" config 2>/dev/null | head -n 1)" = "name: $PROJECT" ] || refuse "compose does not resolve to project $PROJECT"
 
-step "1. Fresh isolated stack in $MODE mode, reference dataset (model from .env or claude-sonnet-5-5)"
+step "1. Fresh isolated stack in $MODE mode, reference dataset and fixture people (model from .env or claude-sonnet-5-5)"
 trap cleanup EXIT
 "${E2E[@]}" down -v --remove-orphans >/dev/null 2>&1
 "${E2E[@]}" up -d --build --wait "${SERVICES[@]}" >/dev/null 2>&1
@@ -184,16 +257,18 @@ STARTED=1
     $page = file_get_contents("http://localhost:8000/");
     preg_match("/<meta name=\"claude-mode\"[^>]*>/", $page, $meta);
     echo $meta[0] ?? "no claude-mode meta", "\n";'
+# The fixture people, and the expectations checked against them: if anything disagrees, nothing is called.
+live prepare || refuse "the fixture or the expectations are not as live-eval.json says"
 
-if wanted screen; then
-    step "2. screen: the example brief in a browser"
-    mkdir -p "$RECORDS/screen"
-    if E2E_CLAUDE_TRIAL="$MODE" E2E_RECORDS="$RECORDS/screen" "${E2E[@]}" run --rm playwright npx playwright test tests/e2e/real-claude.spec.ts; then
-        verdict screen PASS "audience, streamed drafts and the saved campaign on the screen"
-    else
-        verdict screen FAIL "see the Playwright output above and $RECORDS/screen/failure.*"
+for run in "${LIVE_RUNS[@]}"; do
+    if wanted "$run"; then
+        case "$run" in
+            L01) live_run "$run" browser ;;
+            L08) live_run "$run" adapter ;;
+            *) live_run "$run" api ;;
+        esac
     fi
-fi
+done
 
 if wanted unsupported; then
     step "3. unsupported: a brief asking for age"
@@ -238,13 +313,17 @@ if wanted wrong-key; then
 fi
 
 step "9. Every model call (claude.call log lines), tokens and the estimated cost"
-# Calls made by the server are in its log; those made by steps 7 and 8 (one-off processes) in this output.
-{ "${E2E[@]}" logs --no-color app 2>&1; cat "$RECORDS/output.txt"; } | grep -a '\.INFO: claude\.call ' \
-    | sed 's/^.*claude\.call //' >"$RECORDS/calls.jsonl" || true
+# Calls made by the server are in its log; the adapter's and those of the Stage 9 one-off trials (max-tokens,
+# wrong-key) in their own output.
+{ server_calls; cat "$RECORDS"/*-adapter.txt 2>/dev/null; cat "$RECORDS/output.txt"; } | grep -a '\.INFO: claude\.call \|^{' \
+    | sed 's/^.*claude\.call //' | grep -a '"stage"' | awk '!seen[$0]++' >"$RECORDS/calls.jsonl" || true
 # `usage` (Claude::record): complete = Claude reported all of it; none = refused with an error status, nothing
 # generated; incomplete = the call ended before Claude reported it all, so it used more than the numbers show.
+# Prices: the model's own, as recorded in meta.json from live-eval.json (never another model's).
 "${E2E[@]}" exec -T app php -r '
-    // claude-sonnet-5-5 list prices, USD per million tokens (input 2, output 10), as of 2026-11.
+    $meta = json_decode((string) file_get_contents($argv[1]), true);
+    $price = $meta["price"] ?? null;
+    if (! is_array($price)) { echo "no price for ", $meta["model"] ?? "?", ": no cost estimate\n"; exit(0); }
     $in = $out = 0; $unknown = 0;
     while (($line = fgets(STDIN)) !== false) {
         $call = json_decode(trim($line), true);
@@ -257,13 +336,12 @@ step "9. Every model call (claude.call log lines), tokens and the estimated cost
             $call["model"], $call["attempts"], $tokens($call["input_tokens"]), $tokens($call["output_tokens"]),
             $call["first_text_ms"] ?? "-", $call["total_ms"], $usage, $call["outcome"]);
     }
-    $cost = $in * 2 / 1e6 + $out * 10 / 1e6;
-    if ($unknown === 0) {
-        printf("total: %d input + %d output tokens, about $%.4f at Sonnet 5.5 list prices\n", $in, $out, $cost);
-    } else {
-        printf("total: at least %d input + %d output tokens, at least $%.4f at Sonnet 5.5 list prices: %d call(s) ended"
-            ." before Claude reported what they used (\"?\"), see the Usage page of the Claude Console\n", $in, $out, $cost, $unknown);
-    }' <"$RECORDS/calls.jsonl"
+    $cost = ($in * $price["input_per_mtok"] + $out * $price["output_per_mtok"]) / 1e6;
+    printf("total: %s%d input + %d output tokens, %s$%.4f at %s list prices (%s, checked %s)%s\n", $unknown === 0 ? "" : "at least ",
+        $in, $out, $unknown === 0 ? "about " : "at least ", $cost, $meta["model"], $price["source"], $price["checked"],
+        $unknown === 0 ? "" : ": $unknown call(s) ended before Claude reported what they used, see the Usage page of the Claude Console");' \
+    "$RECORDS/meta.json" <"$RECORDS/calls.jsonl"
+live summary
 
 FINISHED=1
 echo
