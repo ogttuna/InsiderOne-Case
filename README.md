@@ -11,8 +11,8 @@ Alıcılar sahte kişilerdir; hiçbir mesaj gerçek birine gitmez.
 > **Son doğrulama (2026-12-06):**
 > - Yerelde `make check` geçti: PHPUnit 291 test, Vitest 70 test; lint, Larastan ve vue-tsc temiz.
 > - Yerelde `make e2e` geçti: 26 Playwright testi; ücretli gerçek Claude ekran testi atlanır.
-> - CI her push'ta ikisini de çalıştırır; son kod değişikliğinin (`510c967`) koşusunda iki iş de yeşil
->   ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47653520351)).
+> - CI her push'ta ikisini de çalıştırır; son kod değişikliğinin (`ede6890`) koşusunda iki iş de yeşil
+>   ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47656975614)).
 >
 > **Gerçek Claude:** Teslimden önce 1 $ sınırlı canlı değerlendirme yapıldı (2026-12-05). 10 koşunun 10'u beklenen
 > sonucu verdi; yaklaşık 0,109 $ harcandı.
@@ -312,7 +312,7 @@ ai-sessions/         Claude oturum export'ları
 | ------- | ----- |
 | `make check` (yerel) | Geçti. PHPUnit 291 test (5.773 assertion) ve Vitest 70 test. Pint, ESLint, Prettier, Larastan (level 8) ve vue-tsc temiz |
 | `make e2e` (yerel, izole yığın) | 26 test geçti. Gerçek Claude ekran testi atlandı; o yalnızca ücretli deneme betiğiyle çalışır |
-| CI | `510c967`'de `make check` ve `make e2e` yeşil ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47653520351)); her push'ta yeniden çalışır |
+| CI | `ede6890`'da `make check` ve `make e2e` yeşil ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47656975614)); her push'ta yeniden çalışır |
 | Canlı Claude değerlendirmesi (2026-12-05) | 10 koşunun 10'u, 16 çağrının hepsi beklenen sonuç; yaklaşık 0,109 $ |
 
 Her aşamanın kanıtı (çalıştırılan komut, tarih ve sonuç) [docs/PLAN.md](docs/PLAN.md)'de. Senaryoların durumu
