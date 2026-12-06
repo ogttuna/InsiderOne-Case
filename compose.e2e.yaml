@@ -60,8 +60,15 @@ services:
         environment:
             <<: *e2e-database
 
+    # No failures unless a script asks for them (delivery-load.sh): the tests count every provider call.
     mock-provider:
         ports: !reset []
+        environment:
+            PROVIDER_RATE_LIMITED_RATE: ${PROVIDER_RATE_LIMITED_RATE:-0}
+            PROVIDER_FAIL_RATE: ${PROVIDER_FAIL_RATE:-0}
+            PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-0}
+            PROVIDER_LOSE_RATE: ${PROVIDER_LOSE_RATE:-0}
+            PROVIDER_REJECT_RATE: ${PROVIDER_REJECT_RATE:-0}
 
     # Runs the browser inside the app's network namespace, so the app is http://localhost:8000 as in development.
     playwright:

@@ -104,7 +104,8 @@ services:
 
     # Mock SMS / email provider (DECISIONS.md §17): a separate HTTP service the app reaches only over HTTP, as it
     # would a real provider. Accepted messages are kept in its own volume. http://localhost:8090/v1/messages lists
-    # what arrived; failures are switched on with PROVIDER_* variables or PUT /_control (docker/mock-provider).
+    # what arrived; failures are set with PROVIDER_* variables or PUT /_control (docker/mock-provider). The demo
+    # shows retries by default: a few 503s, 429s and slow answers (0 turns one off). compose.e2e.yaml sets 0.
     mock-provider:
         <<: *node
         init: true
@@ -113,10 +114,10 @@ services:
         user: "0:0"
         environment:
             PROVIDER_DB: /data/provider.sqlite
-            PROVIDER_RATE_LIMITED_RATE: ${PROVIDER_RATE_LIMITED_RATE:-0}
+            PROVIDER_RATE_LIMITED_RATE: ${PROVIDER_RATE_LIMITED_RATE:-0.02}
             PROVIDER_RETRY_AFTER_SECONDS: ${PROVIDER_RETRY_AFTER_SECONDS:-1}
-            PROVIDER_FAIL_RATE: ${PROVIDER_FAIL_RATE:-0}
-            PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-0}
+            PROVIDER_FAIL_RATE: ${PROVIDER_FAIL_RATE:-0.05}
+            PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-0.01}
             PROVIDER_LOSE_RATE: ${PROVIDER_LOSE_RATE:-0}
             PROVIDER_REJECT_RATE: ${PROVIDER_REJECT_RATE:-0}
         volumes:

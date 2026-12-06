@@ -1560,8 +1560,9 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
 
 ### Aşama 19 · Çakışma kutusu ve arayüz cilası ✅
 
-**Amaç:** Kullanıcının teslimden sonra bulduğu çakışma kutusu hatasını düzeltmek ve arayüzü biraz cilalamak
-(DECISIONS §22, "Aşama 19").
+**Amaç:** Kullanıcının teslimden sonra bulduğu çakışma kutusu hatasını düzeltmek, arayüzü biraz cilalamak
+(DECISIONS §22, "Aşama 19"), README'yi case metnine göre son haline getirmek ve demoda provider hatalarını
+varsayılan olarak açmak (DECISIONS §17).
 
 **Tamamlanma kanıtı:**
 
@@ -1575,5 +1576,32 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       temiz. `make e2e`: 26 test geçti, 1 test atlandı (gerçek Claude ekran testi), 6,0 dk.
 - [x] Geliştirme verisine dokunulmadı: bütün ekran denemeleri izole yığında, sahte Claude ile yapıldı. Ücretli çağrı
       yapılmadı.
+- [x] CI (`510c967`, 2026-12-06, [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47653520351)):
+      `make check` 2 dk 50 sn, `make e2e` 8 dk 51 sn; ikisi de yeşil. Push'tan önce yerelde `make check` (PHPUnit
+      291, Vitest 70) ve `make e2e` (26 geçti, 1 atlandı) yeniden çalıştı ve geçti.
+- [x] README case metnine göre yeniden düzenlendi (kullanıcının isteği, 2026-12-06).
+      - Kontrol listesi: case metninin teslim maddeleri, bonusları, AI araçları ve değerlendirme başlıkları.
+      - Eklenenler: build ve örnek akış; şartnamenin her maddesinin nasıl karşılandığı; bonuslar ve nasıl
+        denenecekleri; gerçek Claude ile çalıştırma; mock provider; koddaki sorumluluklar; son test sonuçları; AI
+        araçlarının kullanımı; değerlendirme başlıklarına göre nereye bakılacağı.
+      - Sayılar ve ayarlar koddan doğrulandı: SDK sürümü (`composer.lock`), provider varsayılanları (`compose.yaml`,
+        `provider.mjs`), retry ayarları (`config/delivery.php`), süre sınırları (`config/services.php`).
+      - Bağlantılar ve sayfa içi çapalar betikle kontrol edildi. Belge değişikliği olduğu için test çalıştırılmadı.
+- [x] Demoda provider hataları varsayılan olarak açık (kullanıcının isteği, 2026-12-06; DECISIONS §17).
+      - `docker compose config` ile çözülen değerler: geliştirme yığınında 503 %5, 429 %2, yavaş yanıt %1, kayıp ve
+        ret 0; e2e yığınında hepsi 0.
+      - Deneme (`storage/e2e/demo-trial/`, git'te değil): izole yığın, demo verisinin tamamı (`E2E_SEEDER=
+        DemoRecipientSeeder`), sahte Claude. Örnek kampanya iki kez arayüzden üretilip onaylandı. Provider önce
+        hatasız, sonra demo oranlarıyla (`PUT /_control`) çalıştı.
+      - Hatasız: 417 mesaj (194 SMS, 223 e-posta) 3 sn'de `sent`, mesaj başına bir çağrı.
+      - Demo oranlarıyla: 13 sn. 417 mesajın 417'si `sent`; başarısız, atlanan ve sonucu bilinmeyen yok. 33 mesaj
+        yeniden denendi; 24 kez 503, 8 kez 429 ve 3 yanıtsız çağrı oldu. Provider 417 mesajı 417 ayrı anahtarla
+        kabul etti; karşılaştırmada uyuşmazlık yok.
+      - Panoda "Yeniden denenecek" ve nedeni (`HTTP 429`, `HTTP 503`) görünüyor. Sistem sayfasında 429'lar, geçici
+        hatalar, yanıtsız çağrılar ve yeniden denenenler görünüyor; sağlık "sağlıklı".
+      - Betiğin ilk çalıştırması, yığın açıldıktan hemen sonra ilk sayfaya bağlanamadan durdu; kampanya oluşmadı.
+        İkinci çalıştırma yukarıdaki sonuçları verdi. Yığın sonra kaldırıldı.
+      - `make check` (2026-12-06): PHPUnit 291 test (5.773 assertion), Vitest 70; lint, biçim, Larastan ve vue-tsc
+        temiz. `make e2e`: 26 test geçti, 1 test atlandı, 6,0 dk; e2e yığınının provider'ı hatasız.
 
-**Kabul senaryoları:** ON-5
+**Kabul senaryoları:** ON-5, IS-8, GN-4, GN-5, GN-6

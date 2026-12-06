@@ -276,6 +276,9 @@ marked decided.
 
 - The queue workers, the mock provider and the fake Claude service do not reload code, so run `make restart` after
   changing jobs, delivery code, `docker/mock-provider` or `docker/fake-anthropic`.
+- The development stack's mock provider answers a few calls with 503, 429 or a slow answer by default (`compose.yaml`,
+  DECISIONS §17); `compose.e2e.yaml` sets every rate to 0 and scripts pass their own. Never put `PROVIDER_*` rates in
+  `.env`: compose reads it for the e2e stack too.
 - `queue:work` defaults to `--tries=1`: a job whose worker died is failed, not retried (Stage 2 experiment). Set
   tries explicitly for jobs that must survive a crash (`SendMessage` sets `$tries = 0`), and keep `retry_after`
   (30 s) above the worker's `--timeout` (20 s) and the job's longest runtime.

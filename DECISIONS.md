@@ -631,6 +631,19 @@ Tüm kararlar 2026-12-01 tarihlidir.
       farklı içerikle gelirse 422.
     - Hata modları ortam değişkenleriyle ya da `PUT /_control` ile açılır: 429 (`Retry-After`), 503, yavaş yanıt,
       kabul edip yanıtı kaybetme ve 422 ret.
+    - **Demoda varsayılan olarak açık (kullanıcı, 2026-12-06).** Kullanıcının isteği: demo açılınca retry davranışı
+      ve 429 görünsün; hata, gecikme ve 429 için seçilen varsayılanlar akışı gereksiz uzatmasın. Şartname de mock
+      provider'ın arada hata, gecikme ve 429 dönmesini ister.
+      - Değerler (Claude seçti, ayrıca konuşulmadı): geliştirme yığınında (`compose.yaml`) çağrıların %5'i 503,
+        %2'si 429 (`Retry-After` 1 sn), %1'i yavaş yanıt (5 sn). Yanıt kaybı ve kalıcı ret kapalı.
+      - `compose.e2e.yaml` hepsini 0 yapar: e2e testleri ve CI provider çağrılarını sayar. Yük deneyi kendi
+        oranlarını verir.
+      - Deneme (izole yığın, demo verisinin tamamı, örnek kampanya, 417 mesaj): hatasız 3 sn, demo ayarlarıyla 13
+        sn. İkisinde de 417 mesajın hepsi `sent`; başarısız ya da sonucu bilinmeyen yok, provider'da 417 ayrı anahtar.
+        Demo ayarlarıyla 24 kez 503, 8 kez 429 ve 3 yanıtsız çağrı oldu; 33 mesaj yeniden denendi (PLAN Aşama 19).
+      - **Claude'un notu:** 429 bütün kanalı `Retry-After` kadar durdurur (§19); kitle büyüdükçe süre de uzar. Compose
+        `.env`'i e2e yığınında da okur: oranlar `.env`'e yazılırsa e2e testleri de onlarla çalışır. Bu yüzden README
+        kabuk ortam değişkenini ya da `PUT /_control`'ü önerir.
     - Kendi sınırı vardır: bir kanalda 1 saniyede 100'den fazla çağrı gelirse fazlasına 429 döner.
     - Her çağrı zaman damgasıyla kaydedilir. `/v1/messages` gelenleri listeler; `/_stats` kanal başına herhangi bir
       1 saniyelik pencerede gelen en çok çağrıyı verir.
