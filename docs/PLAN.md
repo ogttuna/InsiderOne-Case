@@ -1374,7 +1374,9 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47356232421), `8003e78`): `make check`
       (PHPUnit 267, Vitest 68) ve `make e2e` (25 geçti, 1 atlandı). Canlı değerlendirmeyle gelen commit'te de
       (`bb74cf0`, 2026-12-05, [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47513820636)) iki iş
-      yeşil: `make check` 2 dk 57 sn, `make e2e` 8 dk 19 sn.
+      yeşil: `make check` 2 dk 57 sn, `make e2e` 8 dk 19 sn. Bütçe düzeltmesinin commit'inde de (`3ad6e01`,
+      2026-12-05, [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47560109342)) iki iş yeşil:
+      `make check` 2 dk 58 sn, `make e2e` 7 dk 34 sn.
 - [x] Ağsız test (AI-15, 2026-12-04): konteynerler internete çıkamazken `make test` geçti (PHPUnit 267, Vitest
       68); `api.anthropic.com:443`'e bağlantı testlerden önce ve sonra zaman aşımına uğradı.
 - [x] `grep` taramasında repoda ve `ai-sessions/` dizininde key ya da kişisel bilgi çıkmıyor. Her çalışma
@@ -1409,6 +1411,12 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
         da bir satırda vardı; o da değiştirildi. Yedi dosyada anahtar ve e-posta yok; kullanıcı adı yalnızca reponun
         GitHub adresinde. Yeniden çıkarılan 07'de, temizlik komutlarının kendisinde geçen ad, soyad ve kullanıcı adı
         desenleri de değiştirildi; tarama aynı sonucu verdi.
+      - Oturumun son kısmı kullanıcının `/export`'uyla alındı (2026-12-06):
+        `ai-sessions/08-canli-degerlendirme-ve-butce-duzeltmesi.txt`. İlk 22.419 satırı 06'nın tekrarı; temizlenmiş
+        06 ile farkı yalnızca temizlik ve saat satırları. Sonrası 07'nin kapsadığı kısım ve son commit, push ve CI.
+      - 08'in temizliği ve taranması (2026-12-06): e-posta adresinin parçaları, kullanıcı adını içeren yollar ve
+        komutlardaki ad, soyad ve kullanıcı adı desenleri değiştirildi. Anahtar, e-posta ve telefon numarası yok;
+        kullanıcı adı yalnızca reponun GitHub adresinde.
 - [x] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı (2026-12-04): açık kalan tek
       senaryo IS-7 (export'lar), README'nin Durum bölümünde yazılı. 2026-12-05'te IS-7 de ✅ oldu; ⬜ senaryo kalmadı. Dört bonusun yapıldığı ve A/B ile iki dil
       istemlerini bizim gerçek Claude ile denemediğimiz (yalnızca Codex'in bağımsız incelemesinde denendi) README,

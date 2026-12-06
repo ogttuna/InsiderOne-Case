@@ -286,4 +286,5 @@ Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryola
 - Oturum açma yoktur; uygulama yalnızca bu makineden erişilir (§16).
 - Oturum export'ları: Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu hiçbir `/export`'ta yoktu; son oturumun
   `/export`'tan sonraki kısmı (canlı değerlendirme ve bütçe düzeltmesi) da yoktu. Bu iki kısım gerçek yerel oturum kaydından çıkarıldı ve
-  öyle etiketlendi (05, 07); diğerleri `/export`'larda ([ai-sessions/README.md](ai-sessions/README.md)).
+  öyle etiketlendi (05, 07); ikincisi sonra kullanıcının `/export`'uyla da alındı (08). Diğerleri `/export`'larda
+  ([ai-sessions/README.md](ai-sessions/README.md)).
