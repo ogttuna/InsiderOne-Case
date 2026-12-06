@@ -1417,6 +1417,17 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       - 08'in temizliği ve taranması (2026-12-06): e-posta adresinin parçaları, kullanıcı adını içeren yollar ve
         komutlardaki ad, soyad ve kullanıcı adı desenleri değiştirildi. Anahtar, e-posta ve telefon numarası yok;
         kullanıcı adı yalnızca reponun GitHub adresinde.
+      - Aşama 19'un oturumu kullanıcının `/export`'uyla alındı (2026-12-06):
+        `ai-sessions/10-cakisma-kutusu-arayuz-readme-ve-demo-hatalari.txt`. Bu export bağlam özetlendikten
+        sonrasıyla başlıyor. 08'in `/export`'u ile arasındaki kısım (08'in taşınması, gerçek Claude ile deneme
+        hazırlığı, Aşama 19 isteği) hiçbir export'ta yoktu; yerel oturum kaydından çıkarıldı:
+        `ai-sessions/09-gercek-claude-hazirligi-yerel-kayit.txt`. Başında /export olmadığı yazılı; o kısımdaki
+        `/export` komutu ve üç kullanıcı mesajı içinde. Yerel kayıttaki her kullanıcı mesajı bir dosyada; yalnızca
+        10'u taşıma isteği export'tan sonra geldi.
+      - 09 ve 10'un temizliği, 01–10'un taranması (2026-12-06): kullanıcı adını içeren yollar ve temizlik
+        komutlarındaki ad, soyad ve kullanıcı adı desenleri değiştirildi. On dosyada anahtar yok; e-postalar
+        `example.com` örnekleri ve `noreply@anthropic.com`. Kalan ad benzeri eşleşmeler yalnızca "sütuna" kelimesi,
+        temizlik desenleri ve reponun GitHub adresi.
 - [x] README'deki "yetişmeyenler" listesi ACCEPTANCE'taki ⬜ durumlarıyla tutarlı (2026-12-04): açık kalan tek
       senaryo IS-7 (export'lar), README'nin Durum bölümünde yazılı. 2026-12-05'te IS-7 de ✅ oldu; ⬜ senaryo kalmadı. Dört bonusun yapıldığı ve A/B ile iki dil
       istemlerini bizim gerçek Claude ile denemediğimiz (yalnızca Codex'in bağımsız incelemesinde denendi) README,
@@ -1603,5 +1614,7 @@ varsayılan olarak açmak (DECISIONS §17).
         İkinci çalıştırma yukarıdaki sonuçları verdi. Yığın sonra kaldırıldı.
       - `make check` (2026-12-06): PHPUnit 291 test (5.773 assertion), Vitest 70; lint, biçim, Larastan ve vue-tsc
         temiz. `make e2e`: 26 test geçti, 1 test atlandı, 6,0 dk; e2e yığınının provider'ı hatasız.
+- [x] CI (`ede6890`, 2026-12-06, [koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47656975614)):
+      `make check` 3 dk 15 sn, `make e2e` 8 dk 30 sn; ikisi de yeşil.
 
 **Kabul senaryoları:** ON-5, IS-8, GN-4, GN-5, GN-6

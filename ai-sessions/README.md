@@ -28,12 +28,15 @@ komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) ça
 | `06-zamanlama-ab-dil-ve-teslim-provasi.txt` | 04 ile aynı oturumun devamı (ilk 3.514 satırı 04'ün son kısmının tekrarı). Aşama 14'ün kapanışı. Aşama 15: planlı gönderim, onay cevabı beklenirken ekrandan ayrılma. Aşama 16: A/B varyantları, yeni arayüz, sayfalı kampanya listesi. Aşama 17: alıcının dilinde içerik. Aşama 18: hız sınırı tavanı, temiz kurulum provası, Codex incelemesindeki hatanın düzeltilmesi, birleşik yük deneyi, 05'in çıkarılması |
 | `07-canli-claude-degerlendirmesi-yerel-kayit.txt` | **Yerel oturum kaydından çıkarıldı, /export değildir** (2026-12-05). 06 ile aynı oturumun 06'nın `/export`'undan sonraki kısmı (5 Aralık 10:19 UTC'den itibaren). Aşama 18'in sonu: 06'nın yerine konması, canlı Claude değerlendirmesi (ücretsiz prova, 1 $ sınırlı gerçek koşu), belgeler, son kontroller, `bb74cf0`'ın commit'i, push'u ve CI'ı; ardından bütçe hesabının düzeltilmesi (önce anahtarsız test). Son commit, push ve CI bu dosya çıkarıldıktan sonra yapıldı |
 | `08-canli-degerlendirme-ve-butce-duzeltmesi.txt` | 06 ve 07 ile aynı oturumun kullanıcının `/export`'u (2026-12-06; ilk 22.419 satırı 06'nın tekrarı). Sonrası 07'nin kapsadığı kısım; 07'de olmayan son commit (`3ad6e01`), push ve CI dahil |
+| `09-gercek-claude-hazirligi-yerel-kayit.txt` | **Yerel oturum kaydından çıkarıldı, /export değildir** (2026-12-06). 08 ile aynı oturumun 08'in `/export`'undan sonraki kısmı (6 Aralık 10:46 – 12:43 UTC): 08'in yerine konması, `ba0e7f6`'nın commit'i, push'u ve CI'ı; ücretli API ile deneme için geliştirme yığınının hazırlanması (Docker ağı Wi-Fi ağıyla çakışıyordu; anahtar token harcamayan Models API ile doğrulandı); Aşama 19 isteği |
+| `10-cakisma-kutusu-arayuz-readme-ve-demo-hatalari.txt` | Aynı oturumun kullanıcının `/export`'u (2026-12-06). Bağlam özetlendikten sonrasıyla, 09'un bittiği andan başlar. Aşama 19: çakışma kutusu hatası (önce kırmızı test), arayüz cilası, README'nin case metnine göre yeniden yazılması, demoda varsayılan provider hataları; `510c967` ve `ede6890`'ın commit'i, push'u ve CI'ı |
 
-**Kapsam kontrolü (2026-12-04, 2026-12-05).** Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı
+**Kapsam kontrolü (2026-12-04, 2026-12-05, 2026-12-06).** Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı
 export'larda arandı. 1 Aralık 18:09 ile 2 Aralık 16:59 (TSİ) arası hiçbir export'ta yoktu; bu aralık 05'e yerel
 kayıttan çıkarıldı. Aşama 15–18 06'dadır. 06'nın `/export`'undan sonraki kısım (06'yı taşıma isteği, canlı değerlendirme ve bütçe
-düzeltmesi) önce 07'ye yerel kayıttan çıkarıldı, sonra kullanıcının `/export`'uyla da alındı (08). Kayıttaki her
-kullanıcı mesajı bir dosyada var; yalnızca 08'i taşıma isteği export'tan sonra geldi.
+düzeltmesi) önce 07'ye yerel kayıttan çıkarıldı, sonra kullanıcının `/export`'uyla da alındı (08). Aşama 19'un
+`/export`'u (10) bağlam özetlendikten sonrasıyla başlıyor; 08 ile arasındaki kısım 09'a yerel kayıttan çıkarıldı.
+Kayıttaki her kullanıcı mesajı bir dosyada var; yalnızca 10'u taşıma isteği export'tan sonra geldi.
 
 ## Eklemeden önce temizleyin
 

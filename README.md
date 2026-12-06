@@ -483,9 +483,10 @@ Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryola
 - A/B sonuçları yalnızca teslim sonuçlarıdır; mock provider açılma ve tıklama bildirmez (§25).
 - Arayüz ekran okuyucuyla ve gerçek bir mobil cihazda denenmedi (§22).
 - Oturum açma yoktur; uygulama yalnızca bu makineden erişilir (§16).
-- **Oturum export'ları.** İki kısım hiçbir `/export`'ta yoktu:
+- **Oturum export'ları.** Üç kısım hiçbir `/export`'ta yoktu:
   - Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu;
-  - son oturumun `/export`'tan sonraki kısmı (canlı değerlendirme ve bütçe düzeltmesi).
+  - son oturumun `/export`'tan sonraki kısmı (canlı değerlendirme ve bütçe düzeltmesi);
+  - 08'in `/export`'u ile Aşama 19'un `/export`'u arası (gerçek Claude ile deneme hazırlığı, Aşama 19 isteği).
 
-  Bu iki kısım gerçek yerel oturum kaydından çıkarıldı ve öyle etiketlendi (05, 07). İkincisi sonra kullanıcının
+  Bu kısımlar gerçek yerel oturum kaydından çıkarıldı ve öyle etiketlendi (05, 07, 09). İkincisi sonra kullanıcının
   `/export`'uyla da alındı (08). Diğerleri `/export`'larda ([ai-sessions/README.md](ai-sessions/README.md)).
