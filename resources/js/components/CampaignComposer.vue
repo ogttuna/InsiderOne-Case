@@ -399,6 +399,7 @@ function length(
                         <SmsPreview
                             :text="draft.texts['sms.text']"
                             :text-testid="draft.ids.sms"
+                            :pending="phase === 'content'"
                             :note="length(draft.texts, 'sms.text', draft.checks?.lengths.sms, SMS_LIMIT)"
                         />
                         <EmailPreview
@@ -406,6 +407,7 @@ function length(
                             :body="draft.texts['email.body']"
                             :subject-testid="draft.ids.subject"
                             :body-testid="draft.ids.body"
+                            :pending="phase === 'content'"
                             :subject-note="
                                 length(draft.texts, 'email.subject', draft.checks?.lengths.email_subject, SUBJECT_LIMIT)
                             "

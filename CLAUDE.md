@@ -215,7 +215,8 @@ Hard limits (details in REQUIREMENTS):
   `/campaigns/{id}`.
 - The campaign editor keeps the revision it started from and the audience version it reviewed apart from the latest
   ones the server reports (`lib/campaignEditor.ts`): unsaved texts never silently move onto a revision saved
-  elsewhere, and a changed audience is shown as a difference the user reviews. Approval is disabled while anything
+  elsewhere, and a changed audience is shown as a difference the user reviews. A conflict is compared with the saved
+  texts of the variant and language on screen (`savedMessage`), never only A in Turkish. Approval is disabled while anything
   is unsaved, conflicting, unreviewed or in progress. An approval whose answer is unclear (no answer, 5xx, or a 2xx
   whose body is not whole JSON with `data`: `api()` reports `unreadable_answer`) re-reads the campaign. While the
   outcome is unknown, the screen shows neither success nor refusal (an `info` notice), even after its checks end.

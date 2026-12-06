@@ -27,8 +27,11 @@ interface Campaign {
 }
 
 /** A campaign generated from the example brief through the API (fake Claude), as revision 1. */
-async function generate(request: APIRequestContext): Promise<number> {
-    const response = await request.post('/api/generations', { data: { brief: BRIEF }, headers: SAME_ORIGIN });
+async function generate(request: APIRequestContext, abTest = false): Promise<number> {
+    const response = await request.post('/api/generations', {
+        data: { brief: BRIEF, ab_test: abTest },
+        headers: SAME_ORIGIN,
+    });
     // Blank lines only keep the stream alive while the model works (DECISIONS.md §20); they carry no event.
     const events = (await response.text())
         .split('\n')
@@ -145,6 +148,36 @@ test('two tabs: neither approves nor overwrites a revision the other replaced; a
     await b.getByTestId('approve').click();
     await expect(b.getByTestId('campaign-state')).toHaveAttribute('data-status', 'approved');
     await expect(b.getByTestId('notice')).toContainText('zaten onaylandı');
+});
+
+test('a conflict while editing the English text of variant B is compared with the saved English B texts', async ({
+    page: a,
+    context,
+    request,
+}) => {
+    const id = await generate(request, true);
+    const turkishA = (await campaign(request, id)).revision.sms.text;
+    const b = await context.newPage();
+    for (const tab of [a, b]) {
+        await open(tab, id);
+        await tab.getByTestId('variant-tab-b').click();
+        await tab.getByTestId('language-tab-en').click();
+    }
+
+    // A saves variant B's English SMS as revision 2 while B edits the same field on revision 1.
+    await b.getByTestId('edit-sms').fill('Tab B: {{first_name}}, your basket is waiting.');
+    await a.getByTestId('edit-sms').fill('Tab A: {{first_name}}, 30% off your basket.');
+    await a.getByTestId('save').click();
+    await expect(a.getByTestId('campaign-state')).toHaveAttribute('data-revision', '2');
+    await b.getByTestId('save').click();
+
+    // B compares its text with what is now saved where it is editing: variant B, English.
+    const conflict = b.getByTestId('conflict');
+    await expect(conflict).toBeVisible();
+    await expect(conflict).toContainText('Tab A: {{first_name}}, 30% off your basket.');
+    await expect(conflict).not.toContainText(turkishA);
+    await expect(conflict).toContainText('B · İngilizce');
+    await expect(b.getByTestId('edit-sms')).toHaveValue('Tab B: {{first_name}}, your basket is waiting.');
 });
 
 test('an audience that changed after it was reviewed is shown, must be reviewed, and is what gets approved', async ({

@@ -1,4 +1,4 @@
-import type { Campaign, Language, MessageTexts, ServerBlocker, Texts } from '@/types/campaign';
+import type { Campaign, Language, MessageTexts, ServerBlocker, Texts, Variant } from '@/types/campaign';
 
 /**
  * What the editor is working on: the revision it started from, the texts on screen and the audience state the
@@ -100,6 +100,53 @@ export function receive(state: EditorState | null, latest: Campaign): EditorStat
 
 export function hasConflict(state: EditorState, latest: Campaign): boolean {
     return state.baseRevision !== latest.revision.number;
+}
+
+/** What the latest revision saved for one variant and language: what a conflict on that tab is compared with. */
+export function savedMessage(latest: Campaign, variant: Variant, language: Language): MessageTexts | null {
+    const content = variant === 'b' ? latest.revision.b : latest.revision;
+    if (content === null) {
+        return null;
+    }
+    return language === 'en' ? content.en : content;
+}
+
+export type MessageField = 'sms' | 'subject' | 'body';
+
+/** Where the latest revision differs from the one the editor started from. */
+export interface ChangedPart {
+    variant: Variant;
+    language: Language;
+    fields: MessageField[];
+}
+
+function changedFields(base: MessageTexts, latest: MessageTexts): MessageField[] {
+    const norm = (value: string): string => value.normalize('NFC');
+    const fields: MessageField[] = [];
+    if (norm(base.sms.text) !== norm(latest.sms.text)) fields.push('sms');
+    if (norm(base.email.subject) !== norm(latest.email.subject)) fields.push('subject');
+    if (norm(base.email.body) !== norm(latest.email.body)) fields.push('body');
+    return fields;
+}
+
+/**
+ * The variants, languages and fields the newer revision saved elsewhere changed, compared with the revision the
+ * editor started from. Shown with a conflict, so the marketer knows where to look whatever tab is open.
+ */
+export function changedSinceBase(state: EditorState, latest: Campaign): ChangedPart[] {
+    const parts: ChangedPart[] = [];
+    const pairs: [Variant, Texts | null, Texts | null][] = [
+        ['a', state.baseTexts, latest.revision],
+        ['b', state.baseTextsB, latest.revision.b],
+    ];
+    for (const [variant, base, saved] of pairs) {
+        if (base === null || saved === null) continue;
+        for (const language of ['tr', 'en'] as const) {
+            const fields = changedFields(language === 'en' ? base.en : base, language === 'en' ? saved.en : saved);
+            if (fields.length > 0) parts.push({ variant, language, fields });
+        }
+    }
+    return parts;
 }
 
 /** The audience is no longer the one the marketer reviewed (people, channels, addresses or message values). */

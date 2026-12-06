@@ -11,6 +11,8 @@ defineProps<{
     noteTone?: 'muted' | 'error';
     textTestid?: string;
     muted?: boolean;
+    /** Still being written: an empty text shows grey lines instead of an empty bubble. */
+    pending?: boolean;
 }>();
 </script>
 
@@ -27,7 +29,10 @@ defineProps<{
                 class="max-w-[92%] rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap text-ink shadow-[0_1px_0_rgba(24,32,47,0.06)]"
                 :class="{ 'min-h-10 text-ink-muted': text === '' }"
             >
-                {{ text }}
+                {{ text
+                }}<span v-if="pending && text === ''" class="block space-y-2 py-1" aria-hidden="true"
+                    ><span class="skeleton-line w-48"></span><span class="skeleton-line w-32"></span
+                ></span>
             </p>
             <p
                 v-if="note"

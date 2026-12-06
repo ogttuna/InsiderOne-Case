@@ -1557,3 +1557,23 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
         betiğiyle çalışır ve provada geçti; CI'da her push'ta çalışır.
 
 **Kabul senaryoları:** AK-8, AI-15, IS-4, IS-6, IS-7, IS-8
+
+### Aşama 19 · Çakışma kutusu ve arayüz cilası ✅
+
+**Amaç:** Kullanıcının teslimden sonra bulduğu çakışma kutusu hatasını düzeltmek ve arayüzü biraz cilalamak
+(DECISIONS §22, "Aşama 19").
+
+**Tamamlanma kanıtı:**
+
+- [x] Hata önce testle gösterildi (2026-12-06, izole yığın). Yeni e2e testi (`campaign.spec.ts`: iki sekme B
+      varyantının İngilizce SMS'ini düzenliyor) düzeltmeden önce düştü: kutuda A'nın Türkçe SMS ve konusu vardı.
+      Düzeltmeden sonra `campaign.spec.ts`'in 5 testi geçti. Vitest'e `savedMessage` ve `changedSinceBase` testleri
+      eklendi (`campaignEditor.test.ts`, 14 test geçti).
+- [x] Cila uygulandı; önce ve sonra ekran görüntüleri izole yığında, başsız Chromium'da 1366 ve 390 px'de alındı
+      (`storage/e2e/tour/`, git'te değil). Testlerin kullandığı `data-testid`'ler korundu.
+- [x] `make check` (2026-12-06): PHPUnit 291 test (5.773 assertion), Vitest 70; lint, biçim, Larastan ve vue-tsc
+      temiz. `make e2e`: 26 test geçti, 1 test atlandı (gerçek Claude ekran testi), 6,0 dk.
+- [x] Geliştirme verisine dokunulmadı: bütün ekran denemeleri izole yığında, sahte Claude ile yapıldı. Ücretli çağrı
+      yapılmadı.
+
+**Kabul senaryoları:** ON-5

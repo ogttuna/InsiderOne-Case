@@ -1155,6 +1155,32 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - Liste sayfa numarasıyla (offset) sayfalanır. Biri sayfalar arasında gezerken yeni bir kampanya üretilirse
       sayfaların sınırı bir kayıt kayar: bir kampanya iki sayfada görünebilir. Sayılar ile sayfa iki ayrı sorguyla
       okunur; ikisinin arasında üretilen bir kampanya o cevapta bir farka yol açabilir.
+- **Çakışma kutusu ve son cila (Aşama 19).**
+  - **Karar (kullanıcı, 2026-12-06):** İngilizce metin düzenlenirken kayıt çakışınca karşılaştırma kutusu Türkçe
+    metni gösteriyordu. Kullanıcı bunu hata olarak bildirdi ve önce incelenmesini istedi. Ayrıca "daha kolay gezinti,
+    daha kullanışlı ve tutarlı bir arayüz" için biraz cila istedi. Önerilen maddeler sorulunca seçimi Claude'a
+    bıraktı ("Yine kendin incele biraz polishle").
+  - **Gerekçe:** Kullanıcının sözü; ayrıca gerekçe konuşulmadı.
+  - **Hata (Claude, kodda doğrulandı):** Kutu, açık sekmeden bağımsız olarak her zaman A varyantının Türkçe SMS ve
+    konusunu gösteriyordu. Artık açık sekmenin (varyant ve dil) güncel kaydedilmiş SMS, konu ve gövdesini, sekmenin
+    adıyla ("B · İngilizce") gösteriyor. Yeni revizyonun hangi varyant, dil ve alanı değiştirdiğini de listeliyor;
+    değişiklik başka bir sekmedeyse de görünür (`savedMessage`, `changedSinceBase`).
+  - **Cila (Claude seçti; ayrıntıları konuşulmadı):**
+    - Dar ekranda üç menü öğesi eşit sekmelerdir (ikon üstte). 390 px'de "Sistem durumu" kesiliyordu.
+    - Kampanya ekranında kaydet çubuğu, düzenleyici ekrandayken ekranın altında kalır. Dar ekranda kayıt durumu
+      üstte, düğmeler altta durur.
+    - Durum satırı, rozetteki "Taslak" ya da "Onaylandı"yı tekrar etmez.
+    - Listelerde brief gerçekten iki satırla kısalır: `block` sınıfı `line-clamp`'i bozuyordu. Dar sütunda tarih ayrı
+      satırdadır.
+    - Kampanyalar sayfası diğer sayfalarla aynı genişliktedir.
+    - Üretim sırasında henüz yazılmamış metinler boş balon yerine gri satırlarla gösterilir.
+  - **Claude'un notu:**
+    - Önerilip yapılmayanlar: kitle kartının daraltılması ve listeden gönderim panosuna doğrudan bağlantı. Liste
+      satırının tamamı zaten bir bağlantı; ikinci bir bağlantı iç içe bağlantı olurdu. Onaylı kampanyanın ekranında
+      "Gönderim panosu" düğmesi zaten var.
+    - Çakışmada üstte kaydetmenin cevabı da (uyarı) görünüyor ve kutuyla aynı şeyi söylüyor. e2e testi bu uyarıya
+      dayandığı için bırakıldı.
+    - Görünüm başsız Chromium'da 1366 ve 390 px'de ekran görüntüleriyle kontrol edildi.
 
 ## 23. CI pipeline (Aşama 14; Ö-29, B-4)
 

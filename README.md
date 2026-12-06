@@ -4,7 +4,7 @@ Pazarlamacının doğal dilde yazdığı kampanya brief'ini Claude ile **hedef k
 taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve insan onayına sunulur. Onaylanan mesajlar
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 
-> **Durum:** Aşama 0–18 tamamlandı. Çekirdek akış:
+> **Durum:** Aşama 0–19 tamamlandı. Çekirdek akış:
 > - kitle kuralı ve sayımı;
 > - Claude ile kitle ve içerik üretimi (varsayılan sahte servis; gerçek anahtarla iki deneme turu: 2026-12-03, en az
 >   0,0359 $; teslimden önce canlı değerlendirme, 2026-12-05, yaklaşık 0,109 $);

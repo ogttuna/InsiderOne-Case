@@ -48,14 +48,14 @@ const NAV: { to: string; label: string; icon: IconName; testid: string; active: 
                         </span>
                     </RouterLink>
                 </div>
-                <nav aria-label="Ana menü" class="overflow-x-auto px-2 pb-2 lg:flex-1 lg:px-3 lg:pb-0">
-                    <ul class="flex gap-1 lg:flex-col">
+                <nav aria-label="Ana menü" class="px-2 pb-2 lg:flex-1 lg:px-3 lg:pb-0">
+                    <ul class="grid grid-cols-3 gap-1 lg:flex lg:flex-col">
                         <li v-for="item in NAV" :key="item.to">
                             <RouterLink
                                 :to="item.to"
                                 :data-testid="item.testid"
                                 :aria-current="item.active(route.path) ? 'page' : undefined"
-                                class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm whitespace-nowrap text-white/70 transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-accent"
+                                class="flex flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-xs whitespace-nowrap text-white/70 transition-colors hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-accent sm:flex-row sm:justify-center sm:gap-2 sm:text-sm lg:justify-start lg:gap-2.5 lg:px-3 lg:py-2"
                                 :class="{ 'bg-white/10 font-medium text-white': item.active(route.path) }"
                             >
                                 <AppIcon

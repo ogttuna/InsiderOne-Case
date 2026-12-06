@@ -36,14 +36,16 @@ function created(value: string): string {
                             }}
                         </span>
                         <span v-if="item.ab_test" class="badge bg-variant-a-soft text-variant-a">A/B</span>
-                        <span class="ml-auto text-xs text-ink-muted tabular-nums">{{ created(item.created_at) }}</span>
+                        <span v-if="!compact" class="ml-auto text-xs whitespace-nowrap text-ink-muted tabular-nums">{{
+                            created(item.created_at)
+                        }}</span>
                     </span>
-                    <span
-                        class="block text-ink-soft"
-                        :class="compact ? 'line-clamp-2' : 'line-clamp-2 sm:line-clamp-1'"
-                    >
+                    <span class="text-ink-soft" :class="compact ? 'line-clamp-2' : 'line-clamp-2 sm:line-clamp-1'">
                         {{ item.brief }}
                     </span>
+                    <span v-if="compact" class="block text-xs text-ink-muted tabular-nums">{{
+                        created(item.created_at)
+                    }}</span>
                 </span>
                 <AppIcon
                     name="chevron"

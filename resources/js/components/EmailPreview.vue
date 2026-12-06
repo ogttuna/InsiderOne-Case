@@ -12,6 +12,8 @@ defineProps<{
     subjectTestid?: string;
     bodyTestid?: string;
     muted?: boolean;
+    /** Still being written: empty texts show grey lines. */
+    pending?: boolean;
 }>();
 </script>
 
@@ -24,7 +26,11 @@ defineProps<{
         </figcaption>
         <div class="space-y-3 px-4 py-4">
             <p class="text-[15px] leading-snug font-semibold break-words text-ink">
-                <span :data-testid="subjectTestid">{{ subject }}</span>
+                <span :data-testid="subjectTestid">{{ subject }}</span><span
+                    v-if="pending && subject === ''"
+                    class="skeleton-line w-56"
+                    aria-hidden="true"
+                ></span>
                 <span
                     v-if="subjectNote"
                     class="ml-1.5 align-middle text-[11px] font-normal tabular-nums"
@@ -33,7 +39,11 @@ defineProps<{
                 >
             </p>
             <p :data-testid="bodyTestid" class="text-sm leading-relaxed break-words whitespace-pre-wrap text-ink-soft">
-                {{ body }}
+                {{ body
+                }}<span v-if="pending && body === ''" class="block space-y-2" aria-hidden="true"
+                    ><span class="skeleton-line w-full"></span><span class="skeleton-line w-5/6"></span
+                    ><span class="skeleton-line w-2/3"></span
+                ></span>
             </p>
         </div>
     </figure>

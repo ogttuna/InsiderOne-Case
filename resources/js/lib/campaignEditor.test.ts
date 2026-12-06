@@ -4,6 +4,7 @@ import {
     approvalBlockers,
     approvalOutcome,
     audienceChanged,
+    changedSinceBase,
     hasConflict,
     copyTexts,
     isDirty,
@@ -11,6 +12,7 @@ import {
     isVariantDirty,
     receive,
     reviewAudience,
+    savedMessage,
     type EditorState,
 } from '@/lib/campaignEditor';
 import type { Campaign, Texts } from '@/types/campaign';
@@ -207,5 +209,34 @@ describe('approvalOutcome', () => {
 
         expect([saved.en.sms.text, copy.sms.text]).toEqual(['One', 'Bir']);
         expect(adopt(null, campaign(1, 'Bir')).texts.en).toEqual(texts('Bir').en);
+    });
+});
+
+describe('a conflict is compared where the marketer is editing', () => {
+    const ab = (number: number, aEn: string, bEn: string): Campaign => {
+        const base = campaign(number, 'A Türkçe', { ab_test: true });
+        return { ...base, revision: { ...base.revision, ...texts('A Türkçe', aEn), b: texts('B Türkçe', bEn) } };
+    };
+
+    it('shows the saved texts of the variant and language on screen, not variant A in Turkish', () => {
+        const latest = ab(2, 'A English', 'B English, saved elsewhere');
+
+        expect(savedMessage(latest, 'b', 'en')?.sms.text).toBe('B English, saved elsewhere');
+        expect(savedMessage(latest, 'b', 'tr')?.sms.text).toBe('B Türkçe');
+        expect(savedMessage(latest, 'a', 'en')?.sms.text).toBe('A English');
+        expect(savedMessage(latest, 'a', 'tr')?.sms.text).toBe('A Türkçe');
+        expect(savedMessage(campaign(2, 'Tek'), 'b', 'en')).toBeNull();
+    });
+
+    it('names every variant, language and field the newer revision changed', () => {
+        const state = adopt(null, ab(1, 'A English', 'B English'));
+        const latest = ab(2, 'A English', 'B English, saved elsewhere');
+        latest.revision = { ...latest.revision, email: { subject: 'Yeni konu', body: 'Gövde' } };
+
+        expect(changedSinceBase(state, latest)).toEqual([
+            { variant: 'a', language: 'tr', fields: ['subject'] },
+            { variant: 'b', language: 'en', fields: ['sms'] },
+        ]);
+        expect(changedSinceBase(state, ab(1, 'A English', 'B English'))).toEqual([]);
     });
 });

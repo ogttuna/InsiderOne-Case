@@ -7,7 +7,14 @@ import EmailPreview from '@/components/EmailPreview.vue';
 import SmsPreview from '@/components/SmsPreview.vue';
 import StateMessage from '@/components/StateMessage.vue';
 import { useCampaign } from '@/composables/useCampaign';
-import { BLOCKER_TEXT, isLanguageDirty, isVariantDirty } from '@/lib/campaignEditor';
+import {
+    BLOCKER_TEXT,
+    changedSinceBase,
+    isLanguageDirty,
+    isVariantDirty,
+    type MessageField,
+    savedMessage,
+} from '@/lib/campaignEditor';
 import {
     browserTimeZone,
     formatInZone,
@@ -142,6 +149,23 @@ const languagePath = (lang: Language): string => (lang === 'en' ? 'en.' : '');
 const content = computed<Texts | null>(() =>
     editor.value === null ? null : shownVariant.value === 'b' ? editor.value.textsB : editor.value.texts,
 );
+/** A tab as a conflict names it: "B · İngilizce", or only the language when there is no A/B. */
+const tabName = (which: Variant, lang: Language): string =>
+    (abTest.value ? `${which.toUpperCase()} · ` : '') + (LANGUAGES.find((item) => item.key === lang)?.label ?? lang);
+const FIELD_NAMES: Record<MessageField, string> = { sms: 'SMS', subject: 'konu', body: 'gövde' };
+/** With a conflict: what is now saved on the tab on screen, and what the newer revision changed anywhere. */
+const conflictSaved = computed<MessageTexts | null>(() =>
+    campaign.value === null ? null : savedMessage(campaign.value, shownVariant.value, language.value),
+);
+const conflictChanges = computed<string[]>(() =>
+    editor.value === null || campaign.value === null
+        ? []
+        : changedSinceBase(editor.value, campaign.value).map(
+              (part) =>
+                  `${tabName(part.variant, part.language)}: ${part.fields.map((field) => FIELD_NAMES[field]).join(', ')}`,
+          ),
+);
+
 /** The texts being edited: the variant and the language on screen. */
 const texts = computed<MessageTexts | null>(() =>
     content.value === null ? null : language.value === 'en' ? content.value.en : content.value,
@@ -305,7 +329,7 @@ onBeforeUnmount(() => {
                     :data-status="campaign.status"
                     :data-revision="campaign.revision.number"
                 >
-                    {{ approved ? 'Onaylandı' : 'Taslak' }}: son kaydedilen revizyon {{ campaign.revision.number }} ({{
+                    Son kaydedilen revizyon {{ campaign.revision.number }} ({{
                         campaign.revision.source === 'generated' ? 'model' : 'düzenleme'
                     }})
                 </p>
@@ -339,15 +363,28 @@ onBeforeUnmount(() => {
             >
                 <p class="font-medium">
                     Siz revizyon {{ editor.baseRevision }} üzerinde düzenlerken başka bir yerde revizyon
-                    {{ campaign.revision.number }} kaydedildi. Düzenleyicide sizin kaydedilmemiş metniniz duruyor;
-                    güncel kaydedilmiş hal:
+                    {{ campaign.revision.number }} kaydedildi. Düzenleyicide sizin kaydedilmemiş metniniz duruyor.
                 </p>
-                <p class="rounded-lg bg-white p-2 whitespace-pre-wrap">
-                    <span class="mr-1 text-ink-muted">SMS:</span>{{ campaign.revision.sms.text }}
+                <p v-if="conflictChanges.length > 0" data-testid="conflict-changes">
+                    Revizyon {{ campaign.revision.number }} şunları değiştirdi: {{ conflictChanges.join('; ') }}.
                 </p>
-                <p class="rounded-lg bg-white p-2 whitespace-pre-wrap">
-                    <span class="mr-1 text-ink-muted">Konu:</span>{{ campaign.revision.email.subject }}
-                </p>
+                <template v-if="conflictSaved">
+                    <p data-testid="conflict-tab">
+                        Açık sekmenin ({{ tabName(shownVariant, language) }}) güncel kaydedilmiş hali:
+                    </p>
+                    <p data-testid="conflict-sms" class="rounded-lg bg-white p-2 whitespace-pre-wrap">
+                        <span class="mr-1 text-ink-muted">SMS:</span>{{ conflictSaved.sms.text }}
+                    </p>
+                    <p data-testid="conflict-subject" class="rounded-lg bg-white p-2 whitespace-pre-wrap">
+                        <span class="mr-1 text-ink-muted">Konu:</span>{{ conflictSaved.email.subject }}
+                    </p>
+                    <p
+                        data-testid="conflict-body"
+                        class="max-h-40 overflow-auto rounded-lg bg-white p-2 whitespace-pre-wrap"
+                    >
+                        <span class="mr-1 text-ink-muted">Gövde:</span>{{ conflictSaved.email.body }}
+                    </p>
+                </template>
                 <div class="flex flex-wrap gap-2">
                     <button
                         type="button"
@@ -634,7 +671,11 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
 
-                    <div v-if="!approved" class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+                    <div
+                        v-if="!approved"
+                        data-testid="save-bar"
+                        class="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-b-xl border-t border-line bg-white/95 px-4 py-3 backdrop-blur sm:-mx-5 sm:-mb-5 sm:px-5"
+                    >
                         <button
                             type="button"
                             data-testid="save"
@@ -651,12 +692,13 @@ onBeforeUnmount(() => {
                             class="btn btn-ghost"
                             @click="discard"
                         >
-                            Değişiklikleri geri al
+                            <span class="sm:hidden">Geri al</span
+                            ><span class="hidden sm:inline">Değişiklikleri geri al</span>
                         </button>
                         <span
                             data-testid="dirty-state"
                             :data-dirty="dirty"
-                            class="ml-auto flex items-center gap-1.5 text-sm"
+                            class="order-first flex w-full items-center gap-1.5 text-sm sm:order-none sm:ml-auto sm:w-auto"
                             :class="dirty ? 'text-amber-700' : 'text-ink-muted'"
                         >
                             <span

@@ -29,7 +29,7 @@ onMounted(() => void load(query));
 </script>
 
 <template>
-    <main class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+    <main class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <header class="flex flex-wrap items-end justify-between gap-4">
             <div class="space-y-1">
                 <h1 class="page-title">Kampanyalar</h1>
