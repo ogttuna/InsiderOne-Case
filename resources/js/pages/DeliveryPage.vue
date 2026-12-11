@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import StateMessage from '@/components/StateMessage.vue';
 import { POLL_MS, useDelivery } from '@/composables/useDelivery';
 import { CHANNEL_TEXT, ISSUE_TEXT, SKIP_TEXT, STATUS_TEXT, STATUS_TONE } from '@/lib/delivery';
@@ -28,14 +29,11 @@ const {
 // Times are shown on this browser's clock with the zone named (DECISIONS.md §24).
 const zone = browserTimeZone();
 
-function confirmCancel(): void {
-    if (
-        window.confirm(
-            'Planlanan gönderim iptal edilsin mi? Hiçbir mesaj gönderilmez; bu kampanya yeniden planlanamaz.',
-        )
-    ) {
-        void cancelSchedule();
-    }
+const cancelOpen = ref(false);
+async function confirmCancel(): Promise<void> {
+    if (cancelling.value) return;
+    cancelOpen.value = false;
+    await cancelSchedule();
 }
 
 const STATE_TEXT: Record<DeliveryState, string> = {
@@ -323,7 +321,7 @@ onBeforeUnmount(dispose);
                         data-testid="cancel-schedule"
                         class="btn btn-secondary btn-small"
                         :disabled="cancelling"
-                        @click="confirmCancel"
+                        @click="cancelOpen = true"
                     >
                         <AppIcon name="x" /> {{ cancelling ? 'İptal ediliyor…' : 'Planı iptal et' }}
                     </button>
@@ -404,7 +402,7 @@ onBeforeUnmount(dispose);
                         :data-people="delivery.variants[key].people"
                         :data-total="delivery.variants[key].total"
                         :data-sent="delivery.variants[key].sent"
-                        class="card space-y-4 border-t-4"
+                        class="card min-w-0 space-y-4 border-t-4"
                         :class="key === 'a' ? 'border-t-variant-a' : 'border-t-variant-b'"
                     >
                         <div class="flex items-center gap-2.5">
@@ -439,44 +437,53 @@ onBeforeUnmount(dispose);
                                 ></div>
                             </div>
                         </div>
-                        <table class="w-full text-sm">
-                            <caption class="sr-only">
-                                Varyant
-                                {{
-                                    key.toUpperCase()
-                                }}, kanal bazında
-                            </caption>
-                            <thead class="text-left text-xs text-ink-muted">
-                                <tr>
-                                    <th scope="col" class="py-1 font-medium">Kanal</th>
-                                    <th
-                                        v-for="outcome in OUTCOMES"
-                                        :key="outcome.key"
-                                        scope="col"
-                                        class="py-1 text-right font-medium"
-                                    >
-                                        {{ outcome.label }}
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody class="tabular-nums">
-                                <tr v-for="channel in CHANNELS" :key="channel.key" class="border-t border-line">
-                                    <th scope="row" class="py-1.5 text-left font-medium">{{ channel.label }}</th>
-                                    <td
-                                        v-for="outcome in OUTCOMES"
-                                        :key="outcome.key"
-                                        class="py-1.5 text-right"
-                                        :class="
-                                            delivery.variants[key].channels[channel.key][outcome.key] > 0
-                                                ? outcome.tone
-                                                : 'text-ink-muted'
-                                        "
-                                    >
-                                        {{ delivery.variants[key].channels[channel.key][outcome.key] }}
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                        <div
+                            class="overflow-x-auto"
+                            tabindex="0"
+                            role="region"
+                            :aria-label="`Varyant ${key.toUpperCase()} kanal sonuçları`"
+                        >
+                            <table class="w-full min-w-[30rem] text-sm">
+                                <caption class="sr-only">
+                                    Varyant
+                                    {{
+                                        key.toUpperCase()
+                                    }}, kanal bazında
+                                </caption>
+                                <thead class="text-left text-xs text-ink-muted">
+                                    <tr>
+                                        <th scope="col" class="py-1 font-medium">Kanal</th>
+                                        <th
+                                            v-for="outcome in OUTCOMES"
+                                            :key="outcome.key"
+                                            scope="col"
+                                            class="py-1 pl-3 text-right font-medium"
+                                        >
+                                            {{ outcome.label }}
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody class="tabular-nums">
+                                    <tr v-for="channel in CHANNELS" :key="channel.key" class="border-t border-line">
+                                        <th scope="row" class="py-1.5 text-left font-medium whitespace-nowrap">
+                                            {{ channel.label }}
+                                        </th>
+                                        <td
+                                            v-for="outcome in OUTCOMES"
+                                            :key="outcome.key"
+                                            class="py-1.5 pl-3 text-right"
+                                            :class="
+                                                delivery.variants[key].channels[channel.key][outcome.key] > 0
+                                                    ? outcome.tone
+                                                    : 'text-ink-muted'
+                                            "
+                                        >
+                                            {{ delivery.variants[key].channels[channel.key][outcome.key] }}
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </article>
                 </div>
             </section>
@@ -666,7 +673,16 @@ onBeforeUnmount(dispose);
                                 >{{ message.language.toUpperCase() }}</span
                             >
                             <span class="ml-auto flex items-center gap-2">
-                                <span class="hint tabular-nums">{{ message.attempts }} deneme</span>
+                                <span
+                                    class="hint tabular-nums"
+                                    :title="`Toplam ${message.attempts} gönderim denemesi; doğrudan 429 yanıtları deneme hakkından düşmez.`"
+                                    data-testid="message-attempts"
+                                >
+                                    {{ message.counted_attempts }} deneme
+                                    <template v-if="message.rate_limited_attempts">
+                                        · {{ message.rate_limited_attempts }} kez 429
+                                    </template>
+                                </span>
                                 <span class="badge" :class="STATUS_TONE[message.status]">
                                     {{ STATUS_TEXT[message.status] }}
                                 </span>
@@ -700,5 +716,20 @@ onBeforeUnmount(dispose);
                 </ul>
             </section>
         </template>
+        <ConfirmDialog
+            id="cancel-dialog"
+            :open="cancelOpen"
+            title="Planlanan gönderim iptal edilsin mi?"
+            confirm-label="Planı iptal et"
+            cancel-label="Planı koru"
+            :disabled="delivery?.state !== 'scheduled'"
+            @cancel="cancelOpen = false"
+            @confirm="confirmCancel"
+        >
+            <p>Hiçbir mesaj gönderilmeyecek. Bu kampanya yeniden planlanamaz.</p>
+            <p v-if="delivery?.state !== 'scheduled'" class="text-red-700" role="alert">
+                Gönderimin durumu değişti; artık bu pencereden iptal edilemez.
+            </p>
+        </ConfirmDialog>
     </main>
 </template>

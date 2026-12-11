@@ -19,13 +19,14 @@ interface Expectations {
 
 const data = JSON.parse(readFileSync('tests/Experiments/LiveEval/live-eval.json', 'utf8')) as Expectations;
 const scenario = data.scenarios[data.runs.find((run) => run.id === RUN)?.scenario ?? 'L01'];
-// The fake rehearsal passes a brief the fake service knows (it recognises no other); with the same audience rule.
+// The fake rehearsal uses a brief within the mock grammar, with the same audience rule.
 const BRIEF = process.env.E2E_LIVE_BRIEF || (scenario?.brief ?? '');
 const EDIT = data.browser.edit_b_en_sms;
 
-// The app's own limits (DECISIONS.md §20): 60 s for each call to start, 180 s for the drafts once started.
-const AUDIENCE_WAIT_MS = 65_000;
-const DRAFTS_WAIT_MS = 60_000 + 180_000 + 10_000;
+// The initial answer plus at most two corrections. Both stages share those two corrections; these waits are
+// conservative per stage. The content deadline may overrun by one read timeout (30 s, DECISIONS.md §20).
+const AUDIENCE_WAIT_MS = 3 * 65_000;
+const DRAFTS_WAIT_MS = 3 * (60_000 + 180_000 + 30_000 + 10_000);
 const DELIVERY_WAIT_MS = 120_000;
 
 test.skip(MODE === '', 'calls the real Claude API: only tests/Experiments/claude-real.sh');
@@ -72,6 +73,25 @@ test('live L01: an A/B campaign is generated, its English B SMS edited, approved
     await page.getByTestId('brief').fill(BRIEF);
     await page.getByTestId('ab-test').check();
     const started = Date.now();
+    const streamRecord = page
+        .waitForResponse(
+            (response) =>
+                new URL(response.url()).pathname === '/api/generations' && response.request().method() === 'POST',
+            { timeout: AUDIENCE_WAIT_MS + DRAFTS_WAIT_MS },
+        )
+        .then(async (response) => {
+            const events = (await response.text())
+                .split('\n')
+                .filter((line) => line.trim() !== '')
+                .map((line) => JSON.parse(line) as { type?: string; repairs?: number });
+            const terminal = events.findLast((event) => event.type === 'done' || event.type === 'error');
+            if (Number.isInteger(terminal?.repairs)) {
+                record.repairs = terminal?.repairs;
+                keep();
+            }
+        })
+        // Missing evidence is kept as unknown. The budget then charges the full reservation and stops.
+        .catch(() => undefined);
     await page.getByTestId('generate').click();
 
     // The audience first. Once it is shown, the content call follows: the budget expects it in the call log.
@@ -97,6 +117,7 @@ test('live L01: an A/B campaign is generated, its English B SMS edited, approved
     const outcome = async (): Promise<string> =>
         /\/campaigns\/\d+$/u.test(page.url()) ? 'saved' : (await error.isVisible()) ? 'error' : 'waiting';
     await expect.poll(outcome, { timeout: DRAFTS_WAIT_MS }).not.toBe('waiting');
+    await streamRecord;
     record.doneMs = Date.now() - started;
     if ((await outcome()) === 'error') {
         record.error = (await error.textContent())?.trim();
@@ -107,7 +128,7 @@ test('live L01: an A/B campaign is generated, its English B SMS edited, approved
     if (RECORDS !== '') await page.screenshot({ path: `${RECORDS}/${RUN}-campaign.png`, fullPage: true });
     record.generated = await shownTexts(page);
     keep();
-    expect(record.statusWhileText).toBe('İçerik yazılıyor…');
+    expect(record.statusWhileText).toMatch(/^İçerik (yazılıyor…|düzeltiliyor \([12]\/2\)…)$/u);
     expect(record.urlWhileText).toBe('/');
 
     // Edit variant B's English SMS only, and save it as revision 2.
@@ -122,6 +143,7 @@ test('live L01: an A/B campaign is generated, its English B SMS edited, approved
     // Approve and follow the delivery to its end.
     await expect(page.getByTestId('approve')).toBeEnabled();
     await page.getByTestId('approve').click();
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(/\/campaigns\/\d+\/delivery$/u);
     await expect(page.getByTestId('delivery-state')).toHaveAttribute('data-state', 'done', {
         timeout: DELIVERY_WAIT_MS,

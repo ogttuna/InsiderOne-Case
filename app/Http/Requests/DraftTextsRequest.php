@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Audience\SegmentRule;
 use App\Generation\Content;
 use App\Generation\Draft;
 use App\Models\Campaign;
@@ -21,6 +22,21 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 abstract class DraftTextsRequest extends FormRequest
 {
+    /** Omission keeps the saved rule for older API clients; a supplied rule is never ignored. */
+    public function ruleFor(Campaign $campaign): SegmentRule
+    {
+        $stored = $campaign->segmentRule();
+        if (! array_key_exists('rule', $this->all())) {
+            return $stored;
+        }
+
+        // Strictly validate types before comparing canonical values. Object key order does not change a rule;
+        // loose array comparison would wrongly allow strings such as "30" to bypass the input contract.
+        $candidate = SegmentRule::fromStoredArray($this->input('rule'));
+
+        return $candidate->toArray() === $stored->toArray() ? $stored : SegmentRule::fromArray($candidate->toArray());
+    }
+
     /** Far above any limit; only keeps absurd payloads out. */
     public const int TEXT_MAX = 20000;
 

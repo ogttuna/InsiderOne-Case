@@ -4,6 +4,7 @@ namespace App\Audience;
 
 use App\Enums\Language;
 use App\Support\DemoReferenceDate;
+use App\Support\TextLength;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -32,8 +33,8 @@ final class AudienceMembers
                 'recipients.email',
                 'recipients.locale',
             ])
-            ->selectRaw(AudienceCounter::SMS_REACHABLE.' as sms_reachable')
-            ->selectRaw(AudienceCounter::EMAIL_REACHABLE.' as email_reachable');
+            ->selectRaw(AudienceCounter::SMS_REACHABLE.' as sms_reachable', [TextLength::blankCharacters()])
+            ->selectRaw(AudienceCounter::EMAIL_REACHABLE.' as email_reachable', [TextLength::blankCharacters()]);
     }
 
     /**

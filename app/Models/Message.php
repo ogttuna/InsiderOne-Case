@@ -24,7 +24,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property 'tr'|'en'|null $language the language the text was written in; null for messages written before languages
  * @property string $idempotency_key
  * @property MessageStatus $status
- * @property int $attempts
+ * @property int $attempts monotonically increasing send claims, including rate-limited sends
+ * @property int $rate_limited_attempts direct send 429s durably recorded; excluded from the retry budget
  * @property bool $outcome_unknown
  * @property string|null $skip_reason
  * @property string|null $last_error
@@ -47,12 +48,18 @@ class Message extends Model
         return $this->belongsTo(Campaign::class);
     }
 
+    public function countedAttempts(): int
+    {
+        return $this->attempts - $this->rate_limited_attempts;
+    }
+
     protected function casts(): array
     {
         return [
             'channel' => Channel::class,
             'status' => MessageStatus::class,
             'attempts' => 'integer',
+            'rate_limited_attempts' => 'integer',
             'outcome_unknown' => 'boolean',
             'not_before' => 'immutable_datetime',
             'next_attempt_at' => 'immutable_datetime',

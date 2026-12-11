@@ -79,6 +79,34 @@ class CampaignConcurrencyTest extends TestCase
         $this->assertSame(2, $this->campaign->revisions()->count(), 'nothing was overwritten and no revision is missing');
     }
 
+    public function test_a_rule_edit_and_approval_cannot_both_win_on_the_same_revision(): void
+    {
+        $version = $this->getJson("/api/campaigns/{$this->campaign->id}")->json('data.audience.version');
+        $rule = ExampleBrief::rule();
+        $rule['conditions'][0]['equals'] = 'Ankara';
+        $texts = $this->campaign->currentRevision()->content()->toArray();
+        $save = fn (): array => $this->outcome($this->postJson($this->url('revisions'), [
+            'base_revision' => 1, 'rule' => $rule, ...$texts,
+        ]));
+        $approve = fn (): array => $this->outcome($this->postJson($this->url('approval'), [
+            'revision' => 1, 'audience_version' => $version,
+        ]));
+        $race = Race::run('select id from campaigns where id = ? for update', [$this->campaign->id], [$save, $approve]);
+        $this->assertTrue($race['raced']);
+        $this->campaign->refresh();
+        if ($this->campaign->isApproved()) {
+            $this->assertSame([[409, 'already_approved'], [200, null]], $race['results']);
+            $this->assertSame(1, $this->campaign->current_revision);
+            $this->assertSame(ExampleBrief::rule(), $this->campaign->segmentRule()->toArray());
+            $this->assertSame([4, 4], [DB::table('messages')->count(), DB::table('jobs')->count()]);
+        } else {
+            $this->assertSame([[201, null], [409, 'stale_revision']], $race['results']);
+            $this->assertSame(2, $this->campaign->current_revision);
+            $this->assertSame($rule, $this->campaign->segmentRule()->toArray());
+            $this->assertSame([0, 0], [DB::table('messages')->count(), DB::table('jobs')->count()]);
+        }
+    }
+
     /**
      * @param  TestResponse<Response>  $response
      * @return array{int, string|null}

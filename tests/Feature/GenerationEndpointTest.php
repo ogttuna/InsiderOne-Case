@@ -112,21 +112,22 @@ class GenerationEndpointTest extends TestCase
      * @param  array<string, mixed>|string  $answer
      */
     #[DataProvider('invalidSegmentAnswers')]
-    public function test_an_invalid_audience_answer_stops_before_the_content_call(array|string $answer, string $problem): void
+    public function test_an_invalid_audience_answer_stops_before_the_content_call(array|string $answer, string $problem, int $calls): void
     {
         $claude = (new FakeClaude($answer))->bind($this->app);
 
         $events = $this->events($this->generate());
 
-        $this->assertCount(1, $events);
-        $this->assertSame(['error', 'invalid_output', 'segment'], [$events[0]['type'], $events[0]['code'], $events[0]['stage']]);
-        $this->assertStringContainsString($problem, implode(' ', $events[0]['problems']));
-        $this->assertCount(1, $claude->requests, 'no content call is made');
+        $this->assertCount($calls, $events);
+        $last = self::last($events);
+        $this->assertSame(['error', 'invalid_output', 'segment'], [$last['type'], $last['code'], $last['stage']]);
+        $this->assertStringContainsString($problem, implode(' ', $last['problems']));
+        $this->assertCount($calls, $claude->requests, 'only permitted segment corrections, no content call');
         $this->assertDatabaseEmpty('campaigns');
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>|string, string}>
+     * @return iterable<string, array{array<string, mixed>|string, string, int}>
      */
     public static function invalidSegmentAnswers(): iterable
     {
@@ -134,26 +135,26 @@ class GenerationEndpointTest extends TestCase
         $rule['conditions'][] = ['type' => 'age', 'greater_than' => 30];
         $problem = [['request' => 'x', 'reason' => 'y']];
 
-        yield 'rule with an unsupported condition' => [ExampleBrief::answer($rule), 'rule.conditions.3.type'];
+        yield 'rule with an unsupported condition' => [ExampleBrief::answer($rule), 'rule.conditions.3.type', 3];
         yield 'needs changes but also carries a rule' => [
             [...ExampleBrief::answer(), 'status' => 'needs_changes', 'unsupported' => $problem],
-            '"needs_changes" yanıtında `rule` null olmalı',
+            '"needs_changes" yanıtında `rule` null olmalı', 1,
         ];
         yield 'needs changes without naming a problem' => [
             ['status' => 'needs_changes', 'rule' => null, 'unsupported' => [], 'unclear' => []],
-            'en az bir sorun listelenmeli',
+            'en az bir sorun listelenmeli', 1,
         ];
         yield 'ok, but a problem is listed: a condition would be dropped' => [
             [...ExampleBrief::answer(), 'unsupported' => $problem],
-            '"ok" yanıtında `rule` dolu, `unsupported` ve `unclear` boş olmalı',
+            '"ok" yanıtında `rule` dolu, `unsupported` ve `unclear` boş olmalı', 1,
         ];
         yield 'unclear item about something else' => [
             ['status' => 'needs_changes', 'rule' => null, 'unsupported' => [], 'unclear' => [['part' => 'tone', 'request' => 'x', 'missing' => 'y']]],
-            '`unclear.0.part` "audience" ya da "offer" olmalı',
+            '`unclear.0.part` "audience" ya da "offer" olmalı', 1,
         ];
-        yield 'a field missing' => [['status' => 'ok', 'rule' => ExampleBrief::rule(), 'unsupported' => []], '`unclear` eksik'];
-        yield 'unknown status' => [[...ExampleBrief::answer(), 'status' => 'unsupported'], '`status` "ok" ya da "needs_changes" olmalı'];
-        yield 'not JSON' => ['Tabii! İşte kural: {', 'geçerli bir JSON değil'];
+        yield 'a field missing' => [['status' => 'ok', 'rule' => ExampleBrief::rule(), 'unsupported' => []], '`unclear` eksik', 3];
+        yield 'unknown status' => [[...ExampleBrief::answer(), 'status' => 'unsupported'], '`status` "ok" ya da "needs_changes" olmalı', 3];
+        yield 'not JSON' => ['Tabii! İşte kural: {', 'geçerli bir JSON değil', 3];
     }
 
     /**
@@ -251,7 +252,7 @@ class GenerationEndpointTest extends TestCase
     #[DataProvider('unfinishedStreams')]
     public function test_an_unfinished_draft_stream_ends_with_incomplete_even_after_text_was_shown(string $ending): void
     {
-        (new FakeClaude(
+        $claude = (new FakeClaude(
             ExampleBrief::answer(),
             self::draft('Merhaba {{first_name}}!', 'Konu', 'Gövde'),
             $ending,
@@ -262,6 +263,8 @@ class GenerationEndpointTest extends TestCase
 
         $this->assertContains('delta', $types);
         $this->assertNotContains('done', $types);
+        $this->assertNotContains('repairing', $types);
+        $this->assertCount(2, $claude->requests, 'an unfinished answer is not corrected');
         $this->assertSame(['error', 'incomplete'], [self::last($events)['type'], self::last($events)['code']]);
         $this->assertDatabaseEmpty('campaigns');
     }

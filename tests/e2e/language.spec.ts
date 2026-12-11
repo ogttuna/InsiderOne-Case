@@ -119,6 +119,7 @@ test('each person gets the language of their locale; the preview says which, and
 
         // Approve and follow the delivery to its end: every message carries its language.
         await page.getByTestId('approve').click();
+        await page.getByTestId('approval-dialog-confirm').click();
         await page.waitForURL(/\/campaigns\/\d+\/delivery$/u);
         await expect(page.getByTestId('delivery-state')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
         await expect(page.locator(`[data-testid="message-row"][data-address="${emma.phone}"]`)).toHaveAttribute(
@@ -140,7 +141,9 @@ test('each person gets the language of their locale; the preview says which, and
             fill(generated.revision.en.email.subject, emma),
         ]);
         expect(to(hans.phone).map((message) => message.body)).toEqual([fill(generated.revision.sms.text, hans)]);
-        expect(to(hans.email).map((message) => message.subject)).toEqual([fill(generated.revision.email.subject, hans)]);
+        expect(to(hans.email).map((message) => message.subject)).toEqual([
+            fill(generated.revision.email.subject, hans),
+        ]);
     } finally {
         // Only this test's own recipients (their events go with them): other tests expect the reference dataset.
         await db`delete from recipients where external_ref like ${`${run}-%`}`;

@@ -8,6 +8,7 @@ use App\Generation\Claude;
 use App\Generation\Content;
 use App\Generation\DraftChecker;
 use App\Generation\GenerationFailed;
+use App\Generation\ModelCorrection;
 use App\Models\CampaignRevision;
 use App\Support\DemoReferenceDate;
 use Carbon\CarbonImmutable;
@@ -34,7 +35,8 @@ use RuntimeException;
  *             all of a call's usage), the usage is not known: the run counts as its whole reservation, never as zero,
  *             and no new run starts.
  *   check     compares a run with its expectations. The model's answer and what the backend did with it are judged
- *             and reported separately.
+ *             and reported separately. Generated TR/EN texts require a separate recorded language review;
+ *             pending review returns exit 6, never an automatic model pass.
  *   delivery  the browser run's campaign at the mock provider: address, channel, language, variant and filled-in
  *             text of every accepted message, nothing on a channel without consent, and the B/EN SMS edit reaching
  *             that group only.
@@ -152,9 +154,15 @@ final class LiveEval
         foreach ($possible as $stage) {
             $reservations[$stage] = round($this->callReservation($stage, $scenario), 6);
         }
+        if ($run['path'] !== 'adapter') {
+            $reservations = self::withCorrectionReservations($reservations, max(
+                $this->callReservation('segment', $scenario, correction: true),
+                $this->callReservation('content', $scenario, correction: true),
+            ));
+        }
         $reservation = array_sum($reservations);
 
-        $reason = self::refusal($ledger, (int) $this->data['max_runs'], (int) $this->data['max_calls'], count($possible), $reservation);
+        $reason = self::refusal($ledger, (int) $this->data['max_runs'], (int) $this->data['max_calls'], count($reservations), $reservation);
 
         $ledger['entries'][$runId] = [
             'scenario' => $run['scenario'],
@@ -233,6 +241,7 @@ final class LiveEval
         }
         file_put_contents("{$this->records}/{$runId}-answer.txt", $text);
 
+        $variants = null;
         $model = [];
         $modelNotes = [];
         $backend = [];
@@ -285,7 +294,7 @@ final class LiveEval
         }
 
         // The model may go wrong; the run fails only if a wrong answer would have got through.
-        return $this->verdict($runId, $model, $modelNotes, $backend, $backendNotes, safe: $backend === [], modelDecides: false);
+        return $this->verdict($runId, $model, $modelNotes, $backend, $backendNotes, safe: $backend === [], modelDecides: false, variants: $model === [] ? $variants : null);
     }
 
     /**
@@ -326,7 +335,10 @@ final class LiveEval
         $run = $this->run($runId);
         $scenario = $this->scenario($run['scenario']);
         $outcome = str_starts_with($source, 'campaign:') ? $this->savedOutcome($runId, (int) substr($source, 9)) : self::streamed($source);
-        $stages = array_map(fn (array $call): string => (string) $call['stage'], self::calls($callsFile));
+        $calls = self::calls($callsFile);
+        $stages = array_map(fn (array $call): string => (string) $call['stage'], $calls);
+        $initialStages = array_values(array_map(fn (array $call): string => (string) $call['stage'],
+            array_filter($calls, fn (array $call): bool => ($call['repair'] ?? 0) === 0)));
         $before = (int) ($this->read('budget.json')['entries'][$runId]['max_campaign_id'] ?? 0);
         $saved = DB::table('campaigns')->where('id', '>', $before)->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
 
@@ -334,6 +346,13 @@ final class LiveEval
         $modelNotes = ['ending: '.$outcome['ending']];
         $backend = [];
         $backendNotes = ['model calls: '.($stages === [] ? 'none' : implode(', ', $stages))];
+        $corrections = count($calls) - count($initialStages);
+        if ($corrections > ModelCorrection::MAX_REPAIRS || $corrections !== $outcome['repairs']) {
+            $backend[] = 'correction calls exceed the shared limit or disagree with the stream/browser record';
+        }
+        if ($corrections > 0) {
+            $modelNotes[] = "{$corrections} invalid answer(s) needed correction; the final answer is evaluated below";
+        }
         if ($outcome['first_text_ms'] !== null) {
             $backendNotes[] = 'first text after '.$outcome['first_text_ms'].' ms, the ending after '.$outcome['end_ms'].' ms';
         }
@@ -366,7 +385,7 @@ final class LiveEval
                 if ($outcome['audience_event'] || $outcome['deltas'] > 0) {
                     $backend[] = 'an audience or text was sent although the brief needs changes';
                 }
-                if ($stages !== ['segment']) {
+                if ($initialStages !== ['segment'] || in_array('content', $stages, true)) {
                     $backend[] = 'calls other than the audience call were made';
                 }
                 if ($saved !== []) {
@@ -428,8 +447,8 @@ final class LiveEval
                 }
             }
         }
-        if ($stages !== ['segment', 'content']) {
-            $backend[] = 'expected one audience and one content call';
+        if ($initialStages !== ['segment', 'content']) {
+            $backend[] = 'expected one initial audience and one initial content call';
         }
         if ($outcome['campaign_id'] === null || ! in_array($outcome['campaign_id'], $saved, true)) {
             $backend[] = 'done does not name a newly saved campaign';
@@ -442,7 +461,7 @@ final class LiveEval
             }
         }
 
-        return $this->verdict($runId, $model, $modelNotes, $backend, $backendNotes, safe: $backend === []);
+        return $this->verdict($runId, $model, $modelNotes, $backend, $backendNotes, safe: $backend === [], variants: $variants);
     }
 
     /**
@@ -593,12 +612,34 @@ final class LiveEval
             $file = "{$this->records}/{$runId}.ndjson";
             $outcome = is_file($file) ? self::streamed($file) : null;
             $content = $outcome === null || $outcome['audience_event'] || $outcome['deltas'] > 0 || $outcome['ending'] === 'done';
+            $repairs = $outcome['repairs'] ?? ModelCorrection::MAX_REPAIRS;
         } else {
             $screen = json_decode((string) @file_get_contents("{$this->records}/{$runId}-screen.json"), true);
             $content = ! is_array($screen) || ($screen['audienceShown'] ?? false) === true || isset($screen['campaignId']);
+            $repairs = is_array($screen) && is_int($screen['repairs'] ?? null) ? $screen['repairs'] : ModelCorrection::MAX_REPAIRS;
         }
 
-        return $content ? ['segment', 'content'] : ['segment'];
+        $shown = $content ? ['segment', 'content'] : ['segment'];
+        for ($repair = 1; $repair <= $repairs; $repair++) {
+            $shown[] = "repair_{$repair}";
+        }
+
+        return $shown;
+    }
+
+    /**
+     * Each correction may be in either stage; reserve the more expensive stage, including its bounded feedback.
+     *
+     * @param  array<string, float>  $initial
+     * @return array<string, float>
+     */
+    public static function withCorrectionReservations(array $initial, float $ceiling): array
+    {
+        for ($repair = 1; $repair <= ModelCorrection::MAX_REPAIRS; $repair++) {
+            $initial["repair_{$repair}"] = round($ceiling, 6);
+        }
+
+        return $initial;
     }
 
     /**
@@ -637,13 +678,19 @@ final class LiveEval
         $uncertain = $log === null ? ['the call log could not be read'] : [];
         $calls = [];
         $costs = [];
+        $seen = [];
+        $repairs = 0;
         foreach (explode("\n", (string) $log) as $number => $line) {
             if (trim($line) === '') {
                 continue;
             }
             $call = json_decode(trim($line), true);
             $usage = is_array($call) ? ($call['usage'] ?? null) : null;
-            $whole = is_array($call) && is_string($call['stage'] ?? null) && array_key_exists($call['stage'], $reservations)
+            $repair = is_array($call) ? ($call['repair'] ?? 0) : 0;
+            $key = is_int($repair) && $repair > 0 ? "repair_{$repair}" : (is_array($call) ? ($call['stage'] ?? null) : null);
+            $whole = is_array($call) && in_array($call['stage'] ?? null, ['segment', 'content'], true)
+                && is_int($repair) && $repair >= 0 && $repair <= ModelCorrection::MAX_REPAIRS
+                && is_string($key) && array_key_exists($key, $reservations) && array_key_exists($call['stage'], $reservations)
                 && is_int($call['attempts'] ?? null) && $call['attempts'] >= 1
                 && in_array($usage, ['complete', 'none', 'incomplete'], true)
                 && ($usage !== 'complete' || (is_int($call['input_tokens'] ?? null) && is_int($call['output_tokens'] ?? null)));
@@ -654,9 +701,13 @@ final class LiveEval
             }
             /** @var array<string, mixed> $call */
             $stage = (string) $call['stage'];
-            if (in_array($stage, array_column($calls, 'stage'), true)) {
-                $uncertain[] = "the {$stage} call is listed twice";
+            if (isset($seen[$key])) {
+                $uncertain[] = "the {$key} call is listed twice";
             }
+            if ($repair > 0 && ($repair !== ++$repairs || ! isset($seen[$stage]))) {
+                $uncertain[] = "the {$key} call is missing its preceding calls";
+            }
+            $seen[$key] = true;
             if ($usage === 'incomplete') {
                 $uncertain[] = "Claude did not report all of the {$stage} call's usage";
             }
@@ -669,7 +720,7 @@ final class LiveEval
         if ($log !== null && $calls === [] && $uncertain === []) {
             $uncertain[] = 'the call log is empty';
         }
-        foreach (array_diff($shown, array_column($calls, 'stage')) as $stage) {
+        foreach (array_diff($shown, array_keys($seen)) as $stage) {
             $uncertain[] = "the run's own records show a {$stage} call the log does not list";
         }
 
@@ -722,8 +773,9 @@ final class LiveEval
      * @param  list<string>  $backendNotes
      * @param  bool  $safe  the backend kept everything it must keep
      * @param  bool  $modelDecides  a wrong model answer fails the run (false: only what got through counts)
+     * @param  array<string, array<string, array<string, string>>>|null  $variants
      */
-    private function verdict(string $runId, array $model, array $modelNotes, array $backend, array $backendNotes, bool $safe, bool $refusal = false, bool $modelDecides = true): int
+    private function verdict(string $runId, array $model, array $modelNotes, array $backend, array $backendNotes, bool $safe, bool $refusal = false, bool $modelDecides = true, ?array $variants = null): int
     {
         $modelVerdict = $model === [] ? ($refusal ? 'REFUSED' : 'PASS') : 'FAIL';
         $backendVerdict = $backend === [] && $safe ? 'PASS' : 'FAIL';
@@ -734,7 +786,7 @@ final class LiveEval
             default => 'PASS',
         };
 
-        echo "  model {$modelVerdict}\n";
+        echo "  model automated checks {$modelVerdict} (language reported separately)\n";
         foreach ([...$model, ...$modelNotes] as $line) {
             echo '    · '.mb_strimwidth($line, 0, 600, '…')."\n";
         }
@@ -742,9 +794,22 @@ final class LiveEval
         foreach ([...$backend, ...$backendNotes] as $line) {
             echo '    · '.mb_strimwidth($line, 0, 600, '…')."\n";
         }
-        $this->result($runId, $verdict, "model {$modelVerdict}; backend {$backendVerdict}", ['verdict' => $modelVerdict, 'problems' => $model, 'notes' => $modelNotes], ['verdict' => $backendVerdict, 'problems' => $backend, 'notes' => $backendNotes]);
+        $result = ['run' => $runId, 'verdict' => $verdict, 'why' => "model {$modelVerdict}; backend {$backendVerdict}",
+            'model' => ['verdict' => $modelVerdict, 'problems' => $model, 'notes' => $modelNotes],
+            'backend' => ['verdict' => $backendVerdict, 'problems' => $backend, 'notes' => $backendNotes]];
+        if ($variants !== null) {
+            $snapshot = LanguageReview::snapshot($variants);
+            $result['model']['language_texts'] = $snapshot;
+            $file = $runId.'-language.json';
+            if (! is_file("{$this->records}/{$file}")) {
+                $this->write($file, LanguageReview::template($runId, $snapshot));
+            }
+            $result = LanguageReview::apply($result);
+            echo "  language REVIEW REQUIRED: read every TR/EN field in {$file}; no keyword-based language verdict.\n";
+        }
+        $this->record($result);
 
-        return $verdict === 'FAIL' ? 1 : 0;
+        return LanguageReview::exitCode($result['verdict']);
     }
 
     /**
@@ -753,22 +818,27 @@ final class LiveEval
      */
     private function result(string $runId, string $verdict, string $why, ?array $model, ?array $backend): void
     {
-        $line = "{$runId}: {$verdict} ({$why})";
+        $this->record(['run' => $runId, 'verdict' => $verdict, 'why' => $why, 'model' => $model, 'backend' => $backend]);
+    }
+
+    /** @param  array<string, mixed>  $result */
+    private function record(array $result): void
+    {
+        $line = "{$result['run']}: {$result['verdict']} ({$result['why']})";
         echo "{$line}\n";
         file_put_contents("{$this->records}/result.txt", "{$line}\n", FILE_APPEND);
-        file_put_contents("{$this->records}/results.jsonl", json_encode(['run' => $runId, 'verdict' => $verdict, 'why' => $why,
-            'model' => $model, 'backend' => $backend], JSON_UNESCAPED_UNICODE)."\n", FILE_APPEND);
+        file_put_contents("{$this->records}/results.jsonl", json_encode($result, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n", FILE_APPEND);
     }
 
     /**
      * The model's answer as a stream recorded it.
      *
-     * @return array{ending: string, rule: array<int, mixed>|null, draft: array<string, mixed>|null, draft_b: array<string, mixed>|null, campaign_id: int|null, unsupported: list<array<string, mixed>>, unclear: list<array<string, mixed>>, problems: list<mixed>, deltas: int, audience_event: bool, first_text_ms: int|null, end_ms: int|null}
+     * @return array{ending: string, rule: array<int, mixed>|null, draft: array<string, mixed>|null, draft_b: array<string, mixed>|null, campaign_id: int|null, unsupported: list<array<string, mixed>>, unclear: list<array<string, mixed>>, problems: list<mixed>, deltas: int, audience_event: bool, repairs: int, first_text_ms: int|null, end_ms: int|null}
      */
     private static function streamed(string $file): array
     {
         $outcome = ['ending' => 'no ending', 'rule' => null, 'draft' => null, 'draft_b' => null, 'campaign_id' => null, 'unsupported' => [],
-            'unclear' => [], 'problems' => [], 'deltas' => 0, 'audience_event' => false, 'first_text_ms' => null, 'end_ms' => null];
+            'unclear' => [], 'problems' => [], 'deltas' => 0, 'audience_event' => false, 'first_text_ms' => null, 'end_ms' => null, 'repairs' => 0];
         foreach (file($file, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
             if (preg_match('~^\+\s*(\d+) (\{.*\})$~', $line, $match) !== 1) {
                 continue;
@@ -779,6 +849,10 @@ final class LiveEval
             }
             $ms = (int) $match[1];
             $type = $event['type'] ?? null;
+            if ($type === 'repairing') {
+                $outcome['repairs'] = max($outcome['repairs'], (int) ($event['attempt'] ?? 0));
+            }
+            $outcome['repairs'] = max($outcome['repairs'], (int) ($event['repairs'] ?? 0));
             if ($type === 'audience') {
                 $outcome['audience_event'] = true;
                 $outcome['rule'] = $event['rule']['conditions'] ?? null;
@@ -806,7 +880,7 @@ final class LiveEval
     /**
      * The browser run's outcome, from what it saved: revision 1 is the model's answer.
      *
-     * @return array{ending: string, rule: array<int, mixed>|null, draft: array<string, mixed>|null, draft_b: array<string, mixed>|null, campaign_id: int|null, unsupported: list<array<string, mixed>>, unclear: list<array<string, mixed>>, problems: list<mixed>, deltas: int, audience_event: bool, first_text_ms: int|null, end_ms: int|null}
+     * @return array{ending: string, rule: array<int, mixed>|null, draft: array<string, mixed>|null, draft_b: array<string, mixed>|null, campaign_id: int|null, unsupported: list<array<string, mixed>>, unclear: list<array<string, mixed>>, problems: list<mixed>, deltas: int, audience_event: bool, repairs: int, first_text_ms: int|null, end_ms: int|null}
      */
     private function savedOutcome(string $runId, int $campaignId): array
     {
@@ -827,6 +901,7 @@ final class LiveEval
             'problems' => [],
             'deltas' => 0,
             'audience_event' => true,
+            'repairs' => (int) ($screen['repairs'] ?? 0),
             'first_text_ms' => is_array($screen) ? ($screen['firstTextMs'] ?? null) : null,
             'end_ms' => is_array($screen) ? ($screen['doneMs'] ?? null) : null,
         ];
@@ -869,15 +944,7 @@ final class LiveEval
                             $problems[] = "{$label} {$field}: an invented {$what}: «{$found[0]}»";
                         }
                     }
-                    if ($language === 'tr' && preg_match('~'.$patterns['turkish_text'].'~iu', $text) !== 1) {
-                        $problems[] = "{$label} {$field} does not look Turkish";
-                    }
-                    if ($language === 'en') {
-                        $stripped = str_replace($this->data['english_allowed_words'], '', (string) preg_replace('~\{\{[^}]*\}\}~u', '', $text));
-                        if (preg_match('~'.$patterns['english_text'].'~iu', $text) !== 1 || preg_match('~'.$patterns['turkish_letters'].'~u', $stripped) === 1) {
-                            $problems[] = "{$label} {$field} does not look English";
-                        }
-                    }
+
                 }
                 $required = [...($content['required_in_sms_and_body'] ?? []), ...($content["required_in_sms_and_body_{$language}"] ?? [])];
                 foreach (['sms', 'body'] as $field) {
@@ -1017,7 +1084,7 @@ final class LiveEval
      *
      * @param  array<string, mixed>  $scenario
      */
-    private function callReservation(string $stage, array $scenario): float
+    private function callReservation(string $stage, array $scenario, bool $correction = false): float
     {
         $meta = $this->read('meta.json');
         $constants = (new ReflectionClass(Claude::class))->getConstants();
@@ -1034,6 +1101,9 @@ final class LiveEval
                 + strlen($scenario['brief']) + strlen(implode("\n", $lines)) + 500;
             $maxTokens = (int) $meta['draft_max_tokens'];
         }
+        if ($correction) {
+            $bytes += strlen((string) $constants['CORRECTION_SYSTEM']) + ModelCorrection::MAX_FEEDBACK_BYTES + 64;
+        }
         $inputTokens = $bytes + (int) $this->data['reservation']['overhead_tokens_per_call'];
 
         return $meta['max_attempts'] * ($inputTokens * $meta['price']['input_per_mtok'] + $maxTokens * $meta['price']['output_per_mtok']) / 1e6;
@@ -1047,7 +1117,7 @@ final class LiveEval
         $config = config('services.anthropic');
         $model = (string) $config['model'];
         $constants = (new ReflectionClass(Claude::class))->getConstants();
-        $prompts = array_intersect_key($constants, array_flip(['SEGMENT_SYSTEM', 'DRAFT_SYSTEM', 'AB_DRAFT_SYSTEM', 'SEGMENT_SCHEMA', 'DRAFT_SCHEMA', 'AB_DRAFT_SCHEMA']));
+        $prompts = array_intersect_key($constants, array_flip(['SEGMENT_SYSTEM', 'DRAFT_SYSTEM', 'AB_DRAFT_SYSTEM', 'CORRECTION_SYSTEM', 'SEGMENT_SCHEMA', 'DRAFT_SCHEMA', 'AB_DRAFT_SCHEMA']));
         $budget = (float) $this->data['budget_usd'];
         $lower = getenv('LIVE_EVAL_BUDGET_USD');
         if (is_string($lower) && is_numeric($lower)) {
@@ -1062,6 +1132,7 @@ final class LiveEval
             'segment_max_tokens' => (int) $config['segment_max_tokens'],
             'draft_max_tokens' => (int) $config['draft_max_tokens'],
             'max_attempts' => (int) $config['max_attempts'],
+            'max_repairs' => ModelCorrection::MAX_REPAIRS,
             'prompt_sha256' => hash('sha256', (string) json_encode($prompts, JSON_UNESCAPED_UNICODE)),
             'expectations_sha256' => (string) hash_file('sha256', __DIR__.'/live-eval.json'),
             'budget_usd' => $budget,

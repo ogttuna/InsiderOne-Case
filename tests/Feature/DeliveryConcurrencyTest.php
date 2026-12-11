@@ -73,12 +73,14 @@ class DeliveryConcurrencyTest extends TestCase
             return ['calls' => count($this->provider->calls), 'again' => $again];
         };
 
-        $race = Race::run('select id from messages where id = ? for update', [$message->id], [$run, $run]);
+        $race = Race::atQuery(Race::MESSAGE_CLAIM_QUERY, [$run, $run]);
 
         $this->assertTrue($race['raced'], 'both runs were about to claim the attempt at the same time');
         $this->assertSame(1, array_sum(array_column($race['results'], 'calls')), 'one call between them');
-        // The other run comes back later instead of calling (its job is kept in case the first run stops).
-        $this->assertEqualsCanonicalizing([null, (int) config('queue.connections.database.retry_after')], array_column($race['results'], 'again'));
+        // The loser may encounter a held lock, a newer attempt or the already finished message; never another call.
+        foreach ($race['results'] as $result) {
+            $this->assertContains($result['again'], [null, 1, (int) config('queue.connections.database.retry_after')]);
+        }
         $this->assertSame([MessageStatus::Sent, 1], [$message->refresh()->status, $message->attempts]);
     }
 
@@ -125,6 +127,42 @@ class DeliveryConcurrencyTest extends TestCase
         $waiting = Message::query()->whereKey($waiter['id'])->firstOrFail();
         $this->assertSame([MessageStatus::Queued, 0], [$waiting->status, $waiting->attempts]);
         $this->assertTrue($waiting->next_attempt_at?->greaterThanOrEqualTo(now()->addSeconds(5)));
+    }
+
+    public function test_two_workers_after_eight_rate_limits_still_claim_only_one_send(): void
+    {
+        $message = Message::query()->where('address', self::K1_SMS)->firstOrFail();
+        $message->forceFill(['status' => MessageStatus::Retrying, 'attempts' => 8, 'rate_limited_attempts' => 8])->save();
+        $run = function () use ($message): array {
+            $again = app(MessageSender::class)->attempt($message->id);
+
+            return ['calls' => count($this->provider->calls), 'again' => $again];
+        };
+        $race = Race::atQuery(Race::MESSAGE_CLAIM_QUERY, [$run, $run]);
+
+        $this->assertTrue($race['raced']);
+        $this->assertSame(1, array_sum(array_column($race['results'], 'calls')));
+        $message->refresh();
+        $this->assertSame([MessageStatus::Sent, 9, 8, 1], [$message->status, $message->attempts, $message->rate_limited_attempts, $message->countedAttempts()]);
+    }
+
+    public function test_an_old_workers_late_429_cannot_refund_a_newer_attempt(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $message = Message::query()->where('address', self::K1_SMS)->firstOrFail();
+        $this->provider->sends(self::K1_SMS, '429:1', '503');
+        $this->provider->during(self::K1_SMS, function () use ($message): void {
+            $this->travel((int) config('queue.connections.database.retry_after'))->seconds();
+            // The original run is stale; another run claims attempt 2 before its 429 finally arrives.
+            app(MessageSender::class)->attempt($message->id);
+        });
+
+        $this->assertSame((int) config('queue.connections.database.retry_after'), app(MessageSender::class)->attempt($message->id));
+
+        $message->refresh();
+        $this->assertSame([MessageStatus::Retrying, 2, 0, 2], [$message->status, $message->attempts, $message->rate_limited_attempts, $message->countedAttempts()]);
+        $this->assertStringContainsString('503', (string) $message->last_error);
+        $this->assertCount(2, $this->provider->callsTo(self::K1_SMS));
     }
 
     public function test_a_database_error_while_ending_a_message_keeps_its_job_until_the_database_recovers(): void

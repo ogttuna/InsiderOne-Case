@@ -19,7 +19,7 @@ use InvalidArgumentException;
 /**
  * Saving, editing and approving campaigns (DECISIONS.md §16).
  *
- * - A campaign is saved only from a finished, checked generation; its audience rule never changes afterwards.
+ * - A campaign is saved only from a finished, checked generation; rule and texts are saved in one revision.
  * - Every edit names the revision it was made on (`base_revision`) and becomes the next revision. If someone else
  *   saved in between, the edit is rejected instead of overwriting their version.
  * - An approval names the revision and the audience state (`audience_version`) the marketer reviewed. It goes
@@ -66,7 +66,7 @@ final readonly class CampaignReview
                 'current_revision' => 1,
                 'ab_test' => $variantB !== null,
             ]);
-            $this->addRevision($campaign, 1, $draft, $variantB, RevisionSource::Generated);
+            $this->addRevision($campaign, 1, $rule, $draft, $variantB, RevisionSource::Generated);
 
             return $campaign;
         });
@@ -79,9 +79,9 @@ final readonly class CampaignReview
      *
      * @throws CampaignRejected
      */
-    public function saveRevision(Campaign $campaign, int $baseRevision, Content $draft, ?Content $variantB = null): array
+    public function saveRevision(Campaign $campaign, int $baseRevision, Content $draft, ?Content $variantB = null, ?SegmentRule $rule = null): array
     {
-        return DB::transaction(function () use ($campaign, $baseRevision, $draft, $variantB): array {
+        return DB::transaction(function () use ($campaign, $baseRevision, $draft, $variantB, $rule): array {
             $campaign = $this->lock($campaign);
             self::requireShape($campaign, $variantB);
 
@@ -93,7 +93,8 @@ final readonly class CampaignReview
                 throw CampaignRejected::staleRevision($campaign, $baseRevision);
             }
 
-            $audience = $this->audiences->now($campaign);
+            $rule ??= $campaign->segmentRule();
+            $audience = $this->audiences->forRule($rule);
             $check = $this->checker->check($draft, $audience);
             $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
 
@@ -103,13 +104,14 @@ final readonly class CampaignReview
 
             $latest = $campaign->currentRevision();
 
-            if ($latest->content() == $draft && $latest->variantB() == $variantB) {
+            if ($latest->rule == $rule->toArray() && $latest->content() == $draft && $latest->variantB() == $variantB) {
                 return [$campaign, false];
             }
 
             $campaign->current_revision = $baseRevision + 1;
+            $campaign->rule = $rule->toArray();
             $campaign->save();
-            $this->addRevision($campaign, $campaign->current_revision, $draft, $variantB, RevisionSource::Edited);
+            $this->addRevision($campaign, $campaign->current_revision, $rule, $draft, $variantB, RevisionSource::Edited);
 
             return [$campaign, true];
         });
@@ -240,10 +242,11 @@ final readonly class CampaignReview
         }
     }
 
-    private function addRevision(Campaign $campaign, int $number, Content $draft, ?Content $variantB, RevisionSource $source): void
+    private function addRevision(Campaign $campaign, int $number, SegmentRule $rule, Content $draft, ?Content $variantB, RevisionSource $source): void
     {
         $campaign->revisions()->create([
             'number' => $number,
+            'rule' => $rule->toArray(),
             'sms_text' => $draft->tr->smsText,
             'email_subject' => $draft->tr->emailSubject,
             'email_body' => $draft->tr->emailBody,

@@ -3,6 +3,7 @@
 namespace App\Audience;
 
 use App\Support\DemoReferenceDate;
+use App\Support\TextLength;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -12,15 +13,17 @@ final class AudienceCounter
 {
     /**
      * A channel is reachable with consent and an address that has at least one non-whitespace character: an empty or
-     * blank phone or email does not count, and the other channel is judged on its own.
+     * blank phone or email does not count, and the other channel is judged on its own. Each expression binds
+     * TextLength::blankCharacters() so SQL uses the same Unicode blank definition as the application.
      */
-    public const string SMS_REACHABLE = "(recipients.sms_consent and recipients.phone ~ '\\S')";
+    public const string SMS_REACHABLE = "(recipients.sms_consent and btrim(recipients.phone, ?) <> '')";
 
-    public const string EMAIL_REACHABLE = "(recipients.email_consent and recipients.email ~ '\\S')";
+    public const string EMAIL_REACHABLE = "(recipients.email_consent and btrim(recipients.email, ?) <> '')";
 
     public function count(SegmentRule $rule): AudienceCount
     {
         $reference = DemoReferenceDate::get();
+        $blank = TextLength::blankCharacters();
 
         $row = $rule->applyTo(DB::table('recipients'), $reference)
             ->selectRaw(sprintf(
@@ -30,7 +33,7 @@ final class AudienceCounter
                 .'count(*) filter (where %2$s) as email',
                 self::SMS_REACHABLE,
                 self::EMAIL_REACHABLE,
-            ))
+            ), [$blank, $blank, $blank, $blank])
             ->first();
 
         return new AudienceCount(

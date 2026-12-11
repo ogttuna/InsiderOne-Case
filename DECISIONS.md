@@ -1,18 +1,17 @@
 # Kararlar
 
 Verilmiş kararlar. `T-xx` kimlikleri [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) §10'daki dizine karşılık gelir.
-Henüz verilmemiş kararlar burada değil, REQUIREMENTS §11'de (`Ö-xx`) durur. Aşamasında konuşulup karara bağlanınca
-buraya taşınır.
+Tasarım konularının dizini REQUIREMENTS §11'de (`Ö-xx`), uygulanan kararların gerekçeleri ve kanıtları buradadır.
 
-Her karar aynı biçimde yazılır:
+Kayıtlardaki alanlar:
 
 - **Karar:** Ne kararlaştırıldığı ve kimin karar verdiği (kullanıcı ya da kurulum sırasında Claude).
-- **Gerekçe:** Yalnızca kullanıcının söylediği sebepler ya da şartnamenin ilgili maddesi. Sebep konuşulmadıysa
-  "Konuşulmadı" yazılır.
+- **Gerekçe / dayanak:** Belgelenmiş kullanıcı gerekçesi veya şartnamenin ilgili maddesi. Teknik açıklamalar ayrı notlarda
+  yer alır; kullanıcıya söylemediği bir gerekçe atfedilmez.
 - **Claude'un notu:** Claude'un teknik çıkarımı ya da önerisi. Ortak bir gerekçe değildir.
-- **Durum:** Ya "Uygulandı, doğrulandı" (kanıtıyla) ya da "Seçildi, doğrulanacak" (aşamasıyla).
+- **Durum:** Uygulama ve doğrulama sonucu, tarihi ve ilgili kanıt; ölçülmeyen sınırlar ayrıca belirtilir.
 
-Tüm kararlar 2026-12-01 tarihlidir.
+Başlangıç kararları 2026-12-01'de alındı; sonraki kararlar ve değişiklikler ilgili bölümlerde açıklanır.
 
 ## 1. Uygulama mimarisi (T-01, T-02, T-14)
 
@@ -28,7 +27,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Aynı origin: "ayrı frontend deployment gerekmiyor".
   - Ayrı worker: gönderim tarayıcıdan bağımsız sürer.
   - Ayrı HTTP servisi olarak mock provider: bağlantı ve sağlayıcı hataları gerçekten denenebilir.
-  - Sorumlulukların ayrılması ve gereksiz katman eklenmemesi maddesinin gerekçesi konuşulmadı.
+  - Sorumlulukların ayrılması (kullanıcı, 2026-12-11'de netleştirildi): kitle, içerik ve gönderim kodunu ayrı
+    test edebilmek; gereksiz katmanlarla projeyi büyütmemek.
 - **Ek karar (Claude, kurulum sırasında):** CORS kapalı (`config/cors.php` → `paths: []`).
 - **Claude'un notu:** Aynı origin'den sunulan bir SPA'nın CORS'a ihtiyacı yoktur. CORS açık bırakılırsa başka
   siteler, kullanıcının tarayıcısı üzerinden state değiştiren endpoint'leri çağırabilir.
@@ -59,15 +59,17 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - SIGKILL ile ölen bir worker'ın işi rezerve durumda kalır ve `retry_after` dolunca başka bir worker'a verilir.
     Deneyde bu 6,1 sn sürdü (`retry_after` = 6 sn).
   - İşin gerçekten yeniden çalışması, izin verilen deneme sayısına bağlıdır. `tries=3` ile iş 2. denemede
-    tamamlandı. `tries=1` ile (`queue:work` varsayılanı ve şu anki `queue` servisi) iş çalıştırılmadan
+    tamamlandı. `tries=1` ile (`queue:work` varsayılanı; deneyde kullanılan ayar) iş çalıştırılmadan
     `MaxAttemptsExceededException` ile `failed_jobs`'a düştü.
 - **Claude'un notu:**
   - Atomiklik, kuyruğun uygulamayla aynı bağlantıyı kullanmasına (`DB_QUEUE_CONNECTION` boş) ve job'un commit'e
     ertelenmemesine (`after_commit: false`) dayanır; bunlardan biri değişirse `QueueAtomicityTest` başarısız olur.
   - Çökmeden sonra da tamamlanması gereken işler için deneme sayısı açıkça ayarlanmalı. `retry_after` işin en uzun
-    süresinden büyük olmalı; değilse hâlâ çalışan bir iş ikinci bir worker'a verilebilir. Bunlar Ö-10 ve Ö-12'de
-    konuşulacak.
-  - Tekrar gönderimi önleme yöntemi açık (Ö-11).
+    süresinden büyük olmalı; değilse hâlâ çalışan bir iş ikinci bir worker'a verilebilir.
+- **Güncel uygulama:** `SendMessage` kendi `$tries = 0` ayarıyla işin kuyrukta yeniden çalışmasına izin verir;
+  dış gönderimin deneme bütçesi ve 60 dakikalık son süresi mesaj üzerinde izlenir (§18). Tekrar gönderim koruması
+  da karara bağlandı: sabit mesaj anahtarı, veritabanı benzersizlik kuralları ve provider'ın kalıcı kabul kaydı
+  birlikte kullanılır (§17–§18; Ö-10, Ö-11, Ö-12).
 - **Durum:**
   - Atomiklik: uygulandı, doğrulandı (Aşama 2, `QueueAtomicityTest`; negatif kontrolle).
   - Çöken worker'ın işinin başka bir worker'a geçmesi: doğrulandı (Aşama 2 deneyi).
@@ -99,7 +101,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Deneyler gerçek API'ye para harcamadan yapılır: yerel bir sahte Claude servisi gerçek API gibi yanıt verir ve
     yanıt resmî SDK'dan geçip uygulamaya ve ekrana ulaşır.
 - **Gerekçe:** Stream için şartnamenin "ekrana stream edilerek akar" maddesi (R-05). Polling için: "başlangıçta
-  yeterli". Sahte servis için: para harcamamak ve SDK yolunu da denemek. NDJSON seçiminin gerekçesi konuşulmadı.
+  yeterli". Sahte servis için: para harcamamak ve SDK yolunu da denemek. NDJSON için (kullanıcı,
+  2026-12-11'de netleştirildi): kitle, akan metin ve hata olaylarını aynı bağlantıda, satır satır kolayca işlemek.
 - **Ek kararlar (Claude, Aşama 3):**
   - Her NDJSON satırı bir olaydır: `delta` (metin parçası), `done` (yanıt tamamlandı) ya da `error`. Bir yanıt ancak
     SDK `message_stop` olayını iletmişse `done` ile biter; başka her bitiş `error` olur. İstemci de `done` gelmeden
@@ -111,7 +114,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     Aşama 6'da gerçek üretim akışı gelince kaldırıldı.
 - **Claude'un notu:** `artisan serve` yanıtı `Connection: close` ile ve uzunluk bilgisi olmadan gönderiyor. Bu yüzden
   HTTP düzeyinde normal bitiş ile kopma ayırt edilemiyor; `done` olayı bu yüzden gerekli. Sahte servisle SDK'nın
-  HTTP katmanında çalışmak, Ö-24 (mock LLM'in bağlanacağı katman) için bir veri; karar Aşama 6'da verilecek.
+  HTTP katmanında çalışma deneyi, Ö-24 (mock LLM'in bağlanacağı katman) kararına veri sağladı; sahte HTTP servisi
+  Aşama 6'da seçilip normal kuruluma alındı (§15).
 - **Durum:**
   - Stream hattı (sahte servis, SDK, NDJSON, tarayıcı): uygulandı, doğrulandı (PLAN Aşama 3 kanıtı).
   - Gerçek Claude stream'i: uygulandı, doğrulandı (2026-12-03, gerçek anahtarla tek deneme: ilk metin 5,2 sn'de
@@ -128,13 +132,12 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Asset'ler tek seferlik build ile üretilir; HMR için `make vite` kullanılır.
   - Web sunucusu `php artisan serve`, 4 worker ile (`--no-reload`).
 - **Gerekçe:** Şartname `docker compose up` ile tek komutla kurulum ister (R-26). Makinede PHP kurulu değildi.
-  Diğer ayrıntılar konuşulmadı.
-- **Karar (kullanıcı, Aşama 3, Ö-19):** Web sunucusu şimdilik değiştirilmez.
-- **Gerekçe (Ö-19):** "Sunucuyu şimdilik değiştirmeye gerek yok."
+- **Karar (kullanıcı, Aşama 3, Ö-19):** Demo, mevcut `artisan serve` sunucusuyla çalışır.
+- **Gerekçe (Ö-19):** Kullanıcı mevcut demo sunucusunu değiştirmeye ihtiyaç görmedi.
 - **Claude'un notu:** 4 worker, uzun süren bir stream'in diğer istekleri bloklamaması için seçildi. Aşama 3'te ana
   süreç de istek karşıladığı için eşzamanlı kapasite 5 istek olarak ölçüldü: 5 stream açıkken 6. istek bir stream
-  bitene kadar bekliyor. `artisan serve` bir geliştirme sunucusudur; bu sınır sorun olursa FrankenPHP ya da nginx +
-  php-fpm konuşulabilir.
+  bitene kadar bekliyor. `artisan serve` bir geliştirme sunucusudur; bu ölçüm demo ortamının eşzamanlılık
+  sınırını gösterir.
 - **Durum:** Kurulum uygulandı, doğrulandı (AL-6, temiz klonda `-d --wait` ile). Stream altında `artisan serve`:
   doğrulandı (PLAN Aşama 3 kanıtı).
 
@@ -145,7 +148,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     boş bir `ANTHROPIC_API_KEY` değerini zorlar (Claude, kurulum sırasında).
   - Uçtan uca bir Playwright akışı yazılır (kullanıcı).
 - **Gerekçe:** Testlerin gerçek key olmadan çalışması şartnamenin maddesidir (R-20). Playwright'ın amacı, düzenlenen
-  mesajın provider'a ulaştığını kanıtlamaktır. Testlerin PostgreSQL'e karşı çalışması konuşulmadı.
+  mesajın provider'a ulaştığını kanıtlamaktır.
 - **Ek karar (Claude, Aşama 2):** Testler geliştirme veritabanına üç katmanla kapatıldı:
   - Yalnızca test veritabanına bağlanabilen bir test rolü (`docker/postgres/initdb`).
   - `phpunit.xml`'de zorlanan test veritabanı ve rolü.
@@ -162,9 +165,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Yanlış ayar denemesi geçici bir veritabanında yapılır.
   - İki sekme, kitle değişikliği ve başka origin senaryoları geliştirme verisine yazan tarayıcı kontrolünden izole
     uçtan uca ortama taşınır.
-- **Gerekçe:** Kullanıcının sözü; ayrıca gerekçe konuşulmadı. Testlerin geliştirme verisine dokunmaması kullanıcının
-  ikinci turdaki isteğidir (§17).
-- **Ek kararlar (Claude, üçüncü tur).** Ayrıntıları ayrıca konuşulmadı.
+- **Gerekçe:** Testlerin geliştirme verisine dokunmaması kullanıcının ikinci turdaki isteğidir (§17).
+- **Ek kararlar (Claude, üçüncü tur).**
   - **PHPUnit.** `TestCase`, Laravel'in gerçekte bağlandığı veritabanını ve rolü `phpunit.xml`'deki değerlerle
     birebir karşılaştırır. Veritabanının adı `_test` ile bitmeli, rol superuser olmamalıdır. Kontrol, uygulama
     oluşturulur oluşturulmaz, migration ve truncate'ten önce yapılır. Önceki sürüm yalnızca `_test` sonekine
@@ -206,7 +208,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
 - **Karar (Claude, kurulum sırasında):** Pint (Laravel preset), Larastan level 8, `vue-tsc`, ESLint ve Prettier.
   Hepsi `make check` ile çalışır.
-- **Gerekçe:** Kullanıcının "best practice'lere uygun tanımla" isteği. Araçlar ve seviyeleri ayrıca konuşulmadı.
+- **Dayanak:** Kullanıcının "best practice'lere uygun tanımla" isteği; kullanılan araçlar yukarıda belirtilmiştir.
 - **Durum:** Uygulandı, çalıştırıldı (Aşama 0).
 
 ## 10. API biçimi (T-10)
@@ -251,7 +253,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Seed: Mevcut kişi, izin ve olaylar değişmesin; eksikleri eklemesi yeter.
   - Referans tarihi: Demo için örnek olaylar ve son 30 gün hesabı aynı tarihe göre çalışsın.
   - Telefon ve e-posta: Mock veri olarak düşünülüyor.
-  - Tablo yapısı ve 3.000 kişi: Claude'un önerisi onaylandı; ayrıca bir gerekçe konuşulmadı.
+  - Tablo yapısı ve 3.000 kişi: onaylanan tasarım; birkaç bin sahte alıcı isteği R-22'dendir.
 - **Ek kararlar (Claude, Aşama 4):**
   - Her alıcının sabit bir anahtarı var (`external_ref`: `seed-00001` … `seed-03000`, `ref-K1` … `ref-K6`). Seed
     eksikleri bu anahtarla bulur.
@@ -278,8 +280,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     pencerelerinde (Aşama 5) kullanılır. Kuyruk, retry, hız sınırı, kayıt zamanları ve izin değişiklikleri gerçek
     saatle çalışır. Arayüz kitleyi gösterirken referans tarihini de göstermeli; yoksa "bugün" ile karışabilir.
   - Seed yalnızca eksikleri eklediği için, seed kodunda sonradan yapılan değişiklikler var olan kayıtlara yansımaz.
-    Örneğin B-3 için farklı dillerde alıcılar gerektiğinde ayrı bir adımla eklenecek. Bütün veriyi ve referans
-    tarihini yeniden üretmek için `make destroy && make up`.
+    B-3 için planlanan farklı dillerde alıcı eklemesi daha sonra §26 kapsamında tamamlandı; ilk 3.000 kayıt
+    korunarak 330 alıcı eklendi. Bütün veriyi ve referans tarihini yeniden üretmek için `make destroy && make up`.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 4 kanıtı). Kitle pencerelerinin referans tarihine göre
   hesaplanması: uygulandı, doğrulandı (PLAN Aşama 5 kanıtı, §13).
 
@@ -301,7 +303,11 @@ Tüm kararlar 2026-12-01 tarihlidir.
     edebilmemiz lazım; şehir ve gün sayısı değişebilmeli; son 7 günde alışveriş yapanlar gibi şeyler de
     desteklenmeli."
   - Kuralın backend'de doğrulanması ve SQL olarak çalıştırılmaması şartnamenin maddesidir (R-03).
-  - Diğer maddelerin gerekçesi konuşulmadı.
+  - Kullanıcıyla 2026-12-11'de netleştirilen diğer gerekçeler:
+    - Koşulları eksiksiz uygulamak ve hatalı/boş kuralı reddetmek: eksik koşulla yanlış kişilere göndermemek.
+    - Eşleşen kişi, ulaşılabilir kişi ve kanal sayılarını ayrı göstermek: kişi ve kanal sayılarını karıştırmamak.
+    - Başlangıç dahil, bitiş hariç pencere kullanmak: tarih sınırlarını tüm kitle sorgularında tutarlı tutmak.
+    - Test kapsamını davranışa göre ayırmak: aynı davranışı tekrar tekrar test etmemek.
 - **Ek kararlar (Claude, Aşama 5):**
   - Kural biçimi `{"conditions": [...]}`. Koşul türleri:
     - `city`: `equals` alanıyla.
@@ -309,7 +315,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
     Bir kuralda en fazla 10 koşul olabilir.
   - Doğrulama tek bir yerde (`App\Audience\SegmentRule::fromArray`), Laravel Validator ile yapılır. Hem HTTP
-    isteği hem ileride Claude'un çıktısı bu yoldan geçecek.
+    isteği hem Claude'un çıktısı bu yoldan geçer.
+  - 11 Aralık düzeltmesi: Kural hatalarında kullanıcıya “Gün sayısı”, “Şehir” gibi alan adları gösterilir.
+    JSON hata anahtarları (`rule.conditions.1.within_days` gibi) değişmez; alan eşlemesi ve modele gönderilen
+    otomatik düzeltme geri bildirimi aynı yolları kullanır. Doğrulama sınırları değişmedi.
   - Desteklenmeyen anahtarlar, kuralda ya da bir koşulda olsun, adıyla birlikte reddedilir. Yok sayılsalardı (örneğin
     `negate`) kuralın anlamı sessizce değişirdi.
   - Değerler katı doğrulanır: `within_days` gerçek bir tam sayı, `happened` gerçek bir boolean olmalıdır. `"7"`,
@@ -319,16 +328,18 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Olay koşulları `EXISTS` / `NOT EXISTS` alt sorgularıdır; aynı pencerede birden fazla olayı olan kişi bir kez
     sayılır. Bütün sayılar tek bir sorguda hesaplanır.
   - Bir kanal, izin varsa ve adreste en az bir boşluk olmayan karakter varsa ulaşılabilirdir. Bu tanım tek bir
-    yerde, `AudienceCounter::SMS_REACHABLE` ve `EMAIL_REACHABLE` sabitlerinde durur; gönderim (Aşama 8) de bunları
-    kullanacak.
+    yerde, `AudienceCounter::SMS_REACHABLE` ve `EMAIL_REACHABLE` sabitlerinde durur; sayım, kitle ve gönderim aynı
+    ifadeleri kullanır. 10 Aralık düzeltmesi (kullanıcı onayıyla): PostgreSQL'in `\S` kontrolü görünmez
+    Unicode adresleri dolu sayıyordu. Artık `TextLength::blankCharacters()` ile Laravel'in boşluk/görünmez
+    karakter kümesi parametre olarak `btrim` kontrolüne verilir; kayıtlı adresler değiştirilmez.
   - Endpoint: `POST /api/audience/count` (gövde `{"rule": …}`). Yanıt
     `{"data": {"matching", "reachable", "sms", "email", "reference_date"}}`; geçersiz kural 422 döner.
   - Aşama 4'teki geçici SQL yardımcısı kaldırıldı; testler artık gerçek kitle motorunu kullanıyor.
-- **Claude'un notu:**
-  - Yalnızca "ve" desteklenir. "İstanbul ya da Ankara" gibi "veya" içeren bir brief bu biçimle ifade edilemez. Claude
-    böyle bir durumda varsayımını açıkça söylemeli (Ö-07, Aşama 9).
-  - Şehir eşleşmesi birebir olduğu için Claude'a geçerli şehirlerin listesi verilmeli (Aşama 6 ve 9).
-  - Hata mesajları şimdilik Laravel'in varsayılan İngilizce mesajları; arayüz dili Ö-27'de konuşulacak.
+- **Güncel uygulama notu:**
+  - Yalnızca "ve" desteklenir. "İstanbul ya da Ankara" gibi "veya" içeren bir brief bu biçimle ifade edilemez.
+    Desteklenmeyen ya da belirsiz istek `needs_changes` ile durur; varsayımla koşul değiştirilmez (§14, §20).
+  - Şehir eşleşmesi birebirdir; geçerli şehirlerin listesi segment çağrısında modele verilir.
+  - Başlangıçtaki İngilizce kural doğrulama mesajları Aşama 13'te Türkçeleştirildi (§22).
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 5 kanıtı).
 
 ## 14. Desteklenmeyen istekler (T-21; Aşama 6, Ö-07'nin bir kısmı)
@@ -348,14 +359,17 @@ Tüm kararlar 2026-12-01 tarihlidir.
 - **Karar (kullanıcı):**
   - **Mock (Ö-24):** Mock LLM, uygulamanın resmî SDK üzerinden gerçek API'ye bağlanır gibi bağlandığı sahte Claude
     servisidir ve normal Docker kurulumuna dahildir. Gerçek Claude'a geçişte bu servisin yerini gerçek API alır.
-  - **Mock'un yanıtları:** Mock her brief'e aynı kampanyayı döndürmez; İstanbul, Ankara ve son 7 günde alışveriş
-    yapanlar gibi birkaç belirli örneği destekler. Diğer brief'lerde bu isteği desteklemediğini açıkça söyler. Bunun
-    için doğal dil işleyen bir motor yazılmaz.
+  - **Mock'un yanıtları (feedback sonrası, 2026-12-10):** Birebir beş örnek eşleşmesi yerine sınırlı
+    anahtar kelime/kalıplar kullanılır; şehir, son N gün, sepet ve alışveriş koşulları brief'e göre değişir.
+    Kullanıcı bu reviewer feedback maddesinin uygulanmasını onayladı. Tanınmayan koşul atlanmaz;
+    önceki yalnız belirli örnekleri tanıma kararı bu değişiklikle geçersizdir. Genel bir doğal dil motoru kurulmaz.
   - **İki çağrı (Ö-02):** Segment ve içerik ayrı model çağrılarıyla üretilir. Önce segment kuralı alınır, backend'de
     doğrulanır, kitle hesaplanıp gösterilir; içerik üretimi ondan sonra başlar. Kural geçersizse ya da istek
     desteklenmiyorsa içerik çağrısı yapılmaz.
-  - **Hatalı çıktı (Ö-04):** Otomatik düzeltme turu şimdilik yok. Hata kullanıcıya gösterilir, kullanıcı yeniden
-    üretir.
+  - **Hatalı çıktı (Ö-04, feedback sonrası 2026-12-10):** Tamamlanmış ama doğrulanamayan model yanıtının hataları
+    modele geri gönderilir; üretim başına en fazla iki otomatik düzeltme yapılır. Bu, kullanıcının onayladığı
+    reviewer feedback'idir; kaynak case metnindeki açık bir "iki tur" maddesi olarak sunulmaz. Önceki
+    "otomatik düzeltme yok" kararı bu değişiklikle geçersizdir.
   - **Değişkenler (Ö-06):** `{{first_name}}`, `{{last_name}}` ve `{{city}}`; bilinmeyen değişken reddedilir.
     Mesajda kullanılan bir değişkenin değeri bir alıcıda boşsa yedek metin uydurulmaz: eksik alan ve etkilenen kişi
     sayısı gösterilir, bu durum hata sayılmaz.
@@ -366,24 +380,28 @@ Tüm kararlar 2026-12-01 tarihlidir.
     üretimin yanıtı yenisini bozmaz.
   - **Sayfadan ayrılma (2026-12-03):** Üretim sürerken sayfadan ayrılınca (ör. başka bir kampanya açılınca) devam
     eden istek iptal edilir. Eski üretim yeni ekranı etkilemez; yarım kalan üretim kampanya olarak kaydedilmez.
-  - **Dil (Ö-27):** Arayüz ve üretilen içerik şimdilik Türkçe.
+  - **Dil (Ö-27):** İlk uygulamada arayüz ve içerik Türkçeydi. Güncel arayüz Türkçe kalır; her kampanyanın
+    içeriği Türkçe ve İngilizce üretilir, alıcının dili onayda sabitlenir (§26).
   - **Vitest (Ö-26):** Frontend testleri için eklenir.
 - **Gerekçe:**
   - Mock'un yeri: sonradan gerçek Claude API ile yer değiştirecek olması.
   - Mock'un yanıtları ve iki çağrı: kullanıcının ifadeleri ("mock her briefe aynı İstanbul kampanyasını
     döndürmesin", "hedef geçersiz veya desteklenmiyorsa içerik çağrısı atmayalım").
+    Sonraki feedback, demo brief'inin şehir/gün/olumsuz etkinlik değişikliklerine de tepki vermesini istedi.
   - Limitler R-06'dan, değişkenler R-07'den ("`{{first_name}}` gibi"); desteklenmeyen istekte koşulların
     değiştirilmemesi §14'ten.
-  - Otomatik düzeltme turunun olmaması, boş değerde yedek metin kullanılmaması, dil ve Vitest için gerekçe
-    konuşulmadı.
+  - Otomatik düzeltme: reviewer, doğrulama hatalarının modele geri gönderilmesini istedi; kullanıcı bu feedback
+    maddesinin uygulanmasını onayladı.
   - Sayfadan ayrılma: kullanıcı, başka bir kampanyaya geçince üretimin arkada sürüp yeni taslak kaydettiğini fark
-    etti; ayrıca gerekçe konuşulmadı.
+    etti; ayrılma sırasında bu üretimin durdurulmasını istedi.
 - **Ek kararlar (Claude, Aşama 6):**
   - `POST /api/generations` (gövde `{"brief": …}`, en fazla 2.000 karakter) tek bir NDJSON yanıtıdır; iki model
-    çağrısı bu yanıtın içinde sırayla yapılır. Olaylar:
+    ilk çağrısı bu yanıtın içinde sırayla yapılır. Düzeltme çağrıları da aynı yanıtta yer alır. Olaylar:
     - `audience`: doğrulanmış kural, kuralın okunur açıklaması ve kitle sayıları (§13'teki dört sayı ve demo tarihi).
     - `delta`: içerik metninden bir parça; `field` hangi alana ait olduğunu söyler (`sms.text`, `email.subject`,
-      `email.body`).
+      `email.body`). Güncel olay ayrıca `language` (`tr` / `en`) ve A/B üretiminde `variant` (`a` / `b`) taşır.
+    - `repairing` (feedback sonrası): `stage`, `attempt`, `limit`; önceki geçersiz metinler bütün dil ve
+      varyantlarda temizlenir. Son `done` veya `error`, toplam `repairs` sayısını da taşır.
     - `done`: doğrulanmış taslak ve kontrol sonuçları (değerler yerleşince en uzun hal, eksik değerler).
     - `error`, `code` ile: `unsupported` (desteklenmeyen istekler ve nedenleri; Aşama 9'da `needs_changes` oldu,
       §20), `invalid_output` (şemaya uymayan
@@ -391,18 +409,47 @@ Tüm kararlar 2026-12-01 tarihlidir.
       kaldı), `unavailable` (modele ulaşılamadı).
 
     Yalnızca `done` başarıdır (§5).
+  - **Düzeltme uygulaması (2026-12-10):** İki hak kitle ve içerik arasında ortaktır; ayrı ayrı iki hak
+    verilmez. Her tur yeniden aynı şema ve backend kontrollerinden geçer. Yalnızca son geçerli yanıt tek kampanya
+    olarak kaydedilir. Desteklenmeyen/belirsiz istek veya bu sorunları açıkça bildiren tutarsız JSON düzeltilerek
+    sessizce kullanılmaz. Ret, token sınırı, kopan akış ve bağlantı hatası bu döngüye girmez. Mevcut bağlantı
+    iptali ve proxy gecikmesi sınırları aşağıdaki gibi kalır.
+    - Son geçersiz yanıt ve en fazla sekiz doğrulama hatası, talimat olmayan JSON verisi olarak gönderilir.
+      Geri bildirim en fazla 16 KiB'dir; büyük yanıt kesilir ve `truncated` belirtilir. Alıcı listesi ve gerçek
+      kişiselleştirme değerleri modele eklenmez. Önceki denemelerin tamamı biriktirilmez.
+    - Her düzeltme ayrı çağrı olarak kullanım günlüğüne ve canlı değerlendirme bütçesine girer (§20).
+      Bu sınırlar, düzeltmenin kontrolsüz çağrı/geçmiş büyümesine dönüşmesini önleyen uygulama kararlarıdır.
+    - Doğrulama (2026-12-10): yeni beş akış testi önce eski kodda başarısız oldu; değişiklikten sonra
+      izole PostgreSQL üzerinde 308 PHPUnit testi / 5.861 assertion geçti. Vitest 72 test, Pint, ESLint,
+      Prettier, Larastan ve vue-tsc temiz. İzole Compose yığınında Playwright 28 geçti / 1 ücretli test atlandı.
+      Düzeltme sırasında metinlerin silinmesi ve son A/B + TR/EN taslağı ekran görüntüleriyle kontrol edildi.
+      Bu ilk kontroller anahtarsız ve ücretsizdir. 2026-12-11'de kontrollü bozuk kural JSON'u ve eksik
+      B/EN gövde, gerçek Claude'a doğrulama hatalarıyla geri gönderildi. Ortak iki düzeltme hakkıyla geçerli
+      taslak oluştu; model ve backend kontrolleri geçti. Başlangıçtaki iki hata fixture'dır, gerçek modelin
+      kendiliğinden yaptığı hatalar olarak sunulmaz (PLAN: güvenlik payı ve canlı doğrulama).
+    - Bütçe provası da mock ile geçti: iki düzeltme dahil dört çağrı kaydedildi, dört çağrı için en kötü durum
+      rezervi ayrıldı. `real-claude.spec.ts` bu provada **fake modda** çalıştı; düzeltilen A/B + TR/EN kampanyası
+      düzenlenip mock provider'a gönderildi. Kayıtta `repairs=2`, bütçede dört çağrı görüldü. Hazır mock
+      %30 yazdığı, L01 beklentisi %17/SEPET17 olduğu için model sonucu beklenen FAIL, backend ve teslim PASS
+      olarak ayrı raporlandı. Gerçek harcama sıfırdır; rezerv ve hesaplanan kullanım yalnız prova değeridir.
   - Segment çağrısı akışsız, içerik çağrısı akışlıdır.
-  - Modelin JSON çıktıları:
+  - Aşama 6'daki ilk JSON biçimleri:
     - Segment: `{"status": "ok", "rule": {…}}` (kural biçimi §13) ya da
       `{"status": "unsupported", "unsupported": [{"request": …, "reason": …}]}`. Aşama 9'da dört alanlı tek biçime
       geçti (§20).
     - İçerik: `{"sms": {"text": …}, "email": {"subject": …, "body": …}}`.
+    - Güncel biçim: segmentte `status`, `rule`, `unsupported`, `unclear` birlikte bulunur; durum `ok` veya
+      `needs_changes` olur (§20). İçerik iki dili taşır: Türkçe `sms` / `email` üst düzeyde, aynı biçimdeki
+      İngilizce içerik `en` altında yer alır (§26). A/B yanıtı bu iki dilli içeriği ayrı `a` ve `b` alanlarında
+      taşır (§25). İlk tek dilli JSON artık güncel şemayı karşılamaz.
 
-    Eksik ya da fazladan alan, yanlış tip ve boş metin reddedilir. `unsupported` yanıtının yanında bir kural gelirse
-    yanıt geçersiz sayılır; kural hiçbir durumda kullanılmaz.
-  - İçerik akarken model JSON'u henüz tamamlanmamıştır. Backend onu toleranslı bir okuyucuyla izler ve yalnızca üç
-    metin alanının çözülmüş halini `delta` olarak gönderir; bir kaçış dizisi (`\"`, `ş`) ya da bir emojinin iki
-    yarısı ayrı parçalara düşse de ekrana bozuk karakter gitmez. Yanıt bitince JSON katı biçimde ayrıştırılır;
+    Eksik ya da fazladan alan, yanlış tip ve boş metin reddedilir. İlk biçimde `unsupported` yanıtıyla gelen kural
+    kullanılmıyordu; güncel biçimde `needs_changes` için `rule` null olmalıdır. Desteklenmeyen veya belirsiz
+    koşul bildiren yanıtın kuralı hiçbir durumda kullanılmaz.
+  - İçerik akarken model JSON'u henüz tamamlanmamıştır. Backend onu toleranslı bir okuyucuyla izler ve her
+    dil/varyanttaki üç metin alanının çözülmüş halini `delta` olarak gönderir (normalde 6, A/B'de 12 alan);
+    bir kaçış dizisi (`\"`, `ş`) ya da bir emojinin iki yarısı ayrı parçalara düşse de ekrana bozuk karakter gitmez.
+    Yanıt bitince JSON katı biçimde ayrıştırılır;
     geçerli taslak yalnızca `done` ile gelendir.
   - Karakter sayımı: metin Unicode NFC biçimine getirilir ve görünen karakter (grapheme) sayılır; backend'de PHP
     `intl` (`grapheme_strlen`), ekranda `Intl.Segmenter`. İkisi aynı örnek dosyasıyla
@@ -412,12 +459,11 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Limitler, ilgili kanaldan ulaşılabilen her alıcının değerleri yerleştirilerek ölçülür (SMS için SMS'le, konu
     için e-postayla ulaşılabilenler). En uzun hal ve limiti aşan alıcı sayısı bildirilir. Kanalda ulaşılabilen alıcı
     yoksa değişkenler boş kabul edilerek ölçülür. Eksik değerler de aynı kanal kitlesinde sayılır.
-  - Mock, örnek brief'leri birebir metin eşleşmesiyle tanır (büyük/küçük harf ve boşluk farkı önemsiz). Örneğe bir
-    kelime eklemek onu tanınmaz yapar; böylece mock fazladan bir koşulu sessizce atlayamaz. Örnekler ve hata
-    durumlarını elle denemek için işaretler README'dedir.
-  - Bu aşamada üretim her zaman sahte servise bağlanır; `.env`'de gerçek bir key olsa da kullanılmaz (Aşama 9'dan
-    beri `ANTHROPIC_MODE` belirler, §20). Testlerde
-    sahte servisin adresi çözülemeyen bir adrestir; sahte transport kurmayı unutan bir test ağa çıkamaz, hata verir.
+  - Başlangıçtaki birebir örnek eşleştirmesi, 10 Aralık feedback'inden sonra aşağıda açıklanan sınırlı
+    brief yorumuyla değiştirildi. Örnekler ve hata durumlarını elle denemek için işaretler README'dedir.
+  - Aşama 6'nın ilk uygulaması yalnız sahte servise bağlanıyordu. Aşama 9'dan beri üretimin gerçek ya da sahte
+    olması `ANTHROPIC_MODE` ile seçilir (§20). PHPUnit testlerinde sahte servisin adresi çözülemeyen bir adrestir;
+    sahte transport kurmayı unutan test gerçek modele ulaşmak yerine hata verir.
   - Yeni üretim başlayınca önceki istek iptal edilir ve ekran yalnızca son üretimin olaylarını işler. Aşama 3'teki
     composable'da eski üretimin iptal hatası yeni üretimin durumunu ezebiliyordu; bu düzeltildi.
   - Üretimi başlatan ekran kapanınca (`useNdjsonStream`, bileşenin kapsamı kapanınca) istek iptal edilir ve geç
@@ -425,9 +471,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
     da kapanır (§20, İptal). Kayıt yalnızca `done`'dan hemen önce yapıldığından durdurulan üretim kaydedilmez.
     (2026-12-03; o güne kadar ekran kapanınca istek sürüyordu.)
 - **Claude'un notu:**
-  - GSM-7 / UCS-2 segment hesabı yapılmıyor (U-02).
-  - Kural doğrulamasının ayrıntı mesajları (Aşama 5, Laravel'in varsayılanları) İngilizce; ekranda Türkçe bir
-    başlığın altında teknik ayrıntı olarak görünüyor. Ö-28'de ele alınabilir. (Aşama 13'te Türkçeleştirildi, §22.)
+  - Başlangıçta GSM-7 / UCS-2 segment hesabı yoktu (U-02). 10 Aralık feedback'iyle bilgi amaçlı
+    parça sayacı eklendi; güncel davranış aşağıdaki SMS başlığındadır.
+  - Kural doğrulamasının ayrıntı mesajları başlangıçta Laravel'in İngilizce varsayılanlarıydı;
+    Aşama 13'te Türkçeleştirildi (§22, Ö-28).
   - Vitest için somut ihtiyaç: eski üretimin geç gelen yanıtını ve `done` gelmeden biten akışı tarayıcı olmadan test
     etmek.
   - Sunucu, tarayıcının gittiğini ancak bir yazma başarısız olunca anlar; kapanan bağlantıya ilk yazma genellikle
@@ -444,6 +491,52 @@ Tüm kararlar 2026-12-01 tarihlidir.
   (2026-12-03, tek deneme: örnek brief'ten kayıtlı kampanya 8,1 sn'de; PLAN Aşama 9 kanıtı). Sonradan eklenen A/B
   (§25) ve iki dil (§26) istemleri 2026-12-05'teki canlı değerlendirmede gerçek Claude ile denendi (§20).
 
+### Mock'un güncel uygulama sınırı — 10 Aralık 2026
+
+Şehir listesi kitle çağrısında backend'in sistem promptundan, içerik çağrısında doğrulanmış kitle özetinden
+okunur. Her istek kendi brief'ini yorumlar; önceki çağrıdan kural/teklif tutulmaz. Küçük kalıp sözlüğünün
+tüketemediği metin `needs_changes` üretir. Böylece esnek şehir/gün seçimi, bilinmeyen bir filtreyi sessizce
+atmaya dönüşmez. Kitle sayımı ve son doğrulama yine backend'dedir.
+
+Mock tek şehir, birlikte sağlanan etkinlikler ve ortak 1–365 günlük pencere destekler. Açık yüzde indirim,
+promosyon kodu, ücretsiz kargo, teşekkür veya sepet hatırlatmasından TR/EN ve A/B şablonları üretir.
+Kod korunur; belirtilmeyen teklif, tarih veya teslimat vaadi uydurulmaz. Sözlük dışında kalan yazım/koşul
+reddedilir; bu gerçek Claude'un dil yeteneği veya güvenlik garantisi değildir. Mevcut repair, kopma,
+max_tokens ve gecikme işaretleri aynı HTTP/stream yolunda kalır. Yeni bağımlılık, migration veya gerçek
+model prompt değişikliği yoktur. Doğrulama kaydı PLAN'ın 10 Aralık mock başlığındadır.
+
+11 Aralık'ta aynı hatırlatma niyetini taşıyan tam “hatırlat” kelimesi de sözlüğe eklendi. Kelime sınırı
+korunur: “hatırlatmadan” kabul edilmez; brief'e eklenen desteklenmeyen koşullar yine reddedilir.
+Gerekçe, desteklenen bir isteğin bu yaygın ifadesinin gereksiz yere reddedilmesini önlemektir.
+Kapsam genel Türkçe çözümleme değildir. Testler PLAN'ın “Kural hata mesajları ve mock hatırlat ifadesi” kaydında.
+
+### SMS kodlaması ve parça tahmini — 10 Aralık 2026
+
+Kullanıcının onayladığı feedback doğrultusunda görünen karakter sayacının yanına kodlama ve parça tahmini
+eklendi. Case'in 160 SMS / 80 konu sınırı aynı görünen-karakter tanımıyla korunur; birkaç SMS parçası olması
+tek başına geçersizlik nedeni değildir. Yeni provider çağrıları, mesaj satırları veya kuyruk işleri oluşturulmaz.
+
+Standart demo hesabı GSM-7 için tek parçada 160, çok parçada 153 septet; Unicode için 70/67 UTF-16 birimidir.
+GSM uzatma karakterleri iki septet, BMP dışı emoji iki UTF-16 birimi tutar. İki birimlik kaçış/surrogate
+çifti parçalar arasında bölünmez. Ulusal dil tabloları, smart encoding ve operatöre özel kapasite farkları
+uygulanmaz; bu nedenle sonuç tahmindir. [Kapasiteler](https://www.twilio.com/docs/glossary/what-sms-character-limit),
+[GSM alfabesi](https://www.twilio.com/docs/glossary/what-is-gsm-7-character-encoding),
+[Unicode birimleri](https://github.com/TwilioDevEd/message-segment-calculator/blob/main/src/libs/EncodedChar.ts).
+
+- `SmsSegments` ve `smsSegments.ts` aynı 26 sınır örneğiyle test edilir. Hesap metni değiştirmez.
+  Şablon, uygulamanın kaydettiği NFC biçiminde; kişiselleştirilmiş mesaj ise gönderilecek haliyle ölçülür.
+  Alıcı adındaki ayrık Unicode karakterler sessizce normalleştirilmez.
+- Üretim ve düzenleme ekranları **şablon tahmini** der. Önizleme, backend'in seçili kişinin dili ve açık
+  varyantı için hesapladığı `rendered.sms.transport` / `rendered_b.sms.transport` sonucunu gösterir.
+- Her dil/varyantın `checks.sms_segments` alanı, o dilde SMS ile ulaşılabilen kişilerde en yüksek parça
+  sayısını (`max`) ve çok parçalı mesaj alacak kişi sayısını (`multipart`) içerir. Alıcı yoksa ikisi de sıfırdır.
+  A/B'de bu, bölünmeden önce bütün ilgili dil kitlesinin tahminidir; ekranda böyle etiketlenir.
+- Geçerli sayım, yeni önizleme beklenirken veya önizleme hatasında eski metnin sonucu olarak gösterilmez.
+
+Durum: uygulandı, izole testlerde doğrulandı. Kullanıcının ayrı onayıyla yerel uygulamaya geçiş de
+11 Aralık 2026'da tamamlandı; build ve sunulan dosyalar HTTP üzerinden karşılaştırıldı. Komutlar, test
+sınırları ve yerel geçiş kanıtı PLAN'ın SMS kaydında. Migration ve yeni bağımlılık yoktur.
+
 ## 16. Kampanya kaydı, düzenleme, önizleme, onay ve erişim (Aşama 7; Ö-06, Ö-08, Ö-09, Ö-18, Ö-20, Ö-28)
 
 - **Karar (kullanıcı):**
@@ -458,16 +551,16 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - İki sekme birbirinin değişikliğini ezmez; benzer uç durumlara dikkat edilir.
   - Uygulamaya localhost'tan erişilir; başka bir site kayıt ya da onay işlemi başlatamaz.
 - **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi ("sayfa yenilenince kaybolmasın", "iki sekme
-  birbirinin değişikliğini ezmesin", "başka site kayıt onay işlemi başlatamasın"); ayrıca bir gerekçe konuşulmadı.
+  birbirinin değişikliğini ezmesin", "başka site kayıt onay işlemi başlatamasın").
   Kitle için kullanıcının gerekçesi: yalnızca kişi sayısını karşılaştırmak yetmez, sayı aynı kalırken kişiler
   değişmiş olabilir. Onaylanan kitlenin saklanması gönderimin ona bağlanması içindir. İnsan onayı R-08'den gelir
   ("Claude önerir, son kararı insan verir").
-- **Ek kararlar (Claude, Aşama 7).** Kullanıcıya uygulamadan önce kısaca anlatıldı; ayrıntıları ayrıca
-  konuşulmadı.
+- **Ek kararlar (Claude, Aşama 7).** Kullanıcıya uygulamadan önce kısaca anlatıldı.
   - **Veri.**
     - `campaigns`: brief, doğrulanmış kitle kuralı, durum (`draft` / `approved`), son revizyonun numarası,
-      onaylanan revizyon ve onay zamanı. Kural kampanya kaydedildikten sonra değişmez.
-    - `campaign_revisions`: her kayıt yeni bir revizyondur (SMS, konu, gövde; kaynak: `generated` ya da `edited`).
+      onaylanan revizyon ve onay zamanı. İlk sürümde kural değişmiyordu; 2026-12-10 geri bildirimiyle taslakta
+      düzenlenebilir oldu ve revizyonun parçası haline geldi (aşağıdaki ek karar).
+    - `campaign_revisions`: her kayıt yeni bir revizyondur (kural, SMS, konu, gövde; kaynak: `generated` ya da `edited`).
       Revizyonlar değişmez; `(campaign_id, number)` benzersizdir.
     - `campaign_audiences`: ekranda gösterilen her kitle hali, kişi kişi (aşağıda "Kitle sürümü"). Değişmez;
       `(campaign_id, version)` benzersizdir. `campaigns.approved_audience_id` onaylanan hali gösterir.
@@ -481,11 +574,13 @@ Tüm kararlar 2026-12-01 tarihlidir.
       güncel veriyle; onaylı kampanyada saklanan onaylı kitle, §17), son revizyonun kontrolleri, onaylanabilirlik, önizleme için kitleden 10 kişi (ulaşılabilirler önce)
       ve onaylıysa onaylanan kitlenin sayıları. `audience_since` ekranın incelediği sürümdür; kitle o sürümden
       farklıysa `audience.changes` neyin değiştiğini verir.
-    - `POST /api/campaigns/{id}/revisions` `{base_revision, sms, email}`: düzenlemeyi `base_revision + 1` olarak
-      kaydeder (201). Metin değişmediyse yeni revizyon oluşturmaz (200).
-    - `POST /api/campaigns/{id}/preview` `{recipient_id, sms, email}`: ekrandaki (kaydedilmemiş olabilecek) metni
-      kitlenin tamamına karşı kontrol eder ve seçilen kişinin değerleriyle doldurur. Metin kaydetmez. Yanıt
-      hesapladığı kitlenin sürümünü (`audience_version`) taşır.
+    - `POST /api/campaigns/{id}/revisions` `{base_revision, rule, sms, email, en, b?}`: kural ve metinleri
+      `base_revision + 1` olarak birlikte kaydeder (201). İkisi de değişmediyse revizyon oluşturmaz (200).
+    - `POST /api/campaigns/{id}/preview` `{base_revision, rule, recipient_id, sms, email, en, b?}`: ekrandaki
+      kaydedilmemiş kuralın kitlesini hesaplar ve metinleri o kişilere karşı kontrol eder. Seçilen kişi bu kitlede
+      olmalıdır. Aday kural için revizyon veya kitle kaydı yazmaz. Yanıt `base_revision`, `audience` (kural,
+      özet, sayılar, diller, sürüm), `samples`, `split`, kontroller ve kişiselleştirilmiş metni taşır. Eski API
+      istemcileri kuralı göndermeyebilir; bu durumda kayıtlı kural kullanılır. Gönderilmiş geçersiz kural atlanmaz.
     - `POST /api/campaigns/{id}/approval` `{revision, audience_version}`: onay.
 
     Reddedilen kayıt ve onay `{message, code, errors?, campaign}` döner. `campaign`, kampanyanın o anki hâlidir;
@@ -521,8 +616,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
     Kitle bir kez okunur; sürüm karşılaştırması, metin kontrolü ve saklanan kişiler aynı okumadan gelir. Onay
     geçerse o kitle hali kampanyaya bağlanır.
-  - **Kitle sürümü.** Kural kampanya kaydedildikten sonra değişmez, ama kurala uyan kişiler ve bilgileri
-    değişebilir. Bu yüzden kitlenin o anki hali bir sürümle tanımlanır. Sürüm, kitledeki herkes için şu alanların
+  - **Kitle sürümü.** Kural revizyona, o kurala uyan kişiler ve bilgileri kitle sürümüne bağlıdır.
+    Kural farklı olsa da aynı kişiler eşleşebilir; bu yüzden onayda hem revizyon hem kitle sürümü karşılaştırılır. Sürüm, kitledeki herkes için şu alanların
     SHA-256 özetidir:
     - kişi;
     - SMS'le ve e-postayla ulaşılabilirlik (izin ve adres);
@@ -550,7 +645,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
       reddedilen onay.
     - Onay düğmesi kapalıyken nedenleri listelenir: zaten onaylı, taslak geçersiz, ulaşılabilir alıcı yok, kitle
       değişti, kaydedilmemiş değişiklik, çakışma, işlem sürüyor.
-    - Kaydedilmemiş değişiklikle sayfadan çıkarken tarayıcı uyarır.
+    - Kaydedilmemiş kural veya metinle uygulama içinde başka sayfaya geçerken özel pencere açılır. Sekme
+      kapatma/yenileme için tarayıcının `beforeunload` uyarısı kalır; bu uyarının görünümü uygulamadan değiştirilemez.
   - **Önizleme (Ö-06).** Metin sunucuda, gönderimde de kullanılacak `MessageTemplate::render` ile doldurulur.
     Değeri boş bir değişken boş kalır. Önizlenen kişi kampanyanın kitlesinde olmalıdır.
   - **Karakter sayaçları (Ö-28).** Şablon uzunluğu yazarken anında görünür. Değerler yerleşince en uzun hal ve
@@ -582,6 +678,37 @@ Tüm kararlar 2026-12-01 tarihlidir.
     Sayımlar etkilenmiyordu (`filter` içinde `NULL` sayılmaz).
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 7 kanıtı). Onayın gönderimi başlatması Aşama 8'de eklendi (§17).
 
+### 10 Aralık 2026 geri bildirimi: kural editörü ve onay pencereleri
+
+- **İstek ve onay:** Kullanıcı, değerlendirme geri bildirimindeki kural düzenleme, kişi/kanal özetiyle ayrı onay
+  penceresi ve uygulama içi iptal/ayrılma pencerelerini bu adımda uygulamamızı istedi. Bu ek davranışlar geri
+  bildirimden gelir; orijinal case'in birebir cümleleri olarak sunulmaz.
+- **Uygulama kararı:** Mevcut AND koşulları şehir, olay, oldu/olmadı ve gün sayısı üzerinden düzenlenir;
+  yeni OR veya olay sırası desteği eklenmez. Kural ve bütün A/B + TR/EN metinleri aynı değişmez revizyona yazılır.
+  Böylece yalnız kural değiştiğinde, kişi sayısı ve kitle sürümü aynı kalsa bile eski revizyon onaylanamaz.
+- **Veri geçişi:** `campaign_revisions.rule` eklenir ve eski revizyonlar, o dönemde değişmeyen kampanya
+  kuralından doldurulur. `campaigns.rule` son revizyonun uyumluluk kopyasıdır; okuma revizyondan yapılır.
+  Onaylı kitleler, mesajlar ve kuyruk işleri değişmez. Kayıtlı kural yapısal olarak yeniden doğrulanır; o şehirde
+  bugün kimse kalmaması eski kampanyanın açılmasını engellemez. Yeni girdide mevcut şehir doğrulaması devam eder.
+- **Önizleme:** Yeni kuralın kitle ve kişiselleştirme kontrolleri backend'de yapılır. Geçersiz/boş kural eski kitleyi
+  göstermeye devam etmez. Geç gelen önizleme cevabı yeni kuralın sonucunu ezmez. İçerik kendiliğinden yeniden
+  üretilmez; pazarlamacı metni yeniden inceler. Kaydetmek kitleyi kendiliğinden incelenmiş saymaz.
+- **Onay penceresi:** İlk tıklama hiçbir gönderim isteği yapmaz. Pencere revizyonu, kuralı, referans tarihini,
+  ulaşılabilir farklı kişi sayısını, SMS/e-posta sayılarını, dilleri, varsa A/B bölmesini ve planlanan zamanı
+  gösterir. Bu özet açıldığı anda sabitlenir; arka planda değişen revizyon/kitle onun yerine geçmez. Kullanıcı
+  ikinci kez onaylayınca aynı bağlam sunucuya gider. Sunucu kampanya kilidi altında yeniden doğrular; pencere
+  açıkken değişen kitle veya revizyon sessizce onaylanmaz. Vazgeçmek ve Escape hiçbir iş oluşturmaz.
+- **Diğer pencereler:** Plan iptali ve kaydedilmemiş kural/metinle SPA'dan ayrılma, ortak `ConfirmDialog`
+  bileşenini kullanır. `<dialog>` odağı pencerenin içinde tutar; başlangıç odağı vazgeçme düğmesidir, kapanınca
+  önceki odağa dönülür. Sekme kapatma/yenileme tarayıcının yerleşik uyarısında kalır.
+- **Kanıt ve sınır:** Test komutları ve sonuçları `docs/PLAN.md` geri bildirim kaydında, kabul senaryoları
+  `docs/ACCEPTANCE.md` FB-1–FB-5'te. Bu değişiklik için ücretli Claude çağrısı yapılmadı.
+
+**11 Aralık birleşik doğrulama düzeltmesi:** Onay bölümündeki A/B kişi sayıları da ana kitle kartı gibi
+aday kuralın doğrulanmış önizlemesinden okunur. Önizleme beklenirken veya kural geçersizken eski
+dağılım gösterilmez. Önceki ekran kaydedilmiş kampanyanın sayısını kullanıyordu; gönderim zaten
+engellense de kullanıcıya yanlış sayı gösteriyordu. `rule-edit.spec.ts` bu farkı eski kodda yakaladı.
+
 ## 17. Gönderim, mock provider ve canlı takip (Aşama 8; Ö-10, Ö-11, Ö-14, Ö-15)
 
 - **Karar (kullanıcı):**
@@ -605,8 +732,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     başarısızlık göstermez.
 - **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi. Mock servisin kalıcı saklamasının gerekçesi
   kullanıcının sözüyle: aynı iş tekrar çalışsa ya da sistem yeniden başlasa da aynı mesaj iki kez kabul edilmemiş
-  olsun. Diğerleri için ayrıca gerekçe konuşulmadı. İzin şartı R-04'ten, çift gönderim yasağı R-11 ve T-15'ten gelir.
-- **Ek kararlar (Claude, Aşama 8).** Plan uygulamadan önce kullanıcıya sunuldu; ayrıntıları ayrıca konuşulmadı.
+  olsun. İzin şartı R-04'ten, çift gönderim yasağı R-11 ve T-15'ten gelir.
+- **Ek kararlar (Claude, Aşama 8).** Plan uygulamadan önce kullanıcıya sunuldu.
   - **Gönderim birimi (Ö-10).** Mesaj başına bir `messages` satırı ve bir `SendMessage` kuyruk işi. Satır onayda
     yazılır: kişi, kanal, adres, alıcı adı ve onaylanan revizyonun o kişinin onaylanan değerleriyle doldurulmuş
     metni. Doldurma önizlemedeki `MessageTemplate::render` ile yapılır. `(campaign_id, recipient_id, channel)`
@@ -616,9 +743,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - **Durumlar.** `queued`, `sending`, `retrying`; sonuçlananlar `sent`, `failed`, `skipped`, `unknown`. Her
     güncelleme "henüz sonuçlanmadıysa" koşuluyla yapılır. Bu yüzden geç kalan ya da tekrar çalışan bir iş,
     sonuçlanmış mesajı değiştiremez.
-  - **Her denemede kontrol (Ö-14).** Kişinin güncel verisi her çağrıdan hemen önce okunur
-    (`AudienceCounter::SMS_REACHABLE` / `EMAIL_REACHABLE`). Bu okuma hız sınırı ya da 429 beklemesinden sonra
-    yapılır; beklerken geri çekilen izin de çağrıyı durdurur. Atlama nedenleri şunlardır: `consent_withdrawn`,
+  - **Her denemede kontrol (Ö-14).** Kişinin güncel verisi hız sınırı ya da 429 beklemesinden sonra okunur
+    (`AudienceCounter::SMS_REACHABLE` / `EMAIL_REACHABLE`). 10 Aralık düzeltmesiyle izin/adres kontrolü ve
+    gönderime alma aynı kısa transaction içindedir; ayrıntı aşağıdaki geri bildirim kaydında.
+    Atlama nedenleri şunlardır: `consent_withdrawn`,
     `address_missing`, `address_changed` (onaylanan adresten farklı) ve `recipient_deleted`. Atlanan mesaj
     "başarısız" sayılmaz (GN-13).
   - **Mock provider (Ö-15).** `docker/mock-provider`: Node 24 ve yerleşik `node:sqlite`, bağımlılık yok.
@@ -634,7 +762,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - **Demoda varsayılan olarak açık (kullanıcı, 2026-12-06).** Kullanıcının isteği: demo açılınca retry davranışı
       ve 429 görünsün; hata, gecikme ve 429 için seçilen varsayılanlar akışı gereksiz uzatmasın. Şartname de mock
       provider'ın arada hata, gecikme ve 429 dönmesini ister.
-      - Değerler (Claude seçti, ayrıca konuşulmadı): geliştirme yığınında (`compose.yaml`) çağrıların %5'i 503,
+      - Değerler (Claude seçti): geliştirme yığınında (`compose.yaml`) çağrıların %5'i 503,
         %2'si 429 (`Retry-After` 1 sn), %1'i yavaş yanıt (5 sn). Yanıt kaybı ve kalıcı ret kapalı.
       - `compose.e2e.yaml` hepsini 0 yapar: e2e testleri ve CI provider çağrılarını sayar. Yük deneyi kendi
         oranlarını verir.
@@ -672,21 +800,32 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - `GET /api/campaigns/{id}/delivery` şunları verir: durum (`draft`, `not_sent`, `sending`, `done`), kanal ve
       durum bazında sayılar, deneme ve yeniden denenen sayısı ve en çok 50 mesaj (sorunlular önce). Her istekte
       mesajlardan hesaplanır; bu yüzden sayfa yenilenince kaldığı yerden sürer.
-    - `/campaigns/{id}/delivery` ekranı 1,5 sn'de bir sorar ve `sending` dışındaki her durumda durur. Başarılı
-      onay ekranı buraya götürür.
+    - `/campaigns/{id}/delivery` ekranı `scheduled` ve `sending` durumlarında 1,5 sn'de bir sorar;
+      sonuçlandığında durur. Başarılı onay ekranı buraya götürür.
   - **Geç yanıtlar.** Ekran şu yanıtları göstermez (`lib/responseOrder.ts`):
     - ekrandakinden daha geri bir durumu anlatan yanıtlar: kampanyada onay ve revizyon numarası, takipte
       sonuçlanan mesaj sayısı;
     - aynı ilerlemedeyken ekrandakinden önce sorulmuş yanıtlar.
   - **Worker'lar.** 4 kopya (`QUEUE_WORKERS`). Komut `queue:work database --timeout=20`; `retry_after` 30 sn.
+    Değerlendirme geri bildirimiyle `queue.stop_grace_period: 30s` eklendi (2026-12-11). Worker SIGTERM'de
+    mevcut işi tamamlayıp yeni iş almadan çıkar. 30 sn, 20 sn'lik iş sınırının üstüne kapanış payı bırakır;
+    iş sınırı ve kuyruğun 30 sn'lik rezervasyon süresi değişmez. `entrypoint.sh` komutu `exec` ile çalıştırır,
+    PHP PID 1'dir ve `pcntl` açıktır. Bütün yığın Compose ile durdurulurken mevcut bağımlılık sırası worker'ı
+    provider ve veritabanından önce durdurur. Bu ayar `kill -9`, makine kaybı veya daha kısa `stop -t` için
+    garanti vermez; bu durumlarda kuyruk tekrar çalıştırma ve sabit gönderim anahtarı korunur.
+    İlk tam yığın deneyi `APP_ENV=testing` ile yapıldı: worker, provider ve veritabanı normal kapanırken
+    web `137` verdi; 15 sn tanımak bunu düzeltmedi ve deneme ayarı geri alındı. Son birleşik inceleme
+    bu sonucun nedenini ayırdı: Laravel `runningUnitTests()` durumunda konsol sinyal işleyicilerini
+    kapatır (`ArtisanServiceProvider`). Aynı sunucu `local` ortamında 0 koduyla kapandı. İzole tam
+    yığında normal modla web ve sekiz worker'ın tamamı 0 ile çıktı (durdurma komutu 0,66 sn).
+    Bu, devam eden uzun LLM/HTTP akışlarının tamamlanma garantisi değildir. Web, provider ve
+    veritabanının kapanış ayarları değiştirilmedi.
   - **Uçtan uca ortam.** `compose.e2e.yaml` ve `make e2e`.
     - Ayrı proje adı kullanır: kendi veritabanı ve provider volume'ü vardır, host'a port açılmaz. Servisleri,
       veritabanının gerçekten bu ortamınki olduğunu doğrulamadan başlamaz (§7).
     - Yalnızca referans veri setiyle çalışır. Playwright konteyneri uygulamanın ağını paylaşır.
     - Bitince volume'leriyle silinir; geliştirme verisi etkilenmez.
 - **Claude'un notu:**
-  - İzin, çağrıdan hemen önce kontrol edilir. Kontrol ile çağrı arasında (birkaç milisaniye) ya da çağrı yoldayken
-    geri çekilen izin o çağrıyı durduramaz.
   - İkinci turda bulunan hatalar. Her biri önce eski kodda kalan bir testle gösterildi, sonra düzeltildi:
     - `messages.subject` `varchar(255)` idi. 40 aile emojisi ekranda 40 karakterdir ama 280 kod noktasıdır, bu
       sütuna sığmaz. Onay 500 ile geri alınıyor, ekranda ham SQL hatası görünüyordu. Sütunlar yeni bir migration
@@ -706,6 +845,26 @@ Tüm kararlar 2026-12-01 tarihlidir.
     kadar tutulur ve sonra teslim edilir.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 8 kanıtı, 2026-12-02).
 
+### 10 Aralık 2026 geri bildirimi: izin ve gönderime alma
+
+- **İstek ve gerekçe:** Kullanıcının onayladığı değerlendirme geri bildirimi, izin kontrolünün claim UPDATE'e
+  alınmasını istiyor. Ayrı okuma ile UPDATE arasında başka bir oturum izin/adres değişikliğini kaydedebiliyordu;
+  eski uygulama bu durumda hâlâ provider'ı çağırıyordu.
+- **Uygulama:** `MessageSender::claim` kısa transaction içinde önce mesajı, sonra alıcıyı `FOR UPDATE NOWAIT`
+  ile kilitler. Güncel izin, boş olmayan adres ve onaylanan adresle eşitlik kontrol edilir. Claim UPDATE de
+  aynı uygunluk koşullarını ve deneme numarasını içerir. Başka worker'ın aldığı ya da sonuçlandırdığı mesaj
+  değiştirilmez. Alıcı silinmişse veya kanal artık uygun değilse atlama nedeni kaydedilir.
+- **Kilit doluysa:** Transaction geri alınır ve iş bir saniye sonra yeniden çalışacak şekilde bırakılır;
+  gönderim ya da 429 sayacı artmaz. Yalnız PostgreSQL `55P03` bu yoldan ele alınır; başka veritabanı hataları
+  mevcut kuyruk toparlanmasına aktarılır. Kota alma, bekleme ve HTTP sırasında bu transaction açık tutulmaz.
+- **Sonuçlar:** Önceki bir gönderimin sonucu belirsizse izin iptali onu kesin `skipped` yapmaz; `unknown` kalır.
+  Provider'ın kabul kaydını yazmak için izin yeniden şart koşulmaz. Böylece gönderim sırasında geri çekilen
+  izin, gerçekten kabul edilmiş mesajın sonucunu gizlemez. Onaylı metin, adres, dil/varyant ve anahtar değişmez.
+- **Sınır:** Gönderim hakkı claim transaction'ı tamamlandığında alınır. Bundan sonra geri çekilen izin, başlamış
+  ya da başlamak üzere olan dış HTTP çağrısını geri alamaz; veritabanı kilidi HTTP boyunca tutulmaz.
+- **Kanıt:** `DeliveryClaimTest`, mevcut worker ve zamanlama/iptal yarış testleri; komutlar ve sonuçlar
+  PLAN'ın “İzin ve claim” kaydında. Yeni migration veya arayüz değişikliği yok.
+
 ## 18. Yeniden deneme, zaman aşımı ve yanıt kaybı (Aşama 10; Ö-12)
 
 - **Karar (kullanıcı):** Geçici hatalarda sınırlı sayıda yeniden denenir. 429 gelirse istenen süre beklenir. Yanıt
@@ -720,9 +879,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
       düzelince toparlanır. Bu, çalışan işlere dokunmadan ve çift gönderim yapmadan olur.
     - Sonucu öğrenilemeyen mesaj başarısız gösterilmez. Testte yalnızca `sent` yazımı değil, işi sonlandıran yazım
       da bozulur.
-- **Gerekçe:** Kullanıcı bunları istenen davranış olarak verdi; ayrıca gerekçe konuşulmadı. Şartname retry
-  ayrıntılarını adaya bırakır (U-06).
-- **Ek kararlar (Claude, Aşama 10).** Ayrıntıları ayrıca konuşulmadı.
+- **Dayanak:** Yukarıdaki davranışlar kullanıcının isteğidir. Şartname retry ayrıntılarını adaya bırakır (U-06).
+- **Ek kararlar (Claude, Aşama 10).**
   - **Zaman aşımı.** Bağlantı için 1 sn, istek için 3 sn. Yavaş provider worker'ı süresiz bekletmez (GN-6).
   - **Sınıflandırma.**
     - Provider'ın mesaj kimliğini taşıyan 2xx: gönderildi. Kimliksiz 2xx (boş ya da bozuk gövde) kabulü
@@ -732,7 +890,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - Diğer 4xx: kalıcı hata; yeniden denenmez (GN-8).
     - Yanıt yok (zaman aşımı, kopan bağlantı): belirsiz.
   - **Bekleme.** Geçici hatada üstel bekleme: 1, 2, 4, 8, 16 sn (en çok 30), her biri %50–100 arasında rastgele.
-    En çok 6 deneme; sonra mesaj `failed` olur. 429 da bir deneme sayılır.
+    En çok 6 sayılan gönderim denemesi; sonra sonucu bilinen ret `failed`, belirsiz sonuç `unknown` olur.
+    İlk uygulamada 429 da deneme sayılıyordu; 10 Aralık geri bildirimiyle doğrudan gönderimin kaydedilen 429'u
+    ayrı sayaca alındı ve bu bütçeden çıkarıldı (ayrıntı aşağıda).
   - **429.** `Retry-After` kadar beklenir (saniye ya da HTTP tarihi; yoksa 1 sn). Süre kısaltılmaz. Yalnızca
     mikro saniye hesabı taşmasın diye bir yılla sınırlanır; ilk sürümdeki 300 sn üst sınırı kaldırıldı. Durum
     sorgusuna gelen 429 da aynı şekilde işlenir. Bekleme bütün kanalı kapsar: süre dolana kadar hiçbir worker o
@@ -745,9 +905,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
     koşullu güncellemesi. İki çalıştırma aynı anda gelirse yalnızca biri alır; diğeri çağrı yapmaz ve `retry_after`
     sonra kontrol için geri döner. `sending` durumundaki bir mesaj, son değişikliğinin üzerinden `retry_after`
     (30 sn) geçmeden başka bir çalıştırma tarafından çağrılmaz. Worker'ın zaman aşımı (20 sn) canlı bir
-    çalıştırmayı bundan önce durdurur. Bir mesaja en çok 6 çağrı yapılır.
-  - **Son denemede duran çalıştırma.** Altıncı çağrının ortasında worker ölürse ya da sonuç yazılamazsa yedinci
-    çağrı yapılmaz; altıncının sonucu durum sorgusuyla öğrenilir. Bulunursa `sent`, bulunamazsa `unknown`.
+    çalıştırmayı bundan önce durdurur. Kaydedilen doğrudan 429'lar hariç bir mesaja en çok 6 gönderim denemesi yapılır.
+  - **Son denemede duran çalıştırma.** Bütçeden sayılan altıncı gönderimin ortasında worker ölürse ya da sonuç
+    yazılamazsa yedinci sayılan gönderim yapılmaz; sonucun durum sorgusuyla öğrenilmesi denenir.
+    Bulunursa `sent`, bulunamazsa `unknown`.
   - **Kim yazar.** Kabulü öğrenen her çalıştırma `sent` yazar. Diğer sonuçları yalnızca en son denemenin
     çalıştırması yazar; böylece eski bir çalıştırmanın cevabı, yolda olan yeni bir çağrının sonucunu ezemez.
   - **Veritabanı hatası.** Sonuç yazılırken veritabanı hata verirse iş 5, 15, 30 sn, sonra 30 sn'de bir yeniden
@@ -765,7 +926,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     `unknown` olur. Bu, denemeler bittiğinde, kalıcı bir ret (4xx) geldiğinde ve izin kontrolü kanalı atladığında
     da geçerlidir; atlama nedeni yine kaydedilir. Takip ekranı `unknown` mesajlar için ayrıca uyarır: ulaşmış
     olabilirler; ikinci kez gönderme riski alınmadı.
-  - **İşin sınırları.** Deneme sayısı (en çok 6 çağrı) ve süre sınırı mesajda tutulur. İşin kendi deneme ya da süre
+  - **İşin sınırları.** Deneme bütçesi (doğrudan 429'lar hariç en çok 6 gönderim denemesi) ve süre sınırı mesajda tutulur. İşin kendi deneme ya da süre
     sınırı yoktur (`$tries = 0`): mesaj sonuçlanmadan kuyruktan çıkmaz. İş yine de dışarıdan sonlandırılırsa
     (örneğin elle) `failed()` mesajı kapatır: çağrının ortasında kalmışsa `unknown`, değilse `failed`.
   - **Worker çökmesi.** İş `retry_after` (30 sn) sonra başka bir worker'a geçer. Mesaj `sending`'de kalmışsa
@@ -775,8 +936,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     sınırı yüzünden kuyruğa geri dönmek mesajın denemesinden düşmez.
   - Sınırsız tekrarın bedeli: her çalıştırmada aynı istisnayı atan bir kod hatası, işi 30 sn'de bir yeniden
     çalıştırır. Hata süre sınırı kontrolünden sonraysa mesaj 60 dakikada kapatılır ve iş biter. Kontrolden önceyse
-    ya da kapatma yazımının kendisindeyse iş kuyrukta dönmeye devam eder. Bunu görünür kılan bir metrik ya da alarm
-    yok (Ö-16, Ö-17 açık).
+    ya da kapatma yazımının kendisindeyse iş kuyrukta dönmeye devam eder. Bu işleri görünür kılan metrics ve health
+    kontrolleri daha sonra §21'de eklendi: art arda en az 3 hata veren işler sayılır ve health uyarı verir
+    (Ö-16, Ö-17 karara bağlandı).
   - Deneylerde yanıtı kaybolan çağrıların hiçbiri `unknown` kalmadı: sonucu durum sorgusu ya da aynı anahtarla
     yeniden gönderim öğrendi (PLAN Aşama 10). `unknown` yolu feature testinde doğrulandı.
   - **Çözülmedi: deneyin 3. çalıştırması.** O çalıştırmada 2 mesaj "başarısız" görünürken provider onları kabul
@@ -806,6 +968,28 @@ Tüm kararlar 2026-12-01 tarihlidir.
     kadar kuyrukta kaldı; sonra mesaj `sent` oldu, provider'da tek kabul ve en çok 6 çağrıyla.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 10 kanıtı, 2026-12-02).
 
+### 10 Aralık 2026 geri bildirimi: 429 ve deneme bütçesi
+
+- **Karar ve gerekçe:** Kullanıcının ilettiği değerlendirme geri bildirimi doğrultusunda provider'ın doğrudan
+  gönderime verdiği 429, altı denemelik hakkı tüketmez. Provider'ın bekleme isteği ayrı sayılır; geçici hata ve
+  yanıtsız gönderimler mevcut sınırlı retry davranışını korur. Bu değişiklik Claude API retry ayarını değiştirmez.
+- `attempts`, worker'ın denemeyi sahiplenmesinde kullanılan sürekli artan numaradır; geri alınmaz veya yeniden
+  kullanılmaz. `rate_limited_attempts` yalnızca doğrudan gönderimin kalıcı olarak kaydedilen 429 yanıtlarını
+  sayar. Bütçe ve hata beklemesi `attempts - rate_limited_attempts` üzerinden hesaplanır.
+- 429 sayacı ile sonraki durum tek koşullu yazımda güncellenir. Deneme numarası aynı ve durum `sending`
+  olmalıdır; eski worker'ın geç cevabı yeni denemeye hak kazandıramaz. Yanıt kaydedilmeden worker ya da DB
+  durursa 429 doğrulanmış sayılmaz; belirsiz gönderimin mevcut güvenli toparlanma yolu kullanılır.
+- Durum sorgusunun 429'u kanalı bekletir, fakat öncesindeki yanıtsız gönderimin sonucunu açıklamadığı için o
+  gönderimi bütçeden çıkarmaz. Bütün çağrı türlerinin 429 toplamı mevcut provider çağrı metriklerinde kalır.
+- Ortak kanal kotası, `Retry-After`, değişmeyen idempotency anahtarı ve gönderim başlangıcından itibaren
+  60 dakikalık süre sınırı korunur. Bekleme süre sınırını aşarsa mesaj açık bırakılmaz; önceki sonuç belirsizse
+  `unknown`, değilse `failed` olur. 429 beklerken izin/adres kontrolü mevcut şekilde yeniden yapılır.
+- Takip API'si toplam `attempts`, ayrı `rate_limited_attempts` ve bütçeden sayılan `counted_attempts` alanlarını
+  verir. Mesaj satırı sayılan denemeyi ve 429 sayısını ayrı gösterir; toplam deneme bilgisi açıklamada kalır.
+- **Eski veri:** Migration yeni sayacı sıfırla ekler. Eski 429'lar eksik olabilecek izleme kayıtlarından tahmin
+  edilmez; önceki durumlar, metinler, deneme sayıları ve kuyruk işleri değiştirilmez, bitmiş gönderimler açılmaz.
+- **Doğrulama:** Odaklı backend, eşzamanlı worker ve tarayıcı sonuçları PLAN'ın “429 deneme bütçesi” kaydındadır.
+
 ## 19. Hız sınırı (Aşama 11; Ö-13)
 
 - **Karar (kullanıcı):** Yeniden denemeler dahil bütün kampanyalar ve worker'lar aynı kanal sınırını paylaşır.
@@ -814,10 +998,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     göndermez. Bu, iki worker aynı anda çalıştırılarak gösterilir.
   - Teslim provası (2026-12-04): Sınır ayardan (`DELIVERY_RATE_LIMIT`) 100'ün üstüne çıkarılabiliyordu. 100'ün
     üstündeki değerler reddedilir ve bu küçük bir testle doğrulanır.
-- **Gerekçe:** Sınır şartnamedendir (R-10). Sınırın kanal başına toplam olmasına kullanıcı karar verdi (U-07);
-  ayrıca gerekçe konuşulmadı. Üçüncü turdaki madde kullanıcının sözüdür; ayrıca gerekçe konuşulmadı. 100'ün üstünün
-  reddedilmesi de kullanıcının isteğidir: şartnamedeki sınır bir tavandır ve ayarla aşılmamalıdır.
-- **Ek kararlar (Claude, Aşama 11).** Ayrıntıları ayrıca konuşulmadı.
+- **Gerekçe:** Sınır şartnamedendir (R-10). Sınırın kanal başına toplam olmasına kullanıcı karar verdi (U-07).
+  100'ün üstünün reddedilmesi de kullanıcının isteğidir: şartnamedeki sınır bir tavandır ve ayarla aşılmamalıdır.
+- **Ek kararlar (Claude, Aşama 11).**
   - **Çağrı takvimi.** Veritabanında kanal başına tek satır bir sonraki boş çağrı zamanını tutar
     (`channel_rate_limits`). Worker sırayla şunları yapar:
     1. satırı kilitler;
@@ -838,7 +1021,13 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Redis eklenmedi (§3).
   - **Ayarın kontrolü (teslim provası).** `ChannelRateLimiter::perSecond()` yalnızca 1–100 arasını kabul eder.
     Değer kırpılmaz; uygulama ve worker'lar açılışta hata verip durur (`AppServiceProvider`). 1'den küçük değerler de
-    reddedilir; önceki kod bunları sessizce 1'e çekiyordu. Bu ayrıntılar ayrıca konuşulmadı.
+    reddedilir; önceki kod bunları sessizce 1'e çekiyordu.
+  - **Negatif güvenlik payı düzeltmesi (kullanıcı onayı, 2026-12-11).**
+    `DELIVERY_RATE_LIMIT_MARGIN_MS` negatif olamaz. `-1000` değeri çağrı aralığını sıfıra indirerek üst sınırı
+    etkisiz bırakabildiği için `ChannelRateLimiter::marginMs()` hem açılışta hem slot alınmadan önce doğrulanır.
+    Hatalı değerde uygulama ve worker durur; kota tablosuna yazılmaz. Varsayılan 50 ms korunur; geçerli
+    0, 50 ve 250 ms değerlerinin aralıkları değişmez. Kalıcı test eski kodda başarısız, düzeltmeden sonra
+    başarılıdır (`ChannelRateLimiterTest`; PLAN'daki güvenlik payı doğrulaması).
 - **Claude'un notu:**
   - Sınır, çağrı başlangıcına uygulanır. Ölçüm ise provider'ın gördüğü varış zamanlarıyla yapılır; ikisi arasındaki
     fark 50 ms'lik payı aşarsa provider 1 saniyede 100'den fazla çağrı görebilir. Deneylerde görmedi (PLAN Aşama 11).
@@ -853,7 +1042,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     10,5 ms'den yakın düşebilir. Çok süreçli testte toplam süre beklenenden kısa çıktı; saat kilitten sonra
     okununca düzeldi.
 - **Durum:** Uygulandı, doğrulandı (PLAN Aşama 11 kanıtı, 2026-12-02). Ayarın 100 ile sınırlanması doğrulandı
-  (PLAN Aşama 18 kanıtı, 2026-12-04).
+  (PLAN Aşama 18 kanıtı, 2026-12-04). Negatif güvenlik payının açılışta ve slot alımında reddi de doğrulandı
+  (PLAN güvenlik payı düzeltmesi, 2026-12-11).
 
 ## 20. Gerçek Claude entegrasyonu (Aşama 9; Ö-02, Ö-04, Ö-07, Ö-21, Ö-22, Ö-23)
 
@@ -868,8 +1058,10 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - **Belirsiz brief (Ö-07):** Hedef kitle ya da teklif belirsizse sistem kriter uydurmaz. Neyin eksik olduğu
     anlaşılır biçimde gösterilir, kullanıcı brief'i düzenleyip yeniden dener. Netleşmeden kitle ve taslak hazır
     sayılmaz. Yalnızca üslup belirtilmemişse durulmaz; nötr bir dil kullanılır. Yeni bir soru-cevap ekranı eklenmez.
-  - **Yeniden deneme (Ö-04):** Her model çağrısı, ilk deneme dahil en fazla 2 kez çalışır. Uygulama ayrıca tekrar
-    deneyip bu sayıyı artırmaz. Akış başladıktan sonra otomatik tekrar yapılmaz. Toplam bekleme süresi sınırlıdır.
+  - **Bağlantı/hata tekrarı (Ö-04):** Her model çağrısı, ilk deneme dahil en fazla 2 HTTP denemesi yapar. SDK'nın
+    ayrıca tekrar etmesi kapalıdır. Akış başladıktan sonra bağlantı tekrarı yapılmaz. Tamamlanmış geçersiz yanıtın
+    düzeltilmesi bundan ayrıdır (§15): ilk iki model çağrısına en fazla iki düzeltme çağrısı eklenebilir; toplam
+    en fazla dört model çağrısı / sekiz HTTP denemesi. Bekleme süresi her çağrı için sınırlıdır.
     Sağlayıcının istediği bekleme bu sınıra sığmıyorsa erken tekrar denenmez; anlaşılır bir hata gösterilir. Token
     sınırına takılan yarım yanıt başarılı sayılmaz.
   - **Süreler (kullanıcı, 2026-12-02):** İki ayrı süre vardır. 60 sn, bağlantının kurulması ve yanıtın başlaması
@@ -882,8 +1074,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - 429, 529 ve 5xx'te `Retry-After`'a uyarak yeniden denenir; akış başladıktan sonra denenmez.
     - Brief, prompt'ta veri olarak ayrılır.
 
-    Limitler gerçek kullanım sonuçlarına göre sonra ayarlanacak. Gerçek denemeden sonra (2026-12-03) kullanıcı
-    sınırların şimdilik olduğu gibi kalmasına karar verdi; gerekçe konuşulmadı.
+    Gerçek denemeden sonra (2026-12-03) kullanıcı mevcut token sınırlarının korunmasına karar verdi.
   - **Denemeler:** Maliyete çok dikkat edilir. Gerçek denemeler birkaç kısa örnekle sınırlı tutulur ve kullanılan
     token'lar bildirilir. Yanlış anahtar, 429, yarım yanıt ve iptal gibi durumlar kontrol edilir. Başarısız bir
     deneme yalnızca ekrana yazılıp geçilmez: sonuç başarısız görünür ve kayıtları saklanır (2026-12-02). Token
@@ -892,9 +1083,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Varsayılanın mock olması: "anahtarsız demo çalışabilsin".
   - Maliyet: kullanıcının hesabı kısıtlı.
   - Sonnet: maliyet ile kalite arasında denge (kullanıcı, 2026-12-04; §8).
-  - Diğer maddeler kullanıcının ifadeleridir; ayrıca gerekçe konuşulmadı. Anahtarın `.env`'den okunması
-    şartnamedendir (R-21).
-- **Ek kararlar (Claude, Aşama 9).** Ayrıntıları ayrıca konuşulmadı.
+  - Anahtarın `.env`'den okunması şartnamedendir (R-21).
+- **Ek kararlar (Claude, Aşama 9).**
   - **Hata kodları.** `error` olayının kodları:
     - `needs_changes`: brief'te desteklenmeyen ya da belirsiz kısım var. Aşama 6'daki `unsupported` kodunun yerini
       alır. Olay iki listeyi taşır: `unsupported` (`request`, `reason`) ve `unclear` (`part`: `audience` ya da
@@ -968,6 +1158,14 @@ Tüm kararlar 2026-12-01 tarihlidir.
     sıfır sayılmaz: ayrılan bütçesinin tamamı harcanmış sayılır ve yeni çağrı yapılmaz (kullanıcının sonraki isteği,
     aynı gün);
   - modelin yanlış cevabı ile backend'in onu engellemesi ayrı raporlanır;
+  - **11 Aralık değerlendirme düzeltmesi:** birkaç İngilizce sözcüğün veya Türkçe harfin varlığı kesin dil
+    ölçütü değildir. Bu kestirmeler kaldırıldı; teklif/kod, alan, kural, uzunluk ve değişken kontrolleri kaldı.
+    Her TR/EN alanı kaydedilir; dil ve akıcılık incelemesi yapılmadan model sonucu `REVIEW REQUIRED`
+    (çıkış 6) olur. `<run>-language.json` içinde her alana `pass/fail` ve gerekçe yazılır;
+    `LiveEval/review.php` aynı kayıtları ücretsiz ve çevrimdışı değerlendirir. Koşu kimliği, metin özeti ve
+    alanlar eşleşmelidir. İnceleme otomatik hatayı geçersiz kılamaz; ilk rapor ve bütçe kayıtları korunur.
+    Gerekçe: doğru İngilizceyi yanlış reddeden, karışık dili ise geçirebilen kelime listesinin yerine
+    değerlendirilmemiş dil kalitesini açıkça göstermek.
   - bir hata bulunursa önce anahtarsız kalıcı test eklenir, sonra düzeltilir.
 
   Gerekçe (kullanıcı):
@@ -992,7 +1190,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     ayrılanın yüzde 2–7'si oldu. On koşu bir örnektir; modelin ne sıklıkla hata yaptığını ölçmez.
 - **Durum:** Uygulandı, doğrulandı. Anahtarsız testler ve uydurma anahtarla gerçek API (2026-12-02); gerçek
   anahtarla tek deneme (2026-12-03): sekiz kontrolün hepsi geçti, en az 0,0359 $ (PLAN Aşama 9 kanıtı). Token
-  sınırları bu denemeden sonra şimdilik değiştirilmedi (Ö-21). Canlı değerlendirme (2026-12-05): 10 koşu ve 16
+  sınırları bu denemeden sonra korundu (Ö-21). Canlı değerlendirme (2026-12-05): 10 koşu ve 16
   çağrının hepsi beklenen sonucu verdi, yaklaşık 0,109 $ (PLAN Aşama 18 kanıtı).
 
 ## 21. Metrics ve health (Aşama 12; Ö-16, Ö-17)
@@ -1001,8 +1199,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   sonucu bilinmeyen ya da takılan işler ve provider kayıtlarıyla uyuşmazlıklar görülebilmelidir. Mevcut yapı
   üzerinden ilerlenir. Kapsam, kullanıcının 2026-12-02'de Aşama 12'ye yazdırdığı görünmeyen durumlardır (PLAN
   Aşama 12).
-- **Gerekçe:** Metrics ve health şartnamededir (R-15, R-16). Neyin görünmesi gerektiği kullanıcının sözüdür; ayrıca
-  gerekçe konuşulmadı.
+- **Gerekçe:** Metrics ve health şartnamededir (R-15, R-16); gösterilecek durumları kullanıcı belirledi.
 - **Karar (kullanıcı, 2026-12-03, kendi denemesinden sonra):** JSON metrics ve aşağıdaki eşikler uygun. Üç düzeltme
   istendi. Gerekçeleri, kullanıcının denemede gördükleridir:
   - **Kontrollerin süre sınırı olur.** Veritabanı durunca health'in yanıtı 25–56 sn gecikti, ekran da eski yeşil
@@ -1012,10 +1209,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     beklemesine uygulanmıyordu. Bu yol da bildirilen süreye uyar.
   - **Bozuk liste karşılaştırma sayılmaz.** Listede kimliği eksik bir kayıt atlanıyor ve yanlış bir uyuşmazlık
     gösteriliyordu. Bozuk yanıt "karşılaştırma yapılmadı" olarak gösterilir.
-- **Ek kararlar (Claude, Aşama 12).** Format ve eşikler kullanıcının onayını aldı (yukarıda); öteki ayrıntıları ayrıca
-  konuşulmadı.
+- **Ek kararlar (Claude, Aşama 12).** Format ve eşikler kullanıcının onayını aldı (yukarıda).
   - **Format ve adresler.** `GET /api/metrics` (`{data: …}`) ve `GET /api/health` JSON döner; API zaten JSON'dır.
-    Prometheus metni konuşulmadı. Canlılık için Laravel'in `/up`'ı olduğu gibi kalır.
+    Prometheus metin biçimi sunulmaz. Canlılık için Laravel'in `/up`'ı olduğu gibi kalır.
   - **Hazır olma (`/api/health`).** Üç kontrol yapılır:
     - `database`: 3 sn içinde `select 1`'e yanıt vermezse durum `unhealthy` olur (HTTP 503) ve başka kontrol
       yapılmaz. Soru, uygulamanın bağlantı ayarlarıyla ayrı bir PHP sürecinde sorulur (`DatabaseProbe`); süre dolunca
@@ -1092,8 +1288,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
 
 - **Karar (kullanıcı, 2026-12-03):** Yükleniyor, boş ekran ve ağ hatası durumları ile farklı ekran boyutları
   toparlanır. Arayüz daha şık ve profesyonel olur; kullanışlılık ön plandadır. Mevcut yapı üzerinden ilerlenir.
-- **Gerekçe:** Kullanıcının sözü; ayrıca gerekçe konuşulmadı.
-- **Ek kararlar (Claude, Aşama 13).** Ayrıntıları ayrıca konuşulmadı.
+- **Dayanak:** Kullanıcının yukarıda belirtilen arayüz isteği.
+- **Ek kararlar (Claude, Aşama 13).**
   - **Ortak görünüm.** Bütün ekranlarda aynı üst menü (yeni kampanya, sistem durumu) kullanılır. Kart, düğme, alan
     ve rozet sınıfları tek yerde tanımlıdır (`resources/css/app.css`). Yeni bağımlılık eklenmedi.
   - **Durumlar.** Yükleniyor, boş ve hata durumları her ekranda aynı bileşenle gösterilir (`StateMessage`); hata
@@ -1133,7 +1329,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - **Karar (kullanıcı, 2026-12-04):** Arayüz güzelleştirilir. Seçilen yön: sol menülü panel.
   - **Gerekçe:** Arayüz "amatör ve kötü" görünüyordu (kullanıcı). Sol menü ana ekranlara ulaşmayı kolaylaştırır
     (kullanıcı).
-  - **Ek kararlar (Claude).** Ayrıntıları ayrıca konuşulmadı.
+  - **Ek kararlar (Claude).**
     - Geniş ekranda solda menü vardır: yeni kampanya, kampanyalar, sistem durumu. Dar ekranda menü üstte bir bara
       dönüşür. Yeni `/campaigns` sayfası bütün kampanyaları listeler (filtre: tümü, taslak, onaylandı).
     - Renkler `resources/css/app.css`'te tanımlıdır: koyu lacivert zemin ve metin, tek vurgu rengi (deniz yeşili
@@ -1146,7 +1342,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
       listesi her mesajı tek satırda gösterir; tıklanınca metnin tamamı açılır.
   - **Kampanyalar sayfası sayfalı (kullanıcı, 2026-12-04).** İlk halde liste en yeni 20 kampanyayı gösteriyordu ve
     filtre sayıları da bu 20 kayıttan sayılıyordu. Kullanıcının kararı: eski kampanyalara ulaşılabilmeli, sayılar
-    doğru olmalı. Ayrıntılar (Claude; ayrıca konuşulmadı):
+    doğru olmalı. Uygulama ayrıntıları (Claude):
     - `GET /api/campaigns?page=N&status=draft|approved` 20'şerlik sayfalar döndürür, en yenisi önce. `meta`, sayfa
       sayısını ve bütün kampanyalar için toplam, taslak ve onaylı sayılarını taşır; sayılar sayfadan değil, bütün
       kayıtlardan hesaplanır.
@@ -1158,7 +1354,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - Neden (Claude, dosyada doğrulandı): ilk yazı tipi projede zaten olan Instrument Sans'tı ve yalnızca `latin`
       alt kümesiyle yükleniyordu. Bu dosyada ğ, İ, ş, Ğ, Ş yok; bu harfler sistemin başka bir yazı tipiyle
       çiziliyordu.
-    - Yeni yazı tipi (Claude seçti; ayrıca konuşulmadı): IBM Plex Sans, 400–700 ağırlıklarında, `latin` ve Türkçe
+    - Yeni yazı tipi (Claude seçti): IBM Plex Sans, 400–700 ağırlıklarında, `latin` ve Türkçe
       harflerin bulunduğu `latin-ext` dosyalarıyla. Dosyalar lisansıyla (SIL OFL 1.1) `resources/fonts/`'tadır;
       `@font-face` kuralları `app.css`'tedir ve build onları pakete koyar. Build artık bir yazı tipi servisine
       bağlanmaz: önceki ayar yazı tipini build sırasında fonts.bunny.net'ten indiriyordu.
@@ -1173,12 +1369,12 @@ Tüm kararlar 2026-12-01 tarihlidir.
     metni gösteriyordu. Kullanıcı bunu hata olarak bildirdi ve önce incelenmesini istedi. Ayrıca "daha kolay gezinti,
     daha kullanışlı ve tutarlı bir arayüz" için biraz cila istedi. Önerilen maddeler sorulunca seçimi Claude'a
     bıraktı ("Yine kendin incele biraz polishle").
-  - **Gerekçe:** Kullanıcının sözü; ayrıca gerekçe konuşulmadı.
+  - **Dayanak:** Kullanıcının yukarıda belirtilen arayüz isteği.
   - **Hata (Claude, kodda doğrulandı):** Kutu, açık sekmeden bağımsız olarak her zaman A varyantının Türkçe SMS ve
     konusunu gösteriyordu. Artık açık sekmenin (varyant ve dil) güncel kaydedilmiş SMS, konu ve gövdesini, sekmenin
     adıyla ("B · İngilizce") gösteriyor. Yeni revizyonun hangi varyant, dil ve alanı değiştirdiğini de listeliyor;
     değişiklik başka bir sekmedeyse de görünür (`savedMessage`, `changedSinceBase`).
-  - **Cila (Claude seçti; ayrıntıları konuşulmadı):**
+  - **Cila (Claude seçti):**
     - Dar ekranda üç menü öğesi eşit sekmelerdir (ikon üstte). 390 px'de "Sistem durumu" kesiliyordu.
     - Kampanya ekranında kaydet çubuğu, düzenleyici ekrandayken ekranın altında kalır. Dar ekranda kayıt durumu
       üstte, düğmeler altta durur.
@@ -1203,7 +1399,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Başarılı bir koşu ve bilerek bozulan bir testle başarısız olan bir koşu gösterilir.
 - **Gerekçe:** CI şartnamede bonus olarak istenir (B-4). Playwright akışı da CI'da çalışır, çünkü kampanya üretme,
   düzenleme, onay ve gönderim akışının temiz bir ortamda da çalıştığı doğrulanmak istenir (kullanıcı, 2026-12-03).
-- **Ek kararlar (Claude, Aşama 14).** Ayrıntıları ayrıca konuşulmadı.
+- **Ek kararlar (Claude, Aşama 14).**
   - **Komutlar.** CI, geliştiricinin makinesindeki komutların aynısını çalıştırır (`make check`, `make e2e`).
     Her şey Docker'da çalışır; runner'a PHP ya da Node kurulmaz. Böylece CI'daki ortam yereldekinden ayrışmaz.
   - **Anahtarsız çalışma.** Claude, yığının parçası olan sahte servistir. `phpunit.xml` ve izole e2e yığını
@@ -1241,7 +1437,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Saat dilimi: kullanıcı kendi saatine göre seçer ve hangi saate göre seçtiğini ekranda görür (kullanıcı).
   - En az 1 dakika: planlı gönderime küçük bir zaman payı bırakır (kullanıcı).
   - En çok 30 gün: demo için yeterlidir ve yanlışlıkla çok uzak bir tarih seçilmesini önler (kullanıcı).
-- **Ek kararlar (Claude, Aşama 15).** Ayrıntıları ayrıca konuşulmadı.
+- **Ek kararlar (Claude, Aşama 15).**
   - **Plan onayda kurulur.** Onay transaction'ı her şeyi planlı gönderimde de aynı şekilde yazar: onaylanan kitle,
     kişi ve kanal başına mesajlar, kuyruk işleri (§17). Fark yalnızca zamandadır:
     - Her mesajın `not_before` alanı gönderimin başladığı andır: hemen gönderimde onay anı, planlı gönderimde
@@ -1278,7 +1474,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - Cevabı kaybolan bir iptal yeniden istenebilir; aynı sonucu döner. Onay geçerli kalır, yalnızca gönderim
       iptal edilir.
 - **Claude'un notu:**
-  - İptal edilen kampanya yeniden planlanamaz; yeni bir kampanya üretmek gerekir. Bu konu konuşulmadı.
+  - İptal edilen kampanya yeniden planlanamaz; yeni bir kampanya üretmek gerekir.
   - İptal edilen planın işleri saatleri gelene kadar (en çok 30 gün) `jobs` tablosunda kalır ve metrics'te
     "gecikmeli" görünür. Saat gelince mesajlarını sonuçlanmış bulur ve çağrı yapmadan çıkarlar.
   - Saatini bekleyen kampanyanın takip ekranı açık kaldıkça 1,5 sn'de bir sorar, bekleme günler sürse de.
@@ -1304,7 +1500,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - B'yi Claude yazar: iki alternatifi Claude hazırlar, kullanıcı ikisini de düzenleyip karşılaştırabilir
     (kullanıcı).
   - Teslim sonuçları gösterilir, çünkü açılma ve tıklama verisi yoktur (kullanıcı).
-- **Ek kararlar (Claude, Aşama 16).** Ayrıntıları ayrıca konuşulmadı.
+- **Ek kararlar (Claude, Aşama 16).**
   - **Veri.**
     - `campaigns.ab_test` üretimde belirlenir ve sonra değişmez.
     - Revizyonun mevcut metinleri A'dır. B, `b_sms_text`, `b_email_subject` ve `b_email_body` kolonlarındadır;
@@ -1330,7 +1526,9 @@ Tüm kararlar 2026-12-01 tarihlidir.
     - A/B istenince içerik çağrısı iki varyantı tek bir JSON'da (`{a, b}`) ister. Sistem prompt'u iki varyantın aynı
       teklif ve bilgilerle, ama denemeye değer biçimde farklı yazılmasını ister.
     - Akışta `delta` olayları `variant` taşır; `done` ayrıca `draft_b` ve `checks_b` taşır.
-    - Varyantlardan biri geçersizse üretim `invalid_output` ile biter ve hiçbir şey kaydedilmez.
+    - Varyantlardan biri geçersizse doğrulama hataları modele geri gönderilir. Kitle ve içerik aşamaları ortak
+      toplam en fazla iki düzeltme hakkını kullanır (§15). Haklar tükendiğinde yanıt hâlâ geçersizse üretim
+      `invalid_output` ile biter ve hiçbir şey kaydedilmez.
     - Tek içerikli üretim değişmedi.
   - **API.**
     - A eskisi gibi en üst düzeydedir. B, istekte ve cevapta `b` altındadır: `revision.b`, `checks_b`; önizlemede
@@ -1375,7 +1573,7 @@ Tüm kararlar 2026-12-01 tarihlidir.
   - Demo verisine yeni alıcılar eklenir: dil desteği mevcut kişileri bozmadan gösterilebilir.
   - `en-US`, `en-GB` gibi kodlar ana dile göre yorumlanır: bu kişilere yanlışlıkla Türkçe gönderilmez.
   - Son üç seçim Claude'un sunduğu seçeneklerden seçildi; gerekçeleri kullanıcı sonradan verdi.
-- **Ek kararlar (Claude, Aşama 17).** Ayrıntıları ayrıca konuşulmadı.
+- **Ek kararlar (Claude, Aşama 17).**
   - **Dil.** `App\Enums\Language` (`tr`, `en`). `recipients.locale`'in yalnızca ana dili sayılır, büyük-küçük harf ve
     `-` / `_` fark etmez. Boş, tanınmayan ya da desteklenmeyen her değer Türkçedir. Kolon değişmedi (varsayılanı
     `tr`).
@@ -1410,7 +1608,8 @@ Tüm kararlar 2026-12-01 tarihlidir.
     düğme; takip ekranında her mesajda dil işareti.
 - **Claude'un notu:**
   - İki dili her zaman yazmak, gerçek Claude'da içerik çağrısının çıktı token'ını yaklaşık iki katına çıkarır.
-    Gerçek Claude ile bu aşamada deneme yapılmadı; prompt ve şema yalnızca sahte servisle denendi.
+    İlk uygulama 4 Aralık'ta sahte servisle, sonraki canlı değerlendirme 5 Aralık'ta gerçek Claude ile
+    doğrulandı; sonuçlar aşağıdaki durum satırındadır.
   - Dil sayısı sabittir. Yeni bir dil enum'a, revizyon kolonlarına, şemaya ve ekrana eklenmelidir.
 - **Durum:** Uygulandı, sahte Claude servisiyle doğrulandı (2026-12-04; PLAN Aşama 17 kanıtı). Gerçek Claude ile
   canlı değerlendirmede denendi (2026-12-05, §20; PLAN Aşama 18 kanıtı). Yedi içerik üretiminin hepsinde Türkçe ve
@@ -1418,10 +1617,52 @@ Tüm kararlar 2026-12-01 tarihlidir.
   İngilizce, Türkçe kişiler Türkçe metni aldı. Codex'in önceki koşusu da (2026-12-04) iki dili denemişti; kanıtları
   bu repoda değil.
 
-## Gerekçesi netleştirilecekler
+## 27. Claude Code dosya koruması ve düzenleme sonrası kontrol (11 Aralık feedback)
 
-§1, §2, §3, §8, §10 ve §11'in gerekçeleri 2026-12-04'te kullanıcıyla tamamlandı. §1'deki sorumlulukların ayrılması
-maddesinin gerekçesi konuşulmadı.
+- **Karar:** Kullanıcının onayladığı reviewer feedback'i doğrultusunda `.claude/settings.json` eklendi:
+  `.env` için deny kuralları ve düzenlemeden sonra lint/test çalıştıran bir `PostToolUse` hook'u.
+- **Uygulama tercihleri ve teknik gerekçeleri:**
+  - `Read` ve `Edit` yasakları proje köküne sabitlenmiş kalıplarla `.env`, `.env.backup` ve `.env.production`
+    dosyalarını alt klasörlerde de kapsar. `.env.example` açık kalır. `Write(path)` yerine `Edit(path)`
+    kullanılır; Claude Code yazma araçlarının dosya izinlerini bu kuralla değerlendirir. Yeni genel bir
+    `allow` izni verilmez; mevcut kişisel ayarlar değiştirilmez.
+  - `Edit|Write` sonrasında yalnız ilgili kontrol grubu çalışır: PHP için Pint/PHPUnit, frontend ve mock
+    için ESLint/Prettier/Vitest; ortak ayarlarda ikisi. Belge değişikliğinde uygulama testi çalışmaz.
+    Değişen yol komut metnine eklenmez; komutlar sabittir ve Docker'a argüman dizisiyle verilir.
+  - Hook Node 24 ile çalışır; uygulamanın Docker içindeki araçlarını kullanır. Host Node yalnız bu geliştirme
+    entegrasyonunun ön koşuludur. Eksik bağımlılık veya imaj, başarılı kontrol gibi gösterilmez; otomatik
+    paket kurulumu/indirme yapılmaz.
+  - Geliştirme verisini ve cache'ini etkilememek için her çağrı kendine ait geçici DB/konteyner/ağ oluşturur.
+    PHP kaynakları salt okunur; `.env` boş dosyayla, storage/cache tmpfs ile maskelenir. PHP testleri ayrı
+    PostgreSQL'de test rolüyle çalışır; ağ internete kapalıdır. Node kontrollerinin ağı tamamen kapalıdır.
+    Uygulamanın başlangıç script'i çağrılmaz; geliştirme migration/seed/servis işlemi yapılmaz.
+  - **11 Aralık temiz kurulum düzeltmesi:** salt okunur kaynak altında Docker eksik alt mount dizinini
+    oluşturamaz. Hook yalnız git dışındaki `node_modules/.vite-temp`, `.cache` ve `.vite` için eksik boş
+    dizinleri hazırlar; gerçek cache yine tmpfs'tedir. Dizin yerine dosya veya symlink varsa durur; var olan
+    dosyaları silmez/değiştirmez. Bağımsız `hook-clean.mjs` deneyi üç cache yokken ve ikinci çalıştırmada
+    gerçek Docker ile iki kontrol grubunu sınar; kaynak ve sahte `.env` özetlerini karşılaştırır.
+  - Script'in toplam kontrol bütçesi 240 sn, dış hook süresi 300 sn; aradaki pay temizlik içindir. Hata veya
+    yakalanan sinyalde yalnız o çağrının kaynakları temizlenir. Temizlik hatası da bildirilir. SIGKILL veya
+    erişilemeyen Docker için kalıntısız kapanış sözü verilmez.
+- **Sınırlar:** İzin kuralları keyfi bir terminal programına karşı OS sandbox'ı değildir. `PostToolUse`
+  düzenlemeden sonra çalışır; çıkış kodu 2 hatayı bildirir, düzenlemeyi geri almaz. Bash veya başka editörle
+  yapılan değişikliklerde `Edit|Write` hook'u çalışmaz. Hook statik analizin, e2e'nin veya CI'ın yerine geçmez.
+- **Doğrulama:** Yayınlanan JSON şeması geçerli. Kurulu Claude Code 2.1.337, internetsiz konteynerde yerel
+  sahte API yanıtları ve sahte `.env` dosyalarıyla denendi: kök/alt klasör okuma-yazma engeli, backup/production
+  okuma engeli, `.env.example` erişimi ve normal Edit/Write sonrası hook çalışması doğrulandı. Gerçek anahtar
+  kullanılmadı. Hook'un gerçek izole koşusunda 364 PHPUnit / 6.091 assertion, 152 Vitest ve lint/biçim
+  kontrolleri geçti. Sonraki temiz-cache regresyonunda iki gerçek hook koşusu da 385 PHPUnit / 6.148 assertion
+  ve 160 Vitest ile geçti; kaynak ve sahte `.env` değişmedi. Ayrıntılı kayıt PLAN'dadır.
+- **Kaynaklar:** [Claude Code izinleri](https://code.claude.com/docs/en/permissions#read-and-edit),
+  [PostToolUse](https://code.claude.com/docs/en/hooks#posttooluse),
+  [settings şeması](https://www.schemastore.org/claude-code-settings.json).
+- **Durum:** Uygulandı ve yukarıdaki kapsamda doğrulandı; ücretli API, uygulama geçişi, commit veya push yapılmadı.
 
-Claude'un kurulum sırasında verdiği kararlar (§1 CORS, §4 ek kararlar, §6, §7 test veritabanı, §9) kullanıcıyla
-ayrıca konuşulmadı. Kullanıcı itiraz ederse değiştirilir.
+## Gerekçelerin kayıt durumu
+
+§1, §2, §3, §8, §10 ve §11'in gerekçeleri 2026-12-04'te kullanıcıyla tamamlandı. §1'deki sorumlulukların
+ayrılması, §5'teki NDJSON seçimi ve §13'teki kitle kurallarının kalan gerekçeleri 2026-12-11'de kullanıcıyla
+netleştirildi; ilgili bölümlere yazıldı.
+
+Kurulum ayrıntıları (§1 CORS, §4 ek kararlar, §6, §7 test veritabanı, §9), ilgili bölümlerde uygulama
+seçimleri olarak kayıtlıdır. Kullanıcının kararları ve teknik uygulama notları ayrı belirtilir.

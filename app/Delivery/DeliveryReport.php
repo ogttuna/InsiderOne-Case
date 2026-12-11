@@ -230,6 +230,8 @@ final readonly class DeliveryReport
                 'body' => $message->body,
                 'status' => $message->status->value,
                 'attempts' => $message->attempts,
+                'rate_limited_attempts' => $message->rate_limited_attempts,
+                'counted_attempts' => $message->countedAttempts(),
                 'outcome_unknown' => $message->outcome_unknown,
                 'skip_reason' => $message->skip_reason,
                 'last_error' => $message->last_error,

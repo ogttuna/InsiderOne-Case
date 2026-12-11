@@ -4,6 +4,7 @@ namespace App\Generation;
 
 use App\Audience\AudienceState;
 use App\Enums\Language;
+use App\Support\SmsSegments;
 use App\Support\TextLength;
 
 /**
@@ -73,6 +74,12 @@ final class DraftChecker
 
         $smsLength = self::measure($draft->smsText, $sms, self::SMS_LIMIT);
         $subjectLength = self::measure($draft->emailSubject, $email, self::SUBJECT_LIMIT);
+        $smsSegments = ['max' => 0, 'multipart' => 0];
+        foreach ($sms as $values) {
+            $parts = SmsSegments::measure(MessageTemplate::render($draft->smsText, $values))['segments'];
+            $smsSegments['max'] = max($smsSegments['max'], $parts);
+            $smsSegments['multipart'] += $parts > 1 ? 1 : 0;
+        }
 
         foreach (['sms.text' => $smsLength, 'email.subject' => $subjectLength] as $field => $length) {
             if ($length['longest'] > $length['limit']) {
@@ -85,7 +92,7 @@ final class DraftChecker
             ...self::missingValues('email', [$draft->emailSubject, $draft->emailBody], $email),
         ];
 
-        return new DraftCheck($problems, ['sms' => $smsLength, 'email_subject' => $subjectLength], $missing);
+        return new DraftCheck($problems, ['sms' => $smsLength, 'email_subject' => $subjectLength], $missing, $smsSegments);
     }
 
     /**

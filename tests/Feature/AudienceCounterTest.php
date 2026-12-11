@@ -74,7 +74,8 @@ class AudienceCounterTest extends TestCase
         $this->assertSame(2, $this->audienceOf([[...$added, 'happened' => false]])->matching);
     }
 
-    public function test_a_blank_address_does_not_make_its_channel_reachable_but_the_other_channel_still_counts(): void
+    #[DataProvider('blankAddresses')]
+    public function test_a_blank_address_does_not_make_its_channel_reachable_but_the_other_channel_still_counts(?string $blank): void
     {
         $person = fn (string $name, ?string $phone, ?string $email) => Recipient::create([
             'external_ref' => "test-{$name}",
@@ -86,13 +87,28 @@ class AudienceCounterTest extends TestCase
             'sms_consent' => true,
             'email_consent' => true,
         ]);
-        $person('empty-phone', '', 'empty-phone@example.com');   // email only
-        $person('blank-both', '   ', "\t");                       // neither
-        $person('empty-email', '+9990000000100', '');            // SMS only
+        $person('empty-phone', $blank, 'empty-phone@example.com'); // email only
+        $person('blank-both', $blank, $blank);                     // neither
+        $person('empty-email', '+9990000000100', $blank);           // SMS only
 
         $count = $this->audienceOf([['type' => 'city', 'equals' => 'İstanbul']]);
 
         $this->assertSame([3, 2, 1, 1], [$count->matching, $count->reachable, $count->sms, $count->email]);
+    }
+
+    /**
+     * @return iterable<string, array{?string}>
+     */
+    public static function blankAddresses(): iterable
+    {
+        yield 'null' => [null];
+        yield 'empty string' => [''];
+        yield 'ASCII whitespace' => [" \t\r\n"];
+        yield 'no-break space (U+00A0)' => ["\u{00A0}"];
+        yield 'narrow no-break space (U+202F)' => ["\u{202F}"];
+        yield 'zero-width space (U+200B)' => ["\u{200B}"];
+        yield 'byte order mark (U+FEFF)' => ["\u{FEFF}"];
+        yield 'mixed Unicode whitespace' => [" \t\u{00A0}\u{2003}\u{2028}\n"];
     }
 
     public function test_rule_values_reach_sql_only_as_bound_parameters(): void

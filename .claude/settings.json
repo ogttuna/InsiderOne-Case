@@ -1,0 +1,28 @@
+{
+    "$schema": "https://json.schemastore.org/claude-code-settings.json",
+    "permissions": {
+        "deny": [
+            "Read(/**/.env)",
+            "Edit(/**/.env)",
+            "Read(/**/.env.backup)",
+            "Edit(/**/.env.backup)",
+            "Read(/**/.env.production)",
+            "Edit(/**/.env.production)"
+        ]
+    },
+    "hooks": {
+        "PostToolUse": [
+            {
+                "matcher": "Edit|Write",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/check-after-edit.mjs\"",
+                        "timeout": 300,
+                        "statusMessage": "Running isolated lint and tests"
+                    }
+                ]
+            }
+        ]
+    }
+}

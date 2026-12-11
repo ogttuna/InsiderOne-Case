@@ -7,6 +7,8 @@ import {
     changedSinceBase,
     hasConflict,
     copyTexts,
+    copyRule,
+    sameRule,
     isDirty,
     isLanguageDirty,
     isVariantDirty,
@@ -26,6 +28,7 @@ const lengths = {
     sms: { limit: 160, longest: 0, over: 0, recipients: 2 },
     email_subject: { limit: 80, longest: 0, over: 0, recipients: 2 },
 };
+const checks = { lengths, missing_values: [], sms_segments: { max: 1, multipart: 0 } };
 
 function campaign(revision: number, sms: string, overrides: Partial<Campaign> = {}): Campaign {
     return {
@@ -33,21 +36,28 @@ function campaign(revision: number, sms: string, overrides: Partial<Campaign> = 
         brief: 'Brief',
         status: 'draft',
         ab_test: false,
-        revision: { number: revision, source: 'edited', created_at: '', ...texts(sms), b: null },
+        revision: {
+            rule: { conditions: [{ type: 'city', equals: 'İstanbul' }] },
+            number: revision,
+            source: 'edited',
+            created_at: '',
+            ...texts(sms),
+            b: null,
+        },
         approved_revision: null,
         approved_at: null,
         scheduled_for: null,
         schedule_cancelled_at: null,
         approved_audience: null,
         audience: {
-            rule: {},
+            rule: { conditions: [{ type: 'city', equals: 'İstanbul' }] },
             summary: [],
             version: 'kitle-1',
             counts: { matching: 4, reachable: 3, sms: 2, email: 2, reference_date: '' },
             languages: { tr: 3, en: 0, fallback: 0 },
             changes: null,
         },
-        checks: { problems: [], lengths, missing_values: [], en: { lengths, missing_values: [] } },
+        checks: { problems: [], ...checks, en: checks },
         checks_b: null,
         split: null,
         approval: { allowed: true, blockers: [] },
@@ -63,6 +73,34 @@ function editing(state: EditorState, sms: string): EditorState {
 }
 
 describe('the campaign editor', () => {
+    it('keeps a rule-only edit unsaved and preserves it when another tab changes the rule', () => {
+        const first = campaign(1, 'Bir');
+        const state = adopt(null, first);
+        state.rule.conditions[0] = { type: 'city', equals: 'Ankara' };
+        expect(isDirty(state)).toBe(true);
+        expect(first.revision.rule.conditions[0]).toEqual({ type: 'city', equals: 'İstanbul' });
+        expect(approvalBlockers(state, first, false)).toEqual(['unsaved_changes']);
+        const latest = campaign(2, 'Bir');
+        latest.revision.rule = { conditions: [{ type: 'city', equals: 'İzmir' }] };
+        const received = receive(state, latest);
+        expect(received.rule.conditions[0]).toEqual({ type: 'city', equals: 'Ankara' });
+        expect(approvalBlockers(received, latest, false)).toEqual(['conflict', 'unsaved_changes']);
+        expect(adopt(received, latest).rule).toEqual(latest.revision.rule);
+    });
+
+    it('compares rule values regardless of object key order, without changing the saved rule while editing', () => {
+        const rule = {
+            conditions: [{ type: 'activity' as const, event: 'purchase' as const, happened: false, within_days: 30 }],
+        };
+        expect(
+            sameRule(rule, { conditions: [{ within_days: 30, happened: false, event: 'purchase', type: 'activity' }] }),
+        ).toBe(true);
+        const copy = copyRule(rule);
+        copy.conditions[0] = { type: 'activity', event: 'purchase', happened: false, within_days: 29 };
+        expect(sameRule(copy, rule)).toBe(false);
+        expect(rule.conditions[0]?.within_days).toBe(30);
+    });
+
     it('follows newer revisions while nothing is edited', () => {
         const state = receive(receive(null, campaign(1, 'Bir')), campaign(2, 'İki'));
 
@@ -162,7 +200,14 @@ describe('approvalOutcome', () => {
         const ab = (revision: number, smsB: string): Campaign =>
             campaign(revision, 'A metni', {
                 ab_test: true,
-                revision: { number: revision, source: 'edited', created_at: '', ...texts('A metni'), b: texts(smsB) },
+                revision: {
+                    rule: { conditions: [{ type: 'city', equals: 'İstanbul' }] },
+                    number: revision,
+                    source: 'edited',
+                    created_at: '',
+                    ...texts('A metni'),
+                    b: texts(smsB),
+                },
             });
         const state = receive(null, ab(1, 'B metni'));
         expect([state.textsB?.sms.text, isDirty(state)]).toEqual(['B metni', false]);

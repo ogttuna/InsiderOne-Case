@@ -5,20 +5,14 @@ taslaklarına** çeviren bir uygulama. Çıktılar backend'de doğrulanır ve in
 kuyruk üzerinden mock provider'a gönderilir ve gönderim canlı izlenir. Claude önerir, son kararı insan verir.
 Alıcılar sahte kişilerdir; hiçbir mesaj gerçek birine gitmez.
 
-> **Durum:** Aşama 0–19 tamamlandı. Şartnamenin bütün maddeleri ve dört bonusun dördü yapıldı
-> ([Şartname nasıl karşılandı](#şartname-nasıl-karşılandı), [Bonuslar](#bonuslar)).
+> **Durum:** Çekirdek akış, dört bonus ve 10 Aralık değerlendirme geri bildiriminin düzeltmeleri tamamlandı.
+> Mock testler, tarayıcı akışları, gerçek Claude değerlendirmesi ve yük deneylerinin sonuçları
+> [Test ve kalite](#test-ve-kalite) bölümündedir. Her push ve pull request temiz klonda
+> [GitHub Actions](https://github.com/ogttuna/InsiderOne-Case/actions) ile kontrol edilir.
 >
-> **Son doğrulama (2026-12-06):**
-> - Yerelde `make check` geçti: PHPUnit 291 test, Vitest 70 test; lint, Larastan ve vue-tsc temiz.
-> - Yerelde `make e2e` geçti: 26 Playwright testi; ücretli gerçek Claude ekran testi atlanır.
-> - CI her push'ta ikisini de çalıştırır; son kod değişikliğinin (`ede6890`) koşusunda iki iş de yeşil
->   ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47656975614)).
->
-> **Gerçek Claude:** Teslimden önce 1 $ sınırlı canlı değerlendirme yapıldı (2026-12-05). 10 koşunun 10'u beklenen
-> sonucu verdi; yaklaşık 0,109 $ harcandı.
->
-> Yetişmeyenler ve bilinen sınırlamalar [Durum](#durum) bölümünde. Aşamalar ve kanıtları
-> [docs/PLAN.md](docs/PLAN.md) dosyasında.
+> Kurulum ve kullanım aşağıda; teknik kararlar [DECISIONS.md](DECISIONS.md)'de,
+> geliştirme ve doğrulama geçmişi [docs/PLAN.md](docs/PLAN.md)'de tutulur.
+> Bilinen sınırlar [Durum](#durum) bölümünde açıkça belirtilir.
 
 ## Belgeler
 
@@ -70,9 +64,12 @@ Kod değiştikten sonra:
    örneğidir.
 2. Önce kitle görünür: kural, eşleşen ve ulaşılabilir kişi sayısı. Sonra SMS ve e-posta taslakları ekrana akar.
    Taslak tamamlanınca kampanya olarak kaydedilir ve kampanya ekranı açılır.
-3. Kampanya ekranında metinleri düzenleyin. Karakter sayıları sınırlarıyla birlikte anlık görünür. Önizlemede bir kişi
-   seçince metin, o kişinin değerleriyle ve alacağı dilde gösterilir. **Kaydet** yeni bir revizyon oluşturur.
-4. **Onayla ve gönder**: gönderim hemen başlar ya da ileri bir saate planlanır.
+3. Kampanya ekranında şehir, gün ve alışveriş koşullarını, ardından metinleri düzenleyin. Kitle sayıları ve
+   kişiselleştirilmiş önizleme yeni kurala göre hesaplanır. **Kaydet**, kuralı ve bütün metinleri birlikte yeni
+   revizyona yazar. Kitle değiştiyse farkı inceleyip güncel kitleyi onaylayın.
+4. **Onayla ve gönder** bir özet penceresi açar: revizyonu, farklı kişi sayısını, SMS/e-posta sayılarını ve varsa
+   planlanan zamanı kontrol edin. Yalnız penceredeki ikinci onay gönderimi başlatır veya planlar. Vazgeçmek
+   hiçbir gönderim oluşturmaz.
 5. Gönderim panosu (`/campaigns/{id}/delivery`) durumu canlı gösterir. Demo provider'ı arada hata, gecikme ve 429
    döndürdüğü için panoda yeniden denenecek mesajlar ve nedenleri görünür; örnek kampanya denemede 13 sn'de bitti.
    **Sistem durumu** (`/system`) bütün kampanyaların metriklerini ve sağlık kontrolünü gösterir.
@@ -90,12 +87,12 @@ Maddelerin tam listesi ve izlenebilirliği [docs/REQUIREMENTS.md](docs/REQUIREME
 | Şart | Nasıl | Ayrıntı |
 | ---- | ----- | ------- |
 | Segment kuralı backend'de doğrulanır, SQL olarak çalıştırılmaz | Claude kuralı JSON olarak yazar. `SegmentRule::fromArray` her alanı doğrular; bilinmeyen anahtar dahil geçersiz ya da desteklenmeyen bir parça bütün kuralı reddeder. Koşullar parametreli `EXISTS` alt sorgularıdır. Desteklenmeyen bir istek (ör. yaş) sessizce değiştirilmez; neyin desteklenmediği hata olarak döner | §13, §14 |
-| İzni olmayan kişiye o kanaldan mesaj gitmez | Bir kanal ancak izin ve boş olmayan bir adresle ulaşılabilirdir. Bu sayımda, onayda ve her provider çağrısından hemen önce yeniden kontrol edilir. Onaydan sonra izni geri çekilen kişinin mesajı `skipped` olur | §13, §17 |
-| SMS ≤ 160, e-posta konusu ≤ 80 karakter | Karakterler Unicode'a göre sayılır (NFC ve grafem; backend'de `TextLength`, ekranda `textLength.ts`, ortak örneklerle test edilir). Sınır, her ulaşılabilir kişinin değerleri yerleştikten sonra kontrol edilir. Model taslağı, düzenleme, önizleme ve onay aynı denetleyiciyi (`DraftChecker`) kullanır | §15, §16 |
+| İzni olmayan kişiye o kanaldan mesaj gitmez | İzin ve adres sayımda, onayda ve her gönderimin claim UPDATE'inde kontrol edilir. Claim, mesaj ve alıcıyı kısa süre kilitler; HTTP kilit dışında yapılır. Claim'den önce iptal edilen izin gönderimi engeller; önceki sonuç belirsizse `unknown`, değilse `skipped` olur. Claim sonrasındaki iptal başlamış çağrıyı geri alamaz | §13, §17 |
+| SMS ≤ 160, e-posta konusu ≤ 80 karakter | Karakterler Unicode'a göre sayılır (NFC ve grafem; backend'de `TextLength`, ekranda `textLength.ts`, ortak örneklerle test edilir). Sınır, her ulaşılabilir kişinin değerleri yerleştikten sonra kontrol edilir. Model taslağı, düzenleme, önizleme ve onay aynı denetleyiciyi (`DraftChecker`) kullanır. Ayrıca şablonda ve kişiselleştirilmiş önizlemede GSM-7 / UCS-2 kodlaması ile tahmini SMS parça sayısı gösterilir; dil kitlesinde en yüksek parça ve çok parçalı alıcı sayısı hesaplanır. Bu bilgi 160 sınırını veya provider'a gönderilen tek mesajı değiştirmez | §15, §16 |
 | `{{first_name}}` gibi değişkenler | `{{first_name}}`, `{{last_name}}`, `{{city}}`. Bilinmeyen bir değişken reddedilir. Boş bir değer raporlanır; yerine yedek metin konmaz | §15 |
-| Asenkron kuyruk, kanal başına saniyede en çok 100 mesaj | PostgreSQL üzerinde Laravel database kuyruğu, 4 worker. Kanal başına hız sınırlayıcı (`ChannelRateLimiter`) her çağrıya bir slot verir; ayar 1–100 arasıdır, dışındaki bir değerde uygulama açılmaz. Yük deneyinde ölçülen tepe: SMS'te 92, e-postada 96 çağrı/sn | §19 |
+| Asenkron kuyruk, kanal başına saniyede en çok 100 mesaj | PostgreSQL üzerinde Laravel database kuyruğu, 4 worker. Kanal başına hız sınırlayıcı (`ChannelRateLimiter`) her çağrıya bir slot verir; ayar 1–100 arasıdır, dışındaki bir değerde uygulama açılmaz. Son yük deneyinde ölçülen tepe: SMS'te 83, e-postada 94 çağrı/sn | §19 |
 | Aynı mesaj aynı kişiye iki kez gitmez | Onayda kişi ve kanal başına bir `messages` satırı ve iş, aynı transaction'da yazılır. Her mesajın bir idempotency anahtarı vardır; provider bir anahtarı bir kez kabul eder. Bir mesaja aynı anda tek çağrı yapılır (deneme numarasıyla koşullu güncelleme). Kuyruk işi birden fazla çalışabilir; ikinci gönderim olmaz | §17, §18 |
-| Retry stratejisi (adaya bırakılmış) | 5xx ve 408: üstel bekleme 1, 2, 4, 8, 16 sn (en çok 30, rastgele payla), en çok 6 deneme. 429: `Retry-After` kısaltılmadan beklenir ve bütün kanal durur. Diğer 4xx: kalıcı hata. Yanıt yoksa mesaj anahtarla sorgulanır; sonucu öğrenilemeyen mesaj `failed` değil `unknown` gösterilir. Çöken worker'ın işi 30 sn sonra başka worker'a geçer. 60 dakikalık süre sınırı | §18 |
+| Retry stratejisi (adaya bırakılmış) | 5xx ve 408: üstel bekleme 1, 2, 4, 8, 16 sn (en çok 30, rastgele payla), en çok 6 sayılan gönderim denemesi. Doğrudan gönderime gelen ve kaydedilen 429 ayrı sayılır; bu hakkı tüketmez ve hata beklemesini artırmaz. `Retry-After` kısaltılmadan bütün kanal bekler; 60 dakikalık süre sınırı korunur. Diğer 4xx: kalıcı hata. Yanıt yoksa mesaj anahtarla sorgulanır; sorgunun 429'u önceki yanıtsız gönderimi deneme hesabından çıkarmaz. Sonucu öğrenilemeyen mesaj `failed` değil `unknown` gösterilir. Çöken worker'ın işi 30 sn sonra başka worker'a geçer | §18 |
 | Canlı durum, metrics, health check | Gönderim panosu 1,5 sn'de bir sorar ve gönderim bitince durur. `GET /api/metrics`, `GET /api/health` (hazır olma), `/up` (canlılık). Biten kampanyalar provider'ın kayıtlarıyla karşılaştırılır | §21 |
 | Claude çıktısı yapılandırılmış JSON, backend'de kontrol | İki çağrı: önce kitle kuralı, kural kullanılabilirse içerik. İkisi de JSON şemasıyla istenir ve yine sıkı ayrıştırılır. Başarısız üretim hiçbir şey kaydetmez; ekran hatanın türünü gösterir | §15, §20 |
 | Testler gerçek API anahtarı olmadan, mock LLM ile | Testler SDK'nın HTTP katmanını taklit eder; `phpunit.xml` anahtarı boşaltır, ağa çıkılmaz. Uygulamanın varsayılanı da yerel sahte Claude servisidir | §15, §20 |
@@ -133,18 +130,38 @@ ANTHROPIC_API_KEY=...   # Claude Console'dan alınan anahtar
 - **Hata:** Gerçek modda anahtar yoksa ya da hatalıysa, Claude 429 ya da başka bir hata verirse anlaşılır bir hata
   görünür. Uygulama hiçbir zaman sessizce sahte servise dönmez.
 - **Anahtar:** Yalnızca backend'de okunur. Sayfaya, ön yüz paketine ve loglara girmez.
-- **Çağrı ve süre sınırları:** Her üretim en çok iki çağrıdır: önce kitle kuralı, sonra içerik. İçerik akışla
-  gelir. Bir çağrının bağlanıp cevaba başlaması için 60 sn vardır. Taslaklar başladıktan sonra bitmeleri için 180 sn
-  vardır.
-- **Kayıt:** Her çağrı token sayılarıyla tek bir log satırı yazar.
-- **Ücret:** Testler ve `make e2e` her zaman sahte servisle çalışır, ücret çıkmaz. Ücretli tek komut canlı
-  değerlendirmedir ([Deneyler](#deneyler)).
+- **Çağrı ve süre sınırları:** Önce kitle kuralı, sonra akışlı içerik istenir. Tamamlanmış yanıt JSON, kural veya
+  içerik doğrulamasından geçmezse hata bilgileri modele geri gönderilir. Kitle ve içerik **toplam en fazla iki
+  düzeltme hakkını paylaşır**: normalde iki, düzeltmelerle en fazla dört model çağrısı. Her çağrının bağlantı/hata
+  tekrarı ayrıca ilk deneme dahil en fazla ikidir; dolayısıyla en fazla sekiz HTTP denemesi olabilir. Bir çağrının
+  bağlanıp cevaba başlaması için 60 sn, başlayan içerik akışının bitmesi için 180 sn vardır (sessiz okumada en çok
+  30 sn taşma). Bu süreler çağrı başınadır; düzeltmeler toplam üretim süresini uzatabilir.
+- **Düzeltme davranışı:** Ekran düzeltme sayısını gösterir ve eski geçersiz metinleri temizler. İki düzeltme de
+  yetmezse açık hata gösterilir, kampanya kaydedilmez. Belirsiz/desteklenmeyen brief, ret, yarım akış, token sınırı
+  ve bağlantı hatası için içerik düzeltmesi başlatılmaz. Kullanıcı brief'i değiştirebilir veya yeniden üretebilir.
+- **Kayıt ve bütçe:** Her model çağrısı token sayıları ve `repair` (0, 1 veya 2) ile bir log satırı yazar.
+  Canlı değerlendirme betiği iki olası düzeltmenin maliyetini de başlamadan ayırır. Eksik kullanım veya çağrı
+  kaydında ayrılan tutarın tamamı sayılır ve sonraki koşu başlatılmaz.
+- **Ücret:** Testler ve `make e2e` her zaman sahte servisle çalışır, ücret çıkmaz. Canlı değerlendirme
+  ([Deneyler](#deneyler)) ve gerçek mod açıkken arayüzden yapılan üretimler ücretli API çağrısı yapar.
 
 ### Sahte Claude servisi
 
 Uygulama sahte servise de SDK üzerinden, gerçek API'ye bağlanır gibi bağlanır. Servis (`docker/fake-anthropic`,
-bağımlılıksız Node) Messages API'nin biçiminde ve akışla cevap verir. Yalnızca aşağıdaki brief'leri tanır (büyük/küçük
-harf ve boşluk farkı önemsiz). Başka her brief için bunu desteklemediğini söyleyen bir hata döner.
+bağımlılıksız Node) Messages API'nin biçiminde ve akışla cevap verir. Aşağıdakiler örnektir; aynı cümlenin birebir
+yazılması gerekmez. Küçük bir kalıp sözlüğü şehir, `son N gün`, sepete ürün ekleme ve alışveriş yapma/yapmama
+bilgilerini okur. Örneğin:
+
+> Lütfen Ankara’daki son 15 günde sepetine ürün ekleyip satın almamış müşterilere %17 indirim ve SEPET17 kodunu hatırlat. Samimi ve kısa olsun.
+
+- Şehir backend'in verdiği mevcut şehirlerden biri olmalı. Bütün etkinlikler aynı 1–365 günlük pencereyi kullanır;
+  koşullar birlikte sağlanır. Türkçe/ASCII harf, apostrof ve boşluk farkları tolere edilir.
+- `%1`–`%100` tam sayı indirim, `SEPET17 koduyla` gibi açık bir kod, `ücretsiz kargo`, `teşekkür` ve
+  `sepet hatırlatması` / `hatırlat` metne yansır. Kodun yazımı korunur. TR/EN ve A/B aynı tekliften üretilir; brief'te olmayan
+  indirim, son tarih, URL veya teslimat sözü eklenmez.
+- Bu bir doğal dil modeli değildir. Tanınmayan kelimeler/koşullar, OR, yaş, olay sırası veya farklı gün
+  pencereleri `needs_changes` döndürür; bilinen koşullar seçilip diğerleri atlanmaz. Eksik gün/teklif veya
+  tanımsız VIP/sadakat için neyin açıklanması gerektiği gösterilir. Böyle bir yanıtta içerik çağrısı yapılmaz.
 
 | Brief                                                                                                                                 | Sonuç                          |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
@@ -159,6 +176,8 @@ Hata durumlarını elle denemek için, tanınan bir brief'in sonuna şu işaretl
 | İşaret | Etkisi |
 | ------ | ------ |
 | `#invalid-rule` | Geçersiz kural; içerik çağrısı yapılmaz |
+| `#repair-rule` | İlk kural geçersizdir; doğrulama hatası geri gönderilince doğru kural gelir |
+| `#repair-draft` | İlk içerik geçersizdir; düzeltmede eski metinler temizlenir ve geçerli içerik akar (A/B ve iki dil dahil) |
 | `#invalid-draft` | Şemaya uymayan taslak |
 | `#unknown-variable` | Taslakta bilinmeyen bir değişken (`{{discount_code}}`) |
 | `#too-long` | Değerler yerleşince 160'ı aşan SMS |
@@ -167,6 +186,9 @@ Hata durumlarını elle denemek için, tanınan bir brief'in sonuna şu işaretl
 | `#slow-audience` | Kitle yanıtı 3 sn gecikir |
 
 Sahte servis yaptığı çağrıları ve nasıl bittiklerini `GET /calls` ile listeler (e2e testleri için).
+Kalıp ve taslak testleri `docker/fake-anthropic/answers.test.mjs` ile `make test` kapsamındadır.
+`tests/e2e/mock-brief.spec.ts`, değiştirilmiş brief'in kuralını, kişi/kanal sonucunu, iki dilde A/B metinlerini ve
+provider'a ulaşan teklifi; ayrıca reddedilen koşulu, yarım akışı ve bağımsız eşzamanlı istekleri kontrol eder.
 
 ## Mock provider
 
@@ -262,6 +284,15 @@ Servisler:
 | `assets`        | Tek seferlik iş: `npm ci` ve `vite build` çalıştırıp çıkar. Laravel `public/build` dizinini sunar     |
 | `vite`          | Yalnızca `make vite` ile açılır. HMR'lı geliştirme sunucusu                                           |
 
+Worker kapanışı: `queue` için `stop_grace_period: 30s` tanımlıdır. Normal Compose durdurmasında worker
+mevcut işi bitirir ve yeni iş almadan çıkar; işin süre sınırı 20 sn, kuyruğun yeniden alınma süresi 30 sn'dir.
+Bu ayarı mevcut konteynerlere geçirmek için `docker compose up -d --no-deps queue` gerekir; yalnız
+`restart` konteyner ayarını yenilemez. Zorla kapatmada aynı mesajın sabit gönderim anahtarıyla toparlanması
+devam eder. Normal `local` ortamında web ve worker'ların 0 koduyla kapandığı doğrulandı. Önceki web
+137 sonucu `testing` ortamında Laravel'in sinyal işleyicilerini kapatmasından kaynaklanıyordu; normal
+çalışma modunun sonucu değildi. Uzun HTTP/LLM akışlarının kapanışta tamamlanma garantisi yoktur.
+Ayrıntı: [DECISIONS.md](DECISIONS.md) §17.
+
 Kodda sorumluluklar:
 
 | Yer | Sorumluluk |
@@ -279,10 +310,10 @@ Kodda sorumluluklar:
 | Endpoint                   | Ne yapar                                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `POST /api/audience/count` | Kuralın eşleşen, ulaşılabilir, SMS ve e-posta sayılarını ve demo referans tarihini döndürür. Kural biçimi [DECISIONS.md](DECISIONS.md) §13'te. |
-| `POST /api/generations`    | Brief'ten kitle ve taslak üretir; NDJSON akışı (`audience`, `delta`, `done` ya da `error`). Tamamlanan taslak kampanya olarak kaydedilir. Metinler Türkçe ve İngilizcedir (`delta`'da `language`). `ab_test: true` ile Claude iki varyant (A ve B) yazar. Ayrıntı [DECISIONS.md](DECISIONS.md) §15–16, §25 ve §26'da. |
+| `POST /api/generations`    | Brief'ten kitle ve taslak üretir; NDJSON akışı (`audience`, `delta`, gerekirse `repairing`, sonunda `done` ya da `error`). Tamamlanan taslak kampanya olarak kaydedilir. Metinler Türkçe ve İngilizcedir (`delta`'da `language`). `ab_test: true` ile Claude iki varyant (A ve B) yazar. Ayrıntı [DECISIONS.md](DECISIONS.md) §15–16, §25 ve §26'da. |
 | `GET /api/campaigns`, `GET /api/campaigns/{id}` | Liste: kampanyalar, en yenisi önce, 20'şerlik sayfalarla (`?page=`, `?status=draft\|approved`). `meta`'da sayfa sayısı ve bütün kampanyalar için toplam, taslak ve onaylı sayıları var. Tek kampanya: son revizyon, kitle ve kitle sürümü, kontroller, onaylanabilirlik ve önizleme için örnek kişiler. İngilizce metinler `revision.en` ve `checks.en` altında; `audience.languages` dil başına kişi sayısını verir. A/B kampanyasında B varyantı (`revision.b`, `checks_b`) ve kitlenin varyantlara bölünmesi (`split`) da döner. `?audience_since=` incelenen sürümden bu yana kitlede ne değiştiğini döndürür |
-| `POST /api/campaigns/{id}/revisions` | Düzenlemeyi yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409). İngilizce metinler `en` altında gönderilir. A/B kampanyasında B varyantı da `b` altında gönderilir |
-| `POST /api/campaigns/{id}/preview` | Ekrandaki metni kontrol eder ve seçilen kişinin değerleriyle, kişinin alacağı dilde doldurur; metin kaydetmez. Kişinin dilini (`language`: dil, kayıtlı dil, varsayılan mı) döndürür. A/B kampanyasında iki varyantı ve kişinin alacağı varyantı da döndürür |
+| `POST /api/campaigns/{id}/revisions` | Kuralı (`rule`) ve metinleri birlikte yeni revizyon olarak kaydeder (`base_revision` ile; başkası arada kaydettiyse 409). İngilizce metinler `en` altında gönderilir. A/B kampanyasında B varyantı da `b` altında gönderilir |
+| `POST /api/campaigns/{id}/preview` | `rule` ve `base_revision` ile kaydedilmemiş kuralın kitlesini, sayılarını ve örneklerini hesaplar; ekrandaki metni bu kitleyle kontrol eder ve seçilen kişinin değerleriyle, kişinin alacağı dilde doldurur; metin kaydetmez. Kişinin dilini (`language`: dil, kayıtlı dil, varsayılan mı) döndürür. A/B kampanyasında iki varyantı ve kişinin alacağı varyantı da döndürür |
 | `POST /api/campaigns/{id}/approval` | Son kaydedilmiş revizyonu incelenen kitle için onaylar (`revision`, `audience_version`); kitle değiştiyse 409 ve fark. Aynı transaction'da mesajları ve kuyruk işlerini yazar. İsteğe bağlı `scheduled_for`: UTC farkı olan bir ISO 8601 zaman, 1 dakika – 30 gün ileri; gönderim o saatte başlar. Şartlar ve hata kodları [DECISIONS.md](DECISIONS.md) §16–17 ve §24'te |
 | `POST /api/campaigns/{id}/schedule-cancellation` | Planlanan gönderimi saati gelmeden iptal eder; hiçbir mesaj gönderilmez. Gönderim başladıysa 409 `sending_started` ([DECISIONS.md](DECISIONS.md) §24) |
 | `GET /api/campaigns/{id}/delivery` | Gönderimin canlı durumu: kanal ve durum bazında sayılar, provider çağrıları ve 429'lar, gönderilemeyenlerin nedenleri, bitince provider kayıtlarıyla karşılaştırma, sorunlular önce mesajlar. A/B kampanyasında varyant bazında sonuçlar (`variants`) ve mesaj başına varyant; mesaj başına dil (`language`) ([DECISIONS.md](DECISIONS.md) §17, §21, §25, §26) |
@@ -306,14 +337,19 @@ ai-sessions/         Claude oturum export'ları
 
 ## Test ve kalite
 
-**Son sonuçlar** (2026-12-06):
+**Son teslim kontrolleri (2026-12-11):** Testler geliştirme verisinden ayrı yığınlarda çalıştırıldı.
 
 | Kontrol | Sonuç |
 | ------- | ----- |
-| `make check` (yerel) | Geçti. PHPUnit 291 test (5.773 assertion) ve Vitest 70 test. Pint, ESLint, Prettier, Larastan (level 8) ve vue-tsc temiz |
-| `make e2e` (yerel, izole yığın) | 26 test geçti. Gerçek Claude ekran testi atlandı; o yalnızca ücretli deneme betiğiyle çalışır |
-| CI | `ede6890`'da `make check` ve `make e2e` yeşil ([koşu](https://github.com/ogttuna/InsiderOne-Case/actions/runs/47656975614)); her push'ta yeniden çalışır |
-| Canlı Claude değerlendirmesi (2026-12-05) | 10 koşunun 10'u, 16 çağrının hepsi beklenen sonuç; yaklaşık 0,109 $ |
+| `make check` | PHPUnit **385 test / 6.148 assertion**, Vitest **160 test** geçti. Pint, ESLint, Prettier, Larastan ve vue-tsc temiz |
+| Tam mock Playwright paketi | **38 geçti, 1 ücretli test atlandı**. Atlanan gerçek Claude ekran akışı ayrıca aşağıdaki canlı denemede çalıştırıldı |
+| Claude Code ayarları ve hook | Aynı kaynakta gerçek CLI ile **13/13** izin/tetikleme kontrolü; gerçek Docker ile cache dizinleri yokken ve ikinci çalıştırmada iki başarılı lint/test koşusu |
+| Yük ve arıza deneyi | Aynı kaynakta **12 worker, 4.688 mesaj, 15/15 kontrol**. Worker çökmesi, yeniden başlatma, 429, yanıt kaybı ve izin iptali dahil. Çift kabul yok; provider'a ulaşan çağrılarda en yüksek SMS/e-posta hızı **83/94 çağrı/sn** |
+| Gerçek Claude | **4/4 senaryo**, 6 ücretli çağrı. A/B + TR/EN, tarayıcıda düzenleme ve 11 mesajın doğru teslimi, iki otomatik düzeltme, desteklenmeyen yaş ve belirsiz VIP. 24 metin alanının dil incelemesi de geçti. Yaklaşık **0,044532 $**, 0,81 $ bütçe sınırının altında; bu bir fatura değil, token hesabıdır |
+| CI | Her push ve pull request'te temiz klonda `make check` ve `make e2e`; güncel commit'in sonucu [Actions](https://github.com/ogttuna/InsiderOne-Case/actions) sayfasındadır |
+
+Gerçek düzeltme deneyindeki iki hatalı yanıt kontrollü yerel fixture'dır; hata geri bildirimini alıp bunları
+düzelten iki yanıt gerçek Claude'dan geldi. Model kalitesi ile backend güvenliği ayrı değerlendirildi.
 
 Her aşamanın kanıtı (çalıştırılan komut, tarih ve sonuç) [docs/PLAN.md](docs/PLAN.md)'de. Senaryoların durumu
 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)'de.
@@ -356,9 +392,12 @@ Her aşamanın kanıtı (çalıştırılan komut, tarih ve sonuç) [docs/PLAN.md
 - `node tests/Browser/generation-check.mjs`: üretim akışının tarayıcı kontrolü. `make up` açıkken çalışır; makinede
   Node 24 ve Google Chrome gerekir. **Geliştirme verisine yazar** (kampanya oluşturur). Kullanıcı testlerin
   geliştirme verisine dokunmamasını istediği için çalıştırılmıyor; ana akış `make e2e` ile ayrı veride sınanıyor.
-- `make e2e`: 26 Playwright testi (gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
+- `make e2e`: 38 ücretsiz Playwright testi (ek gerçek Claude ekran testi yalnızca deneme betiğiyle çalışır):
   - `delivery.spec.ts`: örnek brief, SMS'i düzenleme, onay, takip ekranı ve provider'a ulaşan 2 SMS ile 2 e-posta;
     cevabı kaybolan onay, gönderim sırasında yenileme ve kapanan sekme; 40 aile emojili konu ve 12.000 "ğ"li gövde.
+  - `rule-edit.spec.ts`: kuralı değiştirip yeni kişiyi önizleme, revizyona kaydetme, kişi/kanal özetini ikinci kez
+    onaylayıp doğru alıcılara gönderme; boş/geçersiz kural, eski önizleme, pencere açıkken değişen revizyon,
+    klavye odağı, mobil onay ve kaydedilmemiş kuralla ayrılma.
   - `campaign.spec.ts`: yenileme, düzenleme, önizleme, geçersiz düzenleme; iki sekme ve çift tık; B varyantının
     İngilizce metninde kayıt çakışması (karşılaştırma açık sekmenin metnini gösterir); inceleme sonrası değişen kitle;
     başka origin'lerden onay ve düzenleme denemesi.
@@ -390,6 +429,42 @@ Her aşamanın kanıtı (çalıştırılan komut, tarih ve sonuç) [docs/PLAN.md
   - Servisler, bağlandıkları veritabanının bu ortamınki olduğunu doğrulamadan başlamaz.
   - Kitle ve dil senaryoları bu veritabanına kendi alıcılarını yazar ve sonunda siler.
 
+### Claude Code dosya koruması ve düzenleme sonrası kontrol
+
+[.claude/settings.json](.claude/settings.json), proje içindeki `.env`, `.env.backup` ve `.env.production`
+dosyaları için okuma/düzenleme yasağı içerir; `.env.example` kullanılabilir. Kişisel `settings.local.json`
+değiştirilmez ve Git'e girmez. Bunlar Claude Code izin kurallarıdır; dolaylı dosya okuyan herhangi bir
+terminal komutunu engelleyen işletim sistemi sandbox'ı değildir.
+
+`Edit` veya `Write` sonrasında [check-after-edit.mjs](.claude/hooks/check-after-edit.mjs) çalışır:
+
+| Düzenlenen dosya | Otomatik kontrol |
+| --- | --- |
+| PHP veya PHP bağımlılık/test ayarı | Pint + PHPUnit |
+| Vue/TypeScript/JS/CSS, mock servis veya Node ayarı | ESLint + Prettier + Vitest |
+| Ortak build/Compose ayarı, shell script veya diğer JSON ayarları | İki grup birlikte |
+| Belgeler, session kayıtları, üretilen dosyalar | Test başlatılmaz |
+
+Bu **isteğe bağlı geliştirme entegrasyonu**, host'ta Node 24 ve Docker gerektirir. Uygulamanın normal
+`docker compose up` / `make test` kullanımı için host Node gerekmez. Hook, ilk kurulumda oluşan PHP/Node
+bağımlılıkları ve mevcut Docker imajlarını kullanır; eksikse kendisi paket indirmek yerine kontrolün
+çalışmadığını bildirir.
+Node kontrolünden önce yalnız git dışındaki `node_modules/.vite-temp`, `.cache` ve `.vite` için eksik boş
+mount dizinleri hazırlanır. Bu yollar dosya veya symlink ise kontrol durur; mevcut içerik değiştirilmez.
+Cache verisi yine konteynerin geçici tmpfs alanına yazılır.
+
+Kontroller her çağrıya özel geçici kaynaklarda çalışır. Kaynak salt okunurdur, `.env` boş bir dosyayla
+maskelenir; test PostgreSQL'i ve cache/storage geçicidir. İnternete veya geliştirme yığınının ağına
+bağlanılmaz; ücretli Claude çağrısı yapılmaz. Kontrol süresi 240 sn ile sınırlıdır; Claude hook sınırı
+temizliğe pay bırakacak şekilde 300 sn'dir. Normal bitişte, hatada ve yakalanan iptalde kendi kaynaklarını
+kaldırır; zorla süreç öldürme veya Docker'ın erişilemez olması halinde temizlik garanti değildir.
+
+Başarısızlık Claude'a bildirilir; yapılmış düzenleme geri alınmaz. Terminalden veya başka bir editörden
+yapılan değişiklikler bu hook'u tetiklemez. `make check`, `make e2e` ve CI ayrıca kullanılmaya devam eder.
+Yüklü kurallar `/permissions`, hook `/hooks` üzerinden görülebilir. Karar ve kanıt: DECISIONS §27, PLAN
+11 Aralık hook kaydı. [İzin kapsamı](https://code.claude.com/docs/en/permissions#read-and-edit),
+[hook davranışı](https://code.claude.com/docs/en/hooks#posttooluse).
+
 ## Deneyler
 
 Mimarinin iki varsayımı, üzerine özellik yazılmadan önce denendi; gönderim hattı da yük, hata ve çökme altında
@@ -403,7 +478,22 @@ denendi. Sonuçlar [docs/PLAN.md](docs/PLAN.md) Aşama 2, 3, 8, 10, 11, 15, 16 v
 | Gönderim: yük, hata, çökme, hız sınırı, A/B ve dil | `tests/Experiments/delivery-load.sh` |
 | Zamanlanmış gönderim ve yeniden başlatma | `tests/Experiments/scheduled-restart.sh`; A/B kampanyasıyla: `AB=1` |
 | Yanlış veritabanına giden eski ayarlar | `tests/Experiments/wrong-database.sh` |
+| Temiz cache ile gerçek lint/test hook'u | `node tests/Experiments/hook-clean.mjs`; kurulu bağımlılıklar ve Node 24 gerekir. Geçici kaynak kopyasında iki kez çalışır, geliştirme yığınını kullanmaz |
 | Gerçek Claude: canlı değerlendirme (ücretli, 1 $ sınırlı) | `CONFIRM_REAL_CLAUDE=1 tests/Experiments/claude-real.sh`. Ücretsiz prova: `TRIAL_MODE=fake`; daha düşük bütçe: `LIVE_EVAL_BUDGET_USD` |
+
+Canlı değerlendirmede dil/akıcılık birkaç kelime aranarak otomatik onaylanmaz. Teknik kontroller geçse bile
+üretilen bütün TR/EN alanlarının incelemesi bitene kadar sonuç `REVIEW REQUIRED` (çıkış 6) olur.
+Kayıt klasöründeki her `<run>-language.json` dosyasında, metinleri değiştirmeden her alanın `verdict`
+değerini `pass` veya `fail` yapıp `reason` alanına gerekçeyi yazın. Ardından kayıtları API kullanmadan inceleyin:
+
+```bash
+docker compose run --rm --no-deps --entrypoint php app tests/Experiments/LiveEval/review.php storage/experiments/claude-real/KAYIT_KLASORU
+```
+
+Komut modeli çağırmaz, veritabanına bağlanmaz ve Laravel'i başlatmaz. Eksik inceleme çıkış 6, geçersiz kayıt
+veya başarısız kontrol çıkış 1, tamamlanmış başarılı inceleme çıkış 0 verir. `reviewed-result.txt` ve
+`reviewed-results.jsonl` ayrı yazılır; ilk rapor, çağrı günlükleri ve bütçe değişmez. Bu inceleme yalnız kayıtlı
+model/backend sonuçlarını tamamlar; diğer deney hatalarını veya bütçe sorunlarını kapatmaz.
 
 Kayıtlar `storage/experiments/` altında kalır (git'te değil). Ayrıntılar:
 
@@ -433,12 +523,15 @@ Kayıtlar `storage/experiments/` altında kalır (git'te değil). Ayrıntılar:
 
 ## AI araçlarının kullanımı
 
-Kod ve belgeler, kullanıcının yönlendirmesi ve kararlarıyla Claude Code ile yazıldı. Bütün çalışma oturumlarının
-export'ları [ai-sessions/](ai-sessions/README.md) dizininde; anahtarlar ve kişisel bilgiler temizlendi. AI çıktısı şu yollarla denetlendi:
+Claude ile yapılan çalışma oturumlarının kayıtları [ai-sessions/](ai-sessions/README.md) dizinindedir. `/export`
+çıktıları ile yerel oturum kaydından çıkarılan metinler ayrı belirtilir; anahtarlar ve kişisel bilgiler temizlendi.
+05 ve 09'un eksik `/export` karşılıkları, 11 Aralık'ta eski kayıtlar Claude Code'da yeniden açılarak tamamlandı
+(11'in altı bölümü ve 12). Oturumun son kapanışı da 13–14'tedir. İşlem ağ kapalıyken yerleşik `/export`
+komutuyla yapıldı; yeni model çağrısı yapılmadı. Yöntem ve kapsam kontrolü arşiv dizininde açıklanır.
+AI çıktısı şu yollarla denetlendi:
 
-- **Önce karar, sonra kod.** Her aşamanın açık soruları başta konuşuldu. Kararlar, kullanıcının gerekçeleriyle
-  DECISIONS'a yazıldı. Claude'un kendi çıkarımları ayrı bir başlık altında ("Claude'un notu"); konuşulmamış bir
-  gerekçe "Konuşulmadı" diye yazıldı.
+- **Kararların kaydı.** Tasarım kararları ve dayanakları DECISIONS'ta tutulur. Kullanıcının kararları ile
+  teknik uygulama notları ayrı belirtilir; değişen kararlar tarihleriyle açıklanır.
 - **Kanıt olmadan "bitti" yok.** PLAN'daki bir madde ancak test ya da komut gerçekten çalıştıktan sonra, komut,
   tarih ve sonuçla işaretlendi. Çalıştırılmayan kısım öyle yazıldı.
 - **Hata önce testle gösterildi.** Bulunan hataların çoğu, düzeltmeden önce düşen bir testle gösterildi.
@@ -466,10 +559,11 @@ Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryola
 
 **Bonuslar:** Dördü de yapıldı (B-1–B-4, [Bonuslar](#bonuslar)); atlanan bonus yok.
 
-**Yetişmeyenler ve bilinen sınırlamalar:**
+**Bilinen sınırlamalar:**
 
-- **Gerçek Claude ile iki deneme turu yapıldı.**
-  - Aşama 9'da (2026-12-03) ve teslimden önce canlı değerlendirmede (2026-12-05).
+- **Gerçek Claude ile yapılan değerlendirmelerin sınırı:**
+  - İlk teslimde Aşama 9 (2026-12-03) ve canlı değerlendirme (2026-12-05); feedback sonrasındaki
+    11 Aralık koşusu [Test ve kalite](#test-ve-kalite) bölümünde ayrı kayıtlıdır.
   - Canlı değerlendirmede 10 koşu ve 16 çağrının hepsi beklenen sonucu verdi (yaklaşık 0,109 $). Her senaryo bir
     kez koştu; ikisi önceden kararlaştırılmış birer tekrarla.
   - Bu bir örnektir; modelin ne sıklıkla hata yaptığını ölçmez ([docs/PLAN.md](docs/PLAN.md) Aşama 18,
@@ -483,10 +577,3 @@ Aşamaların durumu ve kanıtları [docs/PLAN.md](docs/PLAN.md), kabul senaryola
 - A/B sonuçları yalnızca teslim sonuçlarıdır; mock provider açılma ve tıklama bildirmez (§25).
 - Arayüz ekran okuyucuyla ve gerçek bir mobil cihazda denenmedi (§22).
 - Oturum açma yoktur; uygulama yalnızca bu makineden erişilir (§16).
-- **Oturum export'ları.** Üç kısım hiçbir `/export`'ta yoktu:
-  - Aşama 4–7 ile Aşama 8, 10 ve 11'in ilk turu;
-  - son oturumun `/export`'tan sonraki kısmı (canlı değerlendirme ve bütçe düzeltmesi);
-  - 08'in `/export`'u ile Aşama 19'un `/export`'u arası (gerçek Claude ile deneme hazırlığı, Aşama 19 isteği).
-
-  Bu kısımlar gerçek yerel oturum kaydından çıkarıldı ve öyle etiketlendi (05, 07, 09). İkincisi sonra kullanıcının
-  `/export`'uyla da alındı (08). Diğerleri `/export`'larda ([ai-sessions/README.md](ai-sessions/README.md)).

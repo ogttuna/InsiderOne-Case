@@ -65,6 +65,37 @@ class ChannelRateLimiterTest extends TestCase
         }
     }
 
+    public function test_negative_margins_refuse_boot_and_never_allocate_a_slot(): void
+    {
+        foreach ([-1, -1000, -1001] as $margin) {
+            config(['delivery.rate_limit_margin_ms' => $margin]);
+
+            foreach ([
+                'boot' => fn () => (new AppServiceProvider($this->app))->boot(),
+                'acquire' => fn () => $this->limiter->acquire(Channel::Sms),
+            ] as $operation => $run) {
+                try {
+                    $run();
+                    $this->fail("{$operation} accepted a negative margin of {$margin} ms.");
+                } catch (InvalidArgumentException $refusal) {
+                    $this->assertStringContainsString('DELIVERY_RATE_LIMIT_MARGIN_MS must be a non-negative integer', $refusal->getMessage());
+                }
+            }
+
+            $this->assertDatabaseCount('channel_rate_limits', 0);
+        }
+    }
+
+    public function test_valid_margins_keep_their_spacing(): void
+    {
+        foreach ([0 => 10_000, 50 => 10_500, 250 => 12_500] as $margin => $interval) {
+            config(['delivery.rate_limit_margin_ms' => $margin]);
+            (new AppServiceProvider($this->app))->boot();
+
+            $this->assertSame($interval, $this->limiter->intervalUs());
+        }
+    }
+
     public function test_each_channel_has_its_own_limit(): void
     {
         Sleep::fake();

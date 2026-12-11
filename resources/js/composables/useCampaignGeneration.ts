@@ -23,6 +23,7 @@ export interface DeltaEvent {
 
 export interface DoneEvent {
     type: 'done';
+    repairs: number;
     /** The campaign the checked draft was saved as (revision 1). */
     campaign: { id: number; revision: number };
     /** Turkish texts at the top, English ones under `en`. */
@@ -33,8 +34,17 @@ export interface DoneEvent {
     checks_b?: DraftChecks;
 }
 
+export interface RepairEvent {
+    type: 'repairing';
+    stage: 'segment' | 'content';
+    /** The correction number shared by both stages, never a transport retry. */
+    attempt: number;
+    limit: number;
+}
+
 export interface ErrorEvent {
     type: 'error';
+    repairs: number;
     code:
         | 'needs_changes'
         | 'invalid_output'
@@ -54,7 +64,7 @@ export interface ErrorEvent {
     retry_after: number | null;
 }
 
-export type GenerationEvent = AudienceEvent | DeltaEvent | DoneEvent | ErrorEvent;
+export type GenerationEvent = AudienceEvent | DeltaEvent | DoneEvent | ErrorEvent | RepairEvent;
 
 export type GenerationPhase = 'idle' | 'segment' | 'content' | 'completed' | 'failed' | 'cancelled';
 
@@ -67,6 +77,7 @@ export function useCampaignGeneration() {
     const audience = ref<AudienceEvent | null>(null);
     const result = ref<DoneEvent | null>(null);
     const failure = ref<ErrorEvent | null>(null);
+    const repair = ref<RepairEvent | null>(null);
     const empty = (): Record<DraftField, string> => ({ 'sms.text': '', 'email.subject': '', 'email.body': '' });
     /** The texts as they stream, per language. */
     const texts = reactive<Record<Language, Record<DraftField, string>>>({ tr: empty(), en: empty() });
@@ -99,6 +110,7 @@ export function useCampaignGeneration() {
         audience.value = null;
         result.value = null;
         failure.value = null;
+        repair.value = null;
         abTest.value = withVariants;
         writing.value = null;
         fill(texts, null);
@@ -108,6 +120,16 @@ export function useCampaignGeneration() {
             switch (event.type) {
                 case 'audience':
                     audience.value = event;
+                    repair.value = null;
+                    break;
+                case 'repairing':
+                    repair.value = event;
+                    result.value = null;
+                    failure.value = null;
+                    writing.value = null;
+                    fill(texts, null);
+                    fill(textsB, null);
+                    if (event.stage === 'segment') audience.value = null;
                     break;
                 case 'delta':
                     (event.variant === 'b' ? textsB : texts)[event.language][event.field] += event.text;
@@ -118,11 +140,17 @@ export function useCampaignGeneration() {
                     fill(texts, event.draft);
                     fill(textsB, event.draft_b ?? null);
                     result.value = event;
+                    repair.value = null;
                     writing.value = null;
                     break;
                 case 'error':
                     failure.value = event;
+                    repair.value = null;
                     writing.value = null;
+                    if (event.code === 'invalid_output') {
+                        fill(texts, null);
+                        fill(textsB, null);
+                    }
                     break;
             }
         });
@@ -138,6 +166,7 @@ export function useCampaignGeneration() {
         abTest,
         result,
         failure,
+        repair,
         generate,
         cancel: stream.cancel,
     };

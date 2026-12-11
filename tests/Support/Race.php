@@ -19,7 +19,100 @@ use Throwable;
  */
 final class Race
 {
+    public const string MESSAGE_CLAIM_QUERY = '/^(?:update "messages" set "status"|select .* from "messages" .*for update nowait)/i';
+
     private const float WAIT_SECONDS = 10.0;
+
+    /**
+     * Pause each separate process immediately before its first matching SQL statement. Release them together,
+     * optionally after another session changes the data. Unlike run(), this also works with NOWAIT locks: reaching
+     * the query barrier, not waiting for a database lock, proves that all contenders reached the contested step.
+     *
+     * @param  list<Closure(): mixed>  $contenders
+     * @param  (Closure(): void)|null  $whilePaused
+     * @return array{results: list<mixed>, raced: bool}
+     */
+    public static function atQuery(string $pattern, array $contenders, ?Closure $whilePaused = null): array
+    {
+        $default = (string) config('database.default');
+        $go = (string) tempnam(sys_get_temp_dir(), 'race-go');
+        unlink($go);
+        $children = [];
+        $readyFiles = [];
+
+        foreach ($contenders as $index => $contender) {
+            $file = (string) tempnam(sys_get_temp_dir(), 'race-result');
+            $ready = (string) tempnam(sys_get_temp_dir(), 'race-ready');
+            $readyFiles[] = $ready;
+            $pid = pcntl_fork();
+
+            if ($pid === -1) {
+                throw new RuntimeException('pcntl_fork failed');
+            }
+            if ($pid === 0) {
+                self::contend(function () use ($contender, $pattern, $ready, $go): mixed {
+                    $paused = false;
+                    DB::connection()->beforeExecuting(function (string $sql) use ($pattern, $ready, $go, &$paused): void {
+                        if ($paused || preg_match($pattern, $sql) !== 1) {
+                            return;
+                        }
+                        $paused = true;
+                        file_put_contents($ready, 'ready');
+                        $deadline = microtime(true) + self::WAIT_SECONDS;
+                        while (! is_file($go)) {
+                            if (microtime(true) > $deadline) {
+                                throw new RuntimeException('query barrier was not released');
+                            }
+                            usleep(1_000);
+                        }
+                    });
+
+                    return $contender();
+                }, $default, $file);
+            }
+            $children[$index] = [$pid, $file];
+        }
+
+        $ready = false;
+        $error = null;
+        try {
+            $deadline = microtime(true) + self::WAIT_SECONDS;
+            do {
+                clearstatcache();
+                $ready = count(array_filter($readyFiles, fn (string $file): bool => filesize($file) > 0)) === count($contenders);
+                if (! $ready) {
+                    usleep(1_000);
+                }
+            } while (! $ready && microtime(true) < $deadline);
+
+            if ($ready && $whilePaused !== null) {
+                $whilePaused();
+            }
+        } catch (Throwable $exception) {
+            $error = $exception;
+        }
+        file_put_contents($go, 'go');
+
+        $results = [];
+        foreach ($children as [$pid, $file]) {
+            pcntl_waitpid($pid, $status);
+            /** @var array{value: mixed, error: string|null} $outcome */
+            $outcome = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+            unlink($file);
+            if ($outcome['error'] !== null) {
+                $error ??= new RuntimeException("A contender failed: {$outcome['error']}");
+            }
+            $results[] = $outcome['value'];
+        }
+        foreach ([...$readyFiles, $go] as $file) {
+            unlink($file);
+        }
+        if ($error !== null) {
+            throw $error;
+        }
+
+        return ['results' => $results, 'raced' => $ready];
+    }
 
     /**
      * @param  string  $lockSql  e.g. "select id from campaigns where id = ? for update"

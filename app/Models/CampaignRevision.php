@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One saved version of a campaign's texts. Never updated: an edit creates the next number.
+ * One saved version of a campaign's rule and texts. Never updated: an edit creates the next number.
  *
  * The plain columns are the Turkish texts, `en_*` the English ones (DECISIONS.md §26); `b_*` and `b_en_*` the same
  * for variant B of an A/B campaign (§25). A revision saved before languages existed has no English texts: they read
@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $campaign_id
  * @property int $number
+ * @property array<string, mixed> $rule
  * @property string $sms_text
  * @property string $email_subject
  * @property string $email_body
@@ -39,7 +40,7 @@ class CampaignRevision extends Model
     public const null UPDATED_AT = null;
 
     protected $fillable = [
-        'number', 'sms_text', 'email_subject', 'email_body', 'en_sms_text', 'en_email_subject', 'en_email_body',
+        'number', 'rule', 'sms_text', 'email_subject', 'email_body', 'en_sms_text', 'en_email_subject', 'en_email_body',
         'b_sms_text', 'b_email_subject', 'b_email_body', 'b_en_sms_text', 'b_en_email_subject', 'b_en_email_body', 'source',
     ];
 
@@ -75,6 +76,7 @@ class CampaignRevision extends Model
     {
         return [
             'number' => 'integer',
+            'rule' => 'array',
             'source' => RevisionSource::class,
             'created_at' => 'immutable_datetime',
         ];

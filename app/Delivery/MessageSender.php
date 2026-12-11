@@ -6,7 +6,10 @@ use App\Audience\AudienceCounter;
 use App\Enums\Channel;
 use App\Enums\MessageStatus;
 use App\Models\Message;
+use App\Support\TextLength;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
 use LogicException;
@@ -16,14 +19,16 @@ use LogicException;
  * two workers at the same time; every step here is safe to repeat:
  *
  * 1. A message in a final state is left alone, so a repeated or late job changes nothing.
- * 2. One call at a time per message, and never more than `max_attempts` calls. A run claims an attempt by its
+ * 2. One call at a time per message, and never more than `max_attempts` counted sends. Direct send 429s recorded
+ *    durably are excluded from that budget; the claim number always increases. A run claims an attempt by its
  *    number; a run that finds the message being sent by another one, or loses the claim, comes back later instead
  *    of calling beside it. A message being sent by a run that stopped has its last call looked up, not repeated,
  *    once its attempts are used up.
  * 3. Never before the delivery's start (the approval, or the time it was scheduled for), the message's backoff or the
  *    provider's Retry-After, and only with a slot of the channel's shared rate limit.
- * 4. Right before the call, after any wait, the person's current consent and address are checked. If the channel may
- *    no longer be used, or the address is not the approved one, the message is skipped. Nobody is ever added.
+ * 4. After any wait, a short transaction locks the message and recipient and checks current consent and address in
+ *    the claim UPDATE too. An ineligible channel is skipped. Contention defers without spending an attempt. Locks
+ *    are released before HTTP; a consent change after the claim cannot retract a call already being made.
  * 5. The call carries the message's idempotency key: the provider accepts a key once, so a repeated call can never
  *    deliver the message twice. A call without a usable answer is followed by a status lookup by that key.
  * 6. Temporary failures are retried with exponential backoff. A 429, from a call or a lookup, pauses the whole
@@ -95,7 +100,7 @@ final readonly class MessageSender
             return $early;
         }
 
-        if ($message->attempts >= (int) config('delivery.max_attempts')) {
+        if ($message->countedAttempts() >= (int) config('delivery.max_attempts')) {
             return $this->settleLastAttempt($message);
         }
 
@@ -113,25 +118,18 @@ final readonly class MessageSender
             return $wait;
         }
 
-        // Checked after any wait, right before the call: consent or the address may have changed meanwhile.
-        $skip = $this->skipReason($message);
+        $claim = $this->claim($message);
 
-        if ($skip !== null) {
-            // Never sent again; but if an earlier call may have arrived, it is not known to have been skipped.
-            return $this->settle($message->id, $message->attempts, $message->outcome_unknown ? MessageStatus::Unknown : MessageStatus::Skipped, [
-                'skip_reason' => $skip,
-                'last_error' => $message->outcome_unknown ? 'Gönderim durduruldu; önceki denemenin sonucu bilinmiyor.' : $message->last_error,
-            ]);
+        if (! $claim['claimed']) {
+            return $claim['retry_in'];
         }
 
         $attempt = $message->attempts + 1;
-
-        if (! $this->change($message->id, $message->attempts, ['status' => MessageStatus::Sending, 'attempts' => $attempt, 'next_attempt_at' => null])) {
-            // Another run claimed this attempt first and decides; come back in case it stops.
-            return $this->leaseSeconds();
-        }
-
         $answer = $this->provider->send($message);
+
+        if ($answer->kind === ProviderAnswer::RATE_LIMITED) {
+            return $this->rateLimitedSend($message->refresh(), $attempt, $answer);
+        }
 
         if ($answer->kind === ProviderAnswer::NO_ANSWER) {
             // From now on the message cannot be reported as certainly not sent, even if this run stops.
@@ -140,6 +138,101 @@ final readonly class MessageSender
         }
 
         return $this->record($message->refresh(), $attempt, $answer);
+    }
+
+    /**
+     * Claim and eligibility share one transaction. Message then recipient are locked without waiting: no stale
+     * recipient snapshot while a claim waits for another writer, and no rate slot held through a long lock wait.
+     * This transaction ends before provider I/O. Result writes deliberately do not require consent: an accepted
+     * message must still be recorded if consent was withdrawn after the claim.
+     *
+     * @return array{claimed: bool, retry_in: int|null}
+     */
+    private function claim(Message $expected): array
+    {
+        try {
+            return DB::transaction(function () use ($expected): array {
+                $message = Message::query()->whereKey($expected->id)->lock('for update nowait')->first();
+
+                if ($message === null || $message->status->isFinal()) {
+                    return ['claimed' => false, 'retry_in' => null];
+                }
+                if ($message->attempts !== $expected->attempts) {
+                    return ['claimed' => false, 'retry_in' => $this->leaseSeconds()];
+                }
+
+                $skip = $this->skipReason($message);
+                if ($skip !== null) {
+                    // An earlier unanswered call may have arrived: it is not known to have been skipped.
+                    $retry = $this->settle($message->id, $message->attempts, $message->outcome_unknown ? MessageStatus::Unknown : MessageStatus::Skipped, [
+                        'skip_reason' => $skip,
+                        'last_error' => $message->outcome_unknown ? 'Gönderim durduruldu; önceki denemenin sonucu bilinmiyor.' : $message->last_error,
+                    ]);
+
+                    return ['claimed' => false, 'retry_in' => $retry];
+                }
+
+                $sms = $message->channel === Channel::Sms;
+                $claimed = Message::query()
+                    ->whereKey($message->id)
+                    ->where('attempts', $message->attempts)
+                    ->whereNotIn('status', MessageStatus::finalValues())
+                    ->whereExists(function (Builder $query) use ($sms): void {
+                        $query->selectRaw('1')->from('recipients')
+                            ->whereColumn('recipients.id', 'messages.recipient_id')
+                            ->whereRaw($sms ? AudienceCounter::SMS_REACHABLE : AudienceCounter::EMAIL_REACHABLE, [TextLength::blankCharacters()])
+                            ->whereColumn($sms ? 'recipients.phone' : 'recipients.email', 'messages.address');
+                    })
+                    ->update([
+                        'status' => MessageStatus::Sending,
+                        'attempts' => $message->attempts + 1,
+                        'next_attempt_at' => null,
+                        'updated_at' => now(),
+                    ]) > 0;
+
+                return ['claimed' => $claimed, 'retry_in' => $claimed ? null : $this->leaseSeconds()];
+            });
+        } catch (QueryException $exception) {
+            if ($exception->getCode() !== '55P03') {
+                throw $exception;
+            }
+
+            // NOWAIT contention rolled the transaction back; neither attempt counter was changed.
+            return ['claimed' => false, 'retry_in' => 1];
+        }
+    }
+
+    /**
+     * A direct send 429 was not accepted and does not spend a retry. Record that exclusion and its next state in
+     * one conditional write: a crash cannot leave a refunded, still-sending attempt, and a stale/repeated answer
+     * cannot refund another run. The claim number itself never decreases. Lookup 429s do not enter this path:
+     * their preceding unanswered send still counts, because its actual outcome was not learned.
+     */
+    private function rateLimitedSend(Message $message, int $attempt, ProviderAnswer $answer): ?int
+    {
+        $delay = $answer->retryAfterSeconds;
+        $this->limiter->pause($message->channel, $delay);
+        $expired = $this->pastDeadline($message, $delay);
+        $changed = Message::query()
+            ->whereKey($message->id)
+            ->where('attempts', $attempt)
+            ->where('status', MessageStatus::Sending)
+            ->update([
+                'rate_limited_attempts' => DB::raw('rate_limited_attempts + 1'),
+                'status' => $expired ? $this->unsent($message) : MessageStatus::Retrying,
+                'last_error' => $expired
+                    ? "{$answer->error} Sonraki deneme {$delay} sn sonra olabilirdi; gönderim süresi o zamana kadar doluyor."
+                    : $answer->error,
+                'next_attempt_at' => $expired ? null : self::after($delay),
+                'finished_at' => $expired ? now() : null,
+                'updated_at' => now(),
+            ]) > 0;
+
+        if (! $changed) {
+            return $this->leaseSeconds();
+        }
+
+        return $expired ? null : $delay;
     }
 
     /**
@@ -238,7 +331,7 @@ final readonly class MessageSender
         }
 
         return $this->settle($message->id, $message->attempts, $this->unsent($message), [
-            'last_error' => "{$message->attempts} denemeden sonra: son denemenin sonucu öğrenilemedi. Durum sorgusu: {$lookup->error}",
+            'last_error' => "{$message->countedAttempts()} denemeden sonra: son denemenin sonucu öğrenilemedi. Durum sorgusu: {$lookup->error}",
         ]);
     }
 
@@ -262,11 +355,13 @@ final readonly class MessageSender
             return $this->settle($message->id, $attempt, $status, ['last_error' => $answer->error, 'outcome_unknown' => $unknown]);
         }
 
-        if ($attempt >= (int) config('delivery.max_attempts')) {
-            return $this->settle($message->id, $attempt, $status, ['last_error' => "{$attempt} denemeden sonra: {$answer->error}", 'outcome_unknown' => $unknown]);
+        $countedAttempts = $message->countedAttempts();
+
+        if ($countedAttempts >= (int) config('delivery.max_attempts')) {
+            return $this->settle($message->id, $attempt, $status, ['last_error' => "{$countedAttempts} denemeden sonra: {$answer->error}", 'outcome_unknown' => $unknown]);
         }
 
-        $delay = $answer->kind === ProviderAnswer::RATE_LIMITED ? $answer->retryAfterSeconds : self::backoff($attempt);
+        $delay = $answer->kind === ProviderAnswer::RATE_LIMITED ? $answer->retryAfterSeconds : self::backoff($countedAttempts);
 
         if ($this->pastDeadline($message, $delay)) {
             return $this->settle($message->id, $attempt, $status, [
@@ -295,13 +390,15 @@ final readonly class MessageSender
         return random_int((int) ceil($ceiling / 2), max(1, $ceiling));
     }
 
+    /** Called only inside claim(), with the message already locked. */
     private function skipReason(Message $message): ?string
     {
         $sms = $message->channel === Channel::Sms;
         $row = DB::table('recipients')
             ->where('id', $message->recipient_id)
             ->select([$sms ? 'sms_consent as consent' : 'email_consent as consent', $sms ? 'phone as address' : 'email as address'])
-            ->selectRaw(($sms ? AudienceCounter::SMS_REACHABLE : AudienceCounter::EMAIL_REACHABLE).' as reachable')
+            ->selectRaw(($sms ? AudienceCounter::SMS_REACHABLE : AudienceCounter::EMAIL_REACHABLE).' as reachable', [TextLength::blankCharacters()])
+            ->lock('for update nowait')
             ->first();
 
         return match (true) {

@@ -1,0 +1,504 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /workspace
+
+
+● Aşama 6 bitti. Her şey çalışıyor ve testler yeşil; commit atmadım.
+
+  Kararlar
+
+  Verdiğin kararları DECISIONS §15'e gerekçeleriyle yazdım, REQUIREMENTS'taki
+  öneri satırlarını da güncelledim (Ö-02, 05, 24, 26, 27 karara bağlandı; Ö-04
+  ve Ö-06 kısmen). ACCEPTANCE'ta iki senaryoyu kararına göre değiştirdim: KT-5
+  artık yedek metin kullanmıyor, eksik alanı ve kişi sayısını gösteriyor.
+  AI-6'da da bilinmeyen değişken artık kesin olarak reddediliyor.
+
+  Nasıl çalışıyor
+
+  - Tek akış, iki çağrı: Önce modelden kitle kuralı istenir, backend doğrular ve
+    kitleyi sayar; sayılar ekrana gelir. İçerik çağrısı ancak bundan sonra
+    yapılır. Desteklenmeyen istekte ya da geçersiz kuralda içerik çağrısı
+    yapılmıyor; sahte servisin logu da bunu gösteriyor.
+  - Mock: 3 örnek brief'i ve "30 yaş üstü" örneğini tanıyor. Her brief'in kendi
+    kuralı ve taslağı var. Başka her brief için "Bu sahte model yalnızca
+    README'deki örnek brief'leri tanır" diyor. Eşleşme birebir metin üzerinden
+    yapılıyor; örneğe bir kelime eklenirse tanınmıyor, böylece fazladan bir
+    koşul sessizce atlanamıyor. Hata durumlarını elle denemek için #drop,
+    #too-long gibi işaretler README'de.
+  - Karakter sayımı: Ekran ve backend aynı 12 örnek üzerinden test ediliyor;
+    Türkçe harfler, ten renkli emoji, aile emojisi, bayrak ve CRLF dahil. Chrome
+    da hepsini aynı sayıyor.
+  - Sınır kontrolü: Son kontrol backend'de. Değerler her alıcı için
+    yerleştirilip ölçülüyor. Canlı veride #too-long denemesi "162 karakter, 171
+    alıcının 7'sinde aşıyor" sonucunu verdi.
+  - Boş değer: Hata vermiyor. Ekranda örneğin "SMS: 1 alıcıda {{first_name}}
+    boş; mesajda boş kalacak" yazıyor. Bunu geliştirme veritabanında bir
+    alıcının adını geçici olarak boşaltarak gördüm, sonra adı geri yükledim.
+  - Eski yanıtın yeniyi bozması: Aşama 3'teki composable'da bu hata vardı,
+    düzelttim. Yeni üretim öncekini iptal ediyor ve önceki üretimden gelen
+    hiçbir şeyi işlemiyor.
+
+  Kanıt (2026-12-02)
+
+  - make check yeşil: 79 PHPUnit testi ve 16 Vitest testi geçti; Pint, ESLint,
+    Prettier, Larastan ve vue-tsc temiz. Testlerde key yok ve ağa çıkılmıyor.
+  - Testlerin hatayı yakaladığını denedim: Karakter sayımını mb_strlen'e
+    çevirince 6 test kırmızıya döndü. Composable'daki iki korumadan herhangi
+    biri kaldırılınca da ilgili test başarısız oldu.
+  - Canlı uygulamada örnek brief: Kitle 580 ms'de geldi (258 / 244 / 171 / 204,
+    Aşama 5 ile aynı), ilk metin 1,25 sn'de, tamamlanma 4,5 sn'de. Diğer
+    örnekler ve 6 hata işareti beklenen sonuçla bitti.
+  - Tarayıcı kontrolü (headless Chrome): node tests/Browser/generation-check.mjs
+    ile 14 kontrolün hepsi geçti. Kapsadığı durumlar: akış, desteklenmeyen
+    istek, kopan bağlantı, art arda iki üretim, iptal ve akış sırasında sayfa
+    yenileme.
+    - İlk çalıştırmada "art arda üretim" kontrolü başarısız oldu. Sebep uygulama
+      değil, benim betiğimdi: tıklamadan hemen önceki anı da sayıyordu. Sınırı
+      tıklama anına bağlayıp düzelttim.
+  - ACCEPTANCE: AI-2, AI-3, AI-5, AI-6, AI-9 ve TK-3 ✅. Gerçek Claude ya da
+    sonraki aşamalara bağlı olan senaryolar hâlâ ⬜.
+
+  Bilmen gerekenler
+
+  - Benim seçtiğim ayrıntılar (DECISIONS'ta "Claude" kararı olarak duruyor):
+    - İki model çağrısı tek bir NDJSON akışı içinde yapılıyor.
+    - Hata olayları tek tür: error. Türü code alanı söylüyor: unsupported,
+      invalid_output, incomplete ya da unavailable.
+    - Brief en fazla 2.000 karakter.
+
+    Farklı istersen değiştiririm.
+  - Kural hatası mesajları: Kuralın kendisi geçersiz olduğunda ayrıntı satırları
+    hâlâ Laravel'in İngilizce mesajları (ör. "The selected
+    rule.conditions.3.type is invalid."); Türkçe bir başlığın altında görünüyor.
+    Ö-28'de çevrilebilir.
+  - Ekrandaki sayaç: Akış sırasında şablonun kendi uzunluğunu gösteriyor.
+    "Değerler yerleşince en uzun" bilgisi üretim bitince backend'den geliyor.
+  - Aşama 3'ün deney sayfası, endpoint'i ve tarayıcı betiği kaldırıldı. Vitest
+    dev bağımlılığı olarak eklendi; make test artık ikisini birden çalıştırıyor.
+
+  Commit ve push atayım mı?
+
+  Hatırlatma: Aşama bitti. /export ile bu oturumu dışa aktarmayı unutma. Dosya
+  ai-sessions/ altına 02-...txt adıyla, hassas bilgiler temizlenerek konacak,
+  ardından ai-sessions/README.md'deki Kayıtlar tablosuna eklenecek.
+
+✻ Worked for 34m 58s · done Tuesday, Dec 1, 9:20 PM
+
+※ recap: Aşama 6 tamamlandı: brief'ten önce kitle, sonra akan SMS/e-posta taslakları mock LLM ile çalışıyor, tüm testler ve tarayıcı kontrolü yeşil. Sıradaki adım senin onayınla commit ve push, ardından `/export`. (turn off recaps in /config)
+  ⎿  Read docker/fake-anthropic/server.mjs (128 lines)
+  ⎿  Read tests/Browser/generation-check.mjs (249 lines)
+  ⎿  Read app/Generation/ModelJson.php (97 lines)
+  ⎿  Read app/Generation/StreamedJsonFields.php (243 lines)
+  ⎿  Read app/Generation/Claude.php (172 lines)
+  ⎿  Skills restored (claude-api)
+
+∷ Compacted while idle, before the prompt cache expired · turn off with 
+  "idleCompaction": false in settings.json
+
+❯ Tamamdır süper bir build alıp bana localhost portu ver bir bakayım mock modda 
+  kalabilir mevcut verileri falan silme                                         
+
+  Ran 1 shell command (ctrl+o to expand)
+  ⎿  1 agent type available
+
+● Önce veritabanındaki mevcut kayıt sayılarını alıyorum, build'den sonra
+  karşılaştıracağım.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Konteynerlerin son kodu okuduğundan emin olmak için servisleri yeniden
+  başlatıp kısa bir duman testi yapıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Build tamam, uygulama mock modda çalışıyor: http://localhost:8000
+
+  - Veriler: Hiçbir şey silinmedi. Build'den önce ve sonra veritabanında aynı
+    sayılar var: 3000 alıcı, 6402 olay, 6 migration. Sadece arayüz yeniden
+    derlendi ve servisler yeniden başlatıldı.
+  - Mock mod: Gerçek Claude'a istek gitmiyor; her şey yerel sahte servise
+    gidiyor.
+  - Kontrol: Örnek brief'i API'den gönderdim. Kitle 258 / 244 / 171 / 204 geldi,
+    metin 34 parça halinde aktı ve üretim done ile bitti.
+
+  Denemek için şu brief'leri kopyalayıp yapıştırabilirsin. Mock yalnızca bu
+  metinleri birebir tanır; başka bir şey yazarsan "bu isteği desteklemiyorum"
+  der.
+
+  ┌─────────────────────────────────────────────────┬───────────────────────┐
+  │                      Brief                      │       Beklenen        │
+  ├─────────────────────────────────────────────────┼───────────────────────┤
+  │ Son 30 günde sepetine ürün ekleyip alışveriş    │                       │
+  │ yapmayan İstanbul'daki kullanıcılara %30        │ Kitle, ardından SMS   │
+  │ indirim hatırlatması gönder. Samimi ama kısa    │ ve e-posta            │
+  │ olsun.                                          │                       │
+  ├─────────────────────────────────────────────────┼───────────────────────┤
+  │ Son 14 günde sepetine ürün ekleyip alışveriş    │ Kitle, ardından SMS   │
+  │ yapmayan Ankara'daki kullanıcılara ücretsiz     │ ve e-posta            │
+  │ kargo hatırlatması gönder.                      │                       │
+  ├─────────────────────────────────────────────────┼───────────────────────┤
+  │ Son 7 günde alışveriş yapan kullanıcılara       │ Kitle, ardından SMS   │
+  │ teşekkür mesajı gönder.                         │ ve e-posta            │
+  ├─────────────────────────────────────────────────┼───────────────────────┤
+  │ İstanbul'da yaşayan 30 yaş üstü kullanıcılara   │ Desteklenmiyor        │
+  │ yeni sezon indirimini duyur.                    │ hatası; içerik        │
+  │                                                 │ üretilmez             │
+  └─────────────────────────────────────────────────┴───────────────────────┘
+
+  Hata durumlarını görmek için örnek brief'lerden birinin sonuna boşlukla şu
+  işaretlerden birini ekleyebilirsin:
+
+  ┌───────────────────┬───────────────────────────────────────┐
+  │      İşaret       │                Ne olur                │
+  ├───────────────────┼───────────────────────────────────────┤
+  │ #drop             │ Bağlantı yarıda kopar                 │
+  ├───────────────────┼───────────────────────────────────────┤
+  │ #max-tokens       │ Model uzunluk sınırında durur         │
+  ├───────────────────┼───────────────────────────────────────┤
+  │ #too-long         │ SMS 160 karakteri aşar                │
+  ├───────────────────┼───────────────────────────────────────┤
+  │ #unknown-variable │ Taslakta bilinmeyen bir değişken olur │
+  ├───────────────────┼───────────────────────────────────────┤
+  │ #invalid-draft    │ Taslak bozuk gelir                    │
+  ├───────────────────┼───────────────────────────────────────┤
+  │ #invalid-rule     │ Kural geçersiz olur                   │
+  └───────────────────┴───────────────────────────────────────┘
+
+  Hepsi hata olarak görünmeli; hiçbiri "Tamamlandı" demez.
+
+  Aşama 6 hâlâ commit edilmedi. Baktıktan sonra commit ve push atayım mı,
+  söylemen yeterli. Oturum biterken /export almayı da unutma.
+
+✻ Worked for 48s · done Wednesday, Dec 2, 8:28 AM
+
+❯ Tamamdır güzel UI UX hENÜZ İyi değil de onu sonra halledeceğiz. şimdi aşama 6 
+  yı commitle pushla sonra aşama 7 ye geç. Taslak kaydedilsin syfa yenilenince  
+  falan kaynbolmasın sms eposta düzenleyip örnek alıcıyla önizleyebileyim.      
+  Onay görüğüm kitleye ve son kaydedilmiş metne ait olsun. Yarım veya geçersiz  
+  taslak kaydedilmemiş değişiklik ve ulaşılabilir alıcı yokken onay verilmesin. 
+  iki sekme birbirinin değişikliğini ezmesin falan bu ve bu tarz edge caselere  
+  dikkat et. Uygulama localhosttan erişilsin başka site kayıt onay işlemi       
+  başlatamasın. Önce yapıyı kısaca anlat sonra uygula test ve tarayıcıda akışı  
+  dene kararları ve sonuçları belgelere yaz aşama bitince dur                   
+
+● Önce Aşama 6'yı commit edip push'luyorum, sonra Aşama 7'nin plan ve kabul
+  maddelerini okuyacağım.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Aşama 6 push'landı (fb4301b). Şimdi Aşama 7'nin kapsamını ve açık önerilerini
+  okuyorum.
+
+  Searched for 4 patterns, ran 2 shell commands (ctrl+o to expand)
+
+● Aşama 6 push'landı (fb4301b). Şu an Aşama 7 için mevcut kodu okuyorum (üretim
+  ekranı, kitle sınıfları, migration'lar). Ardından yapıyı kısaca anlatıp
+  uygulamaya geçeceğim.
+
+  Read 2 files, listed 1 directory, ran 4 shell commands (ctrl+o to expand)
+
+● Mevcut kodu okudum. Uygulamaya geçmeden önce Aşama 7'nin yapısı kısaca şöyle:
+
+  Veri
+  - campaigns: brief, doğrulanmış kitle kuralı, durum (draft / approved), güncel
+    revizyon numarası, onaylanan revizyon ve onay zamanı. Kural kampanya
+    oluşturulduktan sonra değişmez.
+  - campaign_revisions: her kayıt yeni bir revizyon olur (SMS, konu, gövde;
+    kaynağı model ya da düzenleme). Eski revizyonlar değişmez.
+
+  Kayıt ve yenileme
+  - Üretim done ile bittiğinde sunucu kampanyayı revizyon 1 olarak kaydeder.
+    done olayı kampanya numarasını taşır ve ekran /campaigns/12 adresine geçer;
+    bunun için Vue Router ekleniyor.
+  - Sayfa yenilenince aynı kampanya açılır. Ana sayfada son kampanyalar
+    listelenir.
+  - Yarım kalan ya da geçersiz bir üretim hiç kaydedilmez.
+
+  Düzenleme ve önizleme
+  - Kayıt isteği base_revision ile gelir: "revizyon 2'nin üzerine kaydediyorum".
+    - Sunucu üretimdeki kontrollerin aynısını yapar: değişkenler; değerler
+      yerleşince 160 / 80 sınırı; boş metin. Hata olursa alan bazında 422 döner.
+    - Bu arada başka bir sekme kaydetmişse 409 döner ve güncel hal gösterilir;
+      sessizce üzerine yazılmaz.
+    - Kampanya satırı kilitlenir (SELECT … FOR UPDATE).
+  - Önizlemede kitleden bir örnek alıcı seçilir. Düzenleyicideki metin,
+    gönderimde de kullanılacak aynı sunucu fonksiyonuyla doldurulur. Sınır ve
+    eksik değer kontrolleri de düzenleme sırasında canlı gelir.
+
+  Onay
+  - Onay isteği {revision} ile gelir. Sunucu şu şartların hepsini kilit altında
+    kontrol eder:
+    - kampanya taslak durumunda;
+    - istenen revizyon en son kaydedilen revizyon;
+    - taslak bugünkü verilerle kontrolden geçiyor;
+    - en az bir ulaşılabilir alıcı var.
+  - İkinci bir onay isteği "zaten onaylandı" (409) alır. Onaydan sonra düzenleme
+    reddedilir.
+  - Ekranda onay düğmesi şu durumlarda kapalıdır ve nedenini yazar:
+    kaydedilmemiş değişiklik var, kayıt sürüyor, taslak geçersiz ya da
+    ulaşılabilir alıcı yok.
+
+  Erişim
+  - Docker portu yalnızca 127.0.0.1'e bağlanır.
+  - API'deki yazma isteklerinde üç kontrol var:
+    - Origin yalnızca http://localhost:8000 ya da http://127.0.0.1:8000
+      olabilir; tarayıcı isteği başka siteden geldiğini bildirirse
+      (Sec-Fetch-Site) istek reddedilir.
+    - Gövde JSON olmalı; böylece başka bir site düz bir HTML formuyla onay
+      gönderemez.
+    - Host kontrolü yapılır (DNS rebinding'e karşı).
+  - Giriş sistemi yok; tek pazarlamacı varsayılıyor (Ö-18).
+
+  Test
+  - Feature testler.
+  - Gerçek eşzamanlılık testi: iki ayrı süreç aynı anda onaylar ya da kaydeder;
+    yalnızca biri geçmeli.
+  - Vitest.
+  - Tarayıcı betiği: yenileme, iki sekme, başka bir origin'den form ve fetch
+    denemesi.
+
+  Şimdi uyguluyorum. İlk adım migration'lar ve model'ler.
+
+  Listed 1 directory (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Migration'lar ve model'ler yazıldı, taslak kontrolü artık sorunları alan
+  bazında veriyor. Şimdi kayıt, onay ve önizleme servislerini, ardından
+  endpoint'leri yazıyorum.
+  Ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Servisler ve endpoint'ler hazır. Şimdi başka sitelerden gelen yazma
+  isteklerini engelleyen middleware'i ve route'ları ekliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Backend derleniyor; mevcut 79 test geçiyor. Şimdi düzenleme, onay ve önizleme
+  için feature testleri yazıyorum.
+
+● Testte gerçek bir hata çıktı: telefonu olmayan kişide "ulaşılabilir mi" NULL
+  dönüyor ve PostgreSQL azalan sıralamada NULL'u başa koyuyor. Sıralamayı
+  düzeltmeye başlıyorum. · summary
+
+● Şimdi başka sitelerden gelen istekleri engelleyen middleware için test
+  yazıyorum.
+
+● Origin testleri geçti (17/17). Şimdi gerçek eşzamanlılık testini yazıyorum:
+  iki ayrı süreç aynı kampanyayı aynı anda onaylamaya ya da kaydetmeye
+  çalışacak.
+● İki eşzamanlılık testi de geçti. Testin hatayı gerçekten yakaladığını görmek
+  için satır kilidini geçici olarak kaldırıp testi yeniden çalıştırıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Kilit kaldırılınca iki test başarısız oldu; kilit geri yüklendi. Şimdi tüm PHP
+  test paketini çalıştırarak testlerin birbirini etkileyip etkilemediğini
+  kontrol edeceğim. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Backend tamam: 110 test geçiyor, Larastan temiz. Şimdi arayüze geçiyorum; önce
+  Vue Router'ı kuruyorum.
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● Vue Router 5 kuruldu; API'si önceki sürümle aynı. Şimdi arayüz katmanını
+  yazıyorum: API yardımcısı, tipler ve düzenleyici durum mantığı.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Arayüz yazıldı; tip kontrolü ve lint temiz. Şimdi düzenleyici mantığı için
+  Vitest testlerini yazıyorum.
+
+● Vitest testleri 21/21 geçti; port değişikliği nedeniyle arayüzü derleyip
+  konteynerleri yeniden oluşturuyorum. Yeni migration yalnızca tablo ekliyor,
+  mevcut veriye dokunmaz. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Veriler yerinde (3000 alıcı, 6402 olay), migration sayısı 7 oldu ve uygulama
+  artık yalnızca 127.0.0.1'de dinliyor. Tarayıcı betiğinden önce akışı curl ile
+  deniyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● API akışı ve reddetmeler curl ile doğrulandı. Ortak CDP kodunu ayrı bir modüle
+  taşıyıp Aşama 6 betiğini uyarlıyor, Aşama 7 için yeni bir betik ekliyorum. 
+  · summary
+  Ran 1 shell command (ctrl+o to expand)
+
+● Aşama 6 tarayıcı betiği 15/15 geçti; şimdi Aşama 7 betiğini yazıyorum. 
+  · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Hataların kökü tek: "geçersiz" dediğim SMS aslında sınırın içindeydi, 150 ş
+  bile 160 karakteri aşmıyordu. Şimdi test metnini gerçekten sınırı aşacak
+  şekilde düzeltiyorum. · summary
+
+● Aşama 7 tarayıcı betiği 16/16 geçti. Saldırı sayfalarından uygulamaya ulaşan
+  isteklerin gerçekte ne olduğunu loglardan kontrol ediyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Tüm istekler sunucuya ulaştı ve reddedildi; JSON POST tarayıcıda durdu. Şimdi
+  make check ile tüm kontrolleri çalıştırıyorum. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● make check yeşil: 110 PHPUnit ve 21 Vitest testi geçti; lint, format, Larastan
+  ve vue-tsc temiz. Ön yüz testlerinin de hatayı gerçekten yakaladığını iki
+  geçici bozmayla deniyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● İki bozma da yakalandı ve dosya geri yüklendi; Vitest yine 21/21. Kod tarafı
+  bitti. Şimdi kararları ve sonuçları belgelere yazıyorum; önce belgelerin
+  ilgili bölümlerini okuyorum.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Belgeleri güncelliyorum: ACCEPTANCE ve REQUIREMENTS yazıldı. Sırada DECISIONS
+  §16, PLAN kanıtları, README ve CLAUDE.md var.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Neredeyse bitti: DECISIONS, PLAN, ACCEPTANCE ve REQUIREMENTS güncellendi.
+  Şimdi README ve CLAUDE.md'yi güncelliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Belge tutarlılık kontrolü bir uyumsuzluk buldu: Ö-20 artık Aşama 7'de karara
+  bağlandığı halde REQUIREMENTS'ta aşaması hâlâ "7 – 13" yazıyor. Düzeltiyorum.
+
+● Belgeler tutarlı. Son olarak, kontroller sırasında geliştirme veritabanında
+  oluşan kampanyaları sayıyorum; sana doğru bilgi vermek için.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Aşama 7 bitti ve uygulama http://localhost:8000 adresinde çalışıyor. Commit
+  atmadım. Aşama 6 ise commit edilip push'landı (fb4301b).
+
+  Ne yapıldı
+
+  - Kayıt: Üretim başarıyla bitince taslak kampanya olarak kaydediliyor ve ekran
+    /campaigns/12 gibi kendi adresine geçiyor. Sayfa yenilenince aynı kampanya
+    açılıyor; ana sayfada son kampanyalar listeleniyor. Yarıda kalan ya da
+    hatalı üretim hiçbir şey kaydetmiyor.
+  - Düzenleme: Her kayıt yeni bir revizyon oluyor ve eski revizyonlar
+    değişmiyor. Sunucu üretimdeki kontrollerin aynısını yapıyor (değişkenler,
+    değerler yerleşince 160 / 80, boş metin); hata olursa alanın altında
+    gösteriliyor.
+  - Önizleme: Kitleden bir kişi seçiliyor. Düzenleyicideki metin, kaydedilmemiş
+    olsa da, gönderimde kullanılacak kodla o kişinin değerleriyle dolduruluyor.
+    Karakter sayaçları yazarken güncelleniyor.
+  - Onay: Yalnızca son kaydedilmiş revizyona veriliyor. Şu durumlarda kapalı ve
+    nedeni yazıyor: kaydedilmemiş değişiklik, çakışma, geçersiz taslak,
+    ulaşılabilir alıcı yok, işlem sürüyor. Sunucu aynı şartları ayrıca kontrol
+    ediyor. İkinci onay "zaten onaylandı" alıyor ve onaydan sonra metinler
+    kilitleniyor.
+  - İki sekme: Biri arada kaydettiyse ötekinin kaydı reddediliyor; hiçbir şeyin
+    üzerine yazılmıyor. Kaydedemeyen sekmede kullanıcının metni duruyor; "güncel
+    hali yükle" ya da "benim metnimle devam et" seçilebiliyor.
+  - Erişim: Uygulama artık yalnızca 127.0.0.1'de dinliyor. API başka origin'den
+    gelen, kendini başka site olarak bildiren ya da gövdesi JSON olmayan yazma
+    isteklerini reddediyor; yabancı host adını da kabul etmiyor.
+
+  Kanıt (2026-12-02)
+
+  - make check yeşil: 110 PHPUnit testi ve 21 Vitest testi geçti; Pint, ESLint,
+    Prettier, Larastan ve vue-tsc temiz.
+  - Gerçek eşzamanlılık testi: İki ayrı süreç aynı kampanyayı aynı anda
+    onaylıyor ya da kaydediyor; yalnızca biri geçiyor. Satır kilidini geçici
+    olarak kaldırınca iki onay da geçti ve test başarısız oldu, yani test hatayı
+    gerçekten yakalıyor.
+  - Tarayıcı, Aşama 7 betiği (16/16 geçti): yenileme, düzenleme, önizleme, 160'ı
+    aşan SMS, iki sekme, çift tık ve başka origin'lerden form ve fetch ile
+    saldırı denemesi. Saldırı istekleri sunucuya ulaştı, reddedildi ve kampanya
+    taslak kaldı.
+  - Tarayıcı, Aşama 6 betiği (15/15 geçti): yeni akışa uyarlandı.
+  - ACCEPTANCE: AK-3, AK-4, KT-6, ON-1, ON-2, ON-4, ON-5 ve ON-8 ✅. AK-5, ON-3,
+    ON-6 ve TK-9'un bu aşamaya düşen kısmı doğrulandı; kalanları Aşama 8 ve
+    13'te.
+
+  Bilmen gerekenler
+
+  - Benim verdiğim kararlar: Veri modeli, endpoint'ler, kaydın sunucuda done
+    anında yapılması, Vue Router'ın eklenmesi ve giriş sistemi olmaması. Hepsi
+    DECISIONS §16'da "Claude" kararı olarak duruyor; uygun bulmadığın varsa
+    değiştiririm.
+  - "Gördüğüm kitle" yorumu: Kural kampanya kaydedildikten sonra değişmiyor ve
+    onay bu kurala bağlanıyor. Sayılar onay anında yeniden hesaplanıyor, ama
+    ekranda gördüğün sayılarla karşılaştırılmıyor. Arada sayı değişirse onayın
+    reddedilmesini istersen ekleyebilirim.
+  - Testlerin bulduğu hata: Telefonu olmayan kişi önizleme listesinde başa
+    çıkıyordu; düzelttim.
+  - Aşama 6'dan kalan iki eksik: PLAN'daki özet tabloda Aşama 6 hâlâ ⬜
+    görünüyordu, ACCEPTANCE'ta da eski bir cümle kalmıştı. İkisini de düzelttim.
+    Bu belgeler Aşama 6 commit'inde hatalı haliyle gitti.
+  - Kontrollerden kalan kampanyalar: Denemeler geliştirme veritabanında 7
+    kampanya oluşturdu, ikisi onaylı. Senin verine dokunmadım (3000 alıcı ve
+    6402 olay aynı); bu kampanyaları da silmedim, listede görünüyorlar.
+  - Onay henüz bir şey göndermiyor; gönderim Aşama 8'de.
+
+  Aşama 7'yi commit edip push'layayım mı?
+
+  Hatırlatma: Aşama bitti. /export ile oturumu dışa aktarmayı unutma. Dosya
+  hassas bilgiler temizlenerek ai-sessions/ altına konacak, ardından
+  ai-sessions/README.md'deki Kayıtlar tablosuna eklenecek.
+
+✻ Brewed for 28m 5s · done Wednesday, Dec 2, 9:01 AM
+
+※ recap: Smart Campaign Composer'da Aşama 7 (taslak kaydı, düzenleme, önizleme, onay) bitti ve tüm testler geçti; uygulama http://localhost:8000'de çalışıyor. Sıradaki adım: Aşama 7'yi commit edip push'lamam için onayını bekliyorum, ardından `/export` almayı unutma. (turn off recaps in /config)
+
+❯ /model 
+  ⎿  Kept model as Opus 5.5
+
+❯ /effort                                                                       
+  ⎿  Cancelled
+
+❯ Tamam kapatmadan şu kitle işinim düzeltelim Onay ekranda incelediğim          
+  alıcılara ve kanallarına bağlı olsun Arada alıcılar kanal izinleri veya       
+  önizlemeyi falan etkileye bilgiler değişirse sessizce onaylamak gibi bişey    
+  yapma güncel hali gösterip yeniden incelememi iste Onaylanan kitleyi de sakla 
+  gönderim aşamasında buna bağlanacğız. sadece kişi sayısını karşılaştırmak     
+  yeterli değil sayı aynı kalırken kişiler de değişmiş olabilir onu da test et  
+  Güncel kitleyi inceleyince tekrar onay verebildiğimi de doğrula               
+
+∷ This session is on auto, which now autocompacts near 400k tokens 
+  instead of 1m to lower the cost of long sessions. To opt out, run 
+  /autocompact 1m.
+
+● Önce yapıyı netleştireyim, sonra uyguluyorum.
+
+  - Kitle sürümü: Kampanyanın kitlesindeki herkes için gönderimi ya da metni
+    etkileyen bilgilerden bir özet (hash) hesaplanıyor: kişi, SMS ve e-posta
+    ulaşılabilirliği, gönderilecek adres, ad, soyad ve şehir. Ekran bu sürümü
+    gösterdiği kitleyle birlikte alır ve onay isteğinde geri gönderir. Sürüm
+    farklıysa onay 409 ile reddedilir. Sayılar aynı kalsa bile kişiler
+    değiştiyse sürüm de değişir.
+  - Ne değişti: Gösterilen her kitle sürümü saklanıyor. Değişiklik olursa ekran,
+    incelenen sürümle güncel kitle arasındaki farkı gösterir: eklenen, çıkan ve
+    bilgisi değişen kişiler. Onay, "güncel kitleyi inceledim" denene kadar
+    kapalı kalır; bu ayrı bir düğme olduğu için çift tık güncel kitleyi görmeden
+    onaylayamaz.
+  - Onaylanan kitle: Onay anındaki kitle kişi kişi saklanır ve kampanyaya
+    bağlanır; Aşama 8'de gönderim buna bağlanacak. Gönderim anında izin yeniden
+    kontrol edilecek mi sorusu (Ö-14) Aşama 8'e kalıyor.
+
+  Değiştireceğim dosyaları okuyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Şimdi kitle sürümünü ve saklanan kitle anlarını yazıyorum.

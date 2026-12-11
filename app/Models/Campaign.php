@@ -62,11 +62,11 @@ class Campaign extends Model
     }
 
     /**
-     * The stored rule, validated again on the way out like any other rule input.
+     * The latest revision owns the rule. The legacy campaigns.rule column is only a compatibility mirror.
      */
     public function segmentRule(): SegmentRule
     {
-        return SegmentRule::fromArray($this->rule);
+        return SegmentRule::fromStoredArray($this->currentRevision()->rule);
     }
 
     public function isApproved(): bool

@@ -5,15 +5,17 @@ import {
     approvalBlockers,
     approvalOutcome,
     audienceChanged,
+    copyRule,
     copyTexts,
     hasConflict,
     isDirty,
     receive,
     reviewAudience,
+    sameRule,
     type EditorState,
 } from '@/lib/campaignEditor';
 import { responseOrder } from '@/lib/responseOrder';
-import type { Campaign, Preview, Texts } from '@/types/campaign';
+import type { ApprovalContext, Campaign, Preview, SegmentRule, Texts } from '@/types/campaign';
 
 export interface Notice {
     /** `info`: neither success nor failure, e.g. an approval whose outcome is not known yet. */
@@ -42,8 +44,27 @@ export function useCampaign(id: number) {
     const previewRecipient = ref<number | null>(null);
     const preview = ref<Preview | null>(null);
     const previewError = ref<string | null>(null);
+    const previewErrors = ref<Record<string, string[]>>({});
+    const previewBusy = ref(false);
 
     const dirty = computed(() => editor.value !== null && isDirty(editor.value));
+    // Compare with the current saved rule, including when another tab changed it during a local text edit.
+    // Never label the new saved audience as the audience of the old rule still in the editor.
+    const ruleDirty = computed(
+        () =>
+            editor.value !== null &&
+            campaign.value !== null &&
+            !sameRule(editor.value.rule, campaign.value.revision.rule),
+    );
+    const displayedAudience = computed(() =>
+        ruleDirty.value ? (preview.value?.audience ?? null) : (campaign.value?.audience ?? null),
+    );
+    const samples = computed(() =>
+        ruleDirty.value ? (preview.value?.samples ?? []) : (campaign.value?.samples ?? []),
+    );
+    const displayedSplit = computed(() =>
+        ruleDirty.value ? (preview.value?.split ?? null) : (campaign.value?.split ?? null),
+    );
     const conflict = computed(
         () => editor.value !== null && campaign.value !== null && hasConflict(editor.value, campaign.value),
     );
@@ -87,7 +108,10 @@ export function useCampaign(id: number) {
             settleDoubt(latest, approvalInDoubt);
         }
         editor.value = receive(editor.value, latest);
-        if (previewRecipient.value === null || !latest.samples.some((member) => member.id === previewRecipient.value)) {
+        if (
+            !ruleDirty.value &&
+            (previewRecipient.value === null || !latest.samples.some((member) => member.id === previewRecipient.value))
+        ) {
             previewRecipient.value = latest.samples[0]?.id ?? null;
         }
 
@@ -133,6 +157,7 @@ export function useCampaign(id: number) {
         const ticket = order.issue();
         const result = await api<Campaign>('POST', `/api/campaigns/${id}/revisions`, {
             base_revision: editor.value.baseRevision,
+            rule: copyRule(editor.value.rule),
             ...editor.value.texts,
             ...(editor.value.textsB === null ? {} : { b: editor.value.textsB }),
         });
@@ -161,12 +186,13 @@ export function useCampaign(id: number) {
         notice.value = { kind: result.status === 409 ? 'warning' : 'error', message: result.error.message };
     }
 
-    /** Keeps the texts on screen and makes the latest revision their base, so the next save replaces it. */
+    /** Keeps the rule and texts on screen and makes the latest revision their base for the next save. */
     function keepMine(): void {
         if (editor.value !== null && campaign.value !== null) {
             editor.value = {
                 ...editor.value,
                 baseRevision: campaign.value.revision.number,
+                baseRule: copyRule(campaign.value.revision.rule),
                 baseTexts: copyTexts(campaign.value.revision),
                 baseTextsB: campaign.value.revision.b === null ? null : copyTexts(campaign.value.revision.b),
             };
@@ -174,7 +200,7 @@ export function useCampaign(id: number) {
         }
     }
 
-    /** Drops the unsaved texts and shows the latest saved revision. */
+    /** Drops the unsaved rule and texts and shows the latest saved revision. */
     function discard(): void {
         if (campaign.value !== null) {
             editor.value = adopt(editor.value, campaign.value);
@@ -185,19 +211,29 @@ export function useCampaign(id: number) {
     }
 
     /** True when the campaign was approved: its messages are then queued and sending has started. */
-    /** `scheduledFor`: an absolute time (ISO 8601) to start delivery at, or null to start at once (DECISIONS.md §24). */
-    async function approve(scheduledFor: string | null = null): Promise<boolean> {
+    /** Uses the revision, audience and absolute scheduled time shown in the confirmation dialog. */
+    async function approve(context: ApprovalContext): Promise<boolean> {
         if (editor.value === null || blockers.value.length > 0) {
+            return false;
+        }
+        if (
+            context.revision !== editor.value.baseRevision ||
+            context.audience_version !== editor.value.reviewedAudience
+        ) {
+            notice.value = {
+                kind: 'warning',
+                message: 'Onay özeti değişti; güncel kural ve kitleyi yeniden inceleyin.',
+            };
             return false;
         }
         approving.value = true;
         notice.value = null;
-        const revision = editor.value.baseRevision;
+        const revision = context.revision;
         const ticket = order.issue();
         const result = await api<Campaign>('POST', `/api/campaigns/${id}/approval`, {
             revision,
-            audience_version: editor.value.reviewedAudience,
-            scheduled_for: scheduledFor,
+            audience_version: context.audience_version,
+            scheduled_for: context.scheduled_for,
         });
 
         if (result.ok) {
@@ -297,48 +333,96 @@ export function useCampaign(id: number) {
     let previewTimer: ReturnType<typeof setTimeout> | undefined;
     let previewController: AbortController | null = null;
     let disposed = false;
+    let previewSequence = 0;
 
-    async function refreshPreview(texts: Texts, textsB: Texts | null, recipient: number | null): Promise<void> {
-        previewController?.abort();
+    async function refreshPreview(
+        texts: Texts,
+        textsB: Texts | null,
+        rule: SegmentRule,
+        revision: number,
+        recipient: number | null,
+        sequence: number,
+    ): Promise<void> {
         const controller = new AbortController();
         previewController = controller;
+        const ticket = order.issue();
         try {
             const result = await api<Preview>(
                 'POST',
                 `/api/campaigns/${id}/preview`,
-                { recipient_id: recipient, ...texts, ...(textsB === null ? {} : { b: textsB }) },
+                {
+                    base_revision: revision,
+                    rule,
+                    recipient_id: recipient,
+                    ...texts,
+                    ...(textsB === null ? {} : { b: textsB }),
+                },
                 controller.signal,
             );
-            if (previewController !== controller) {
+            if (disposed || previewSequence !== sequence || previewController !== controller) {
                 return;
             }
             preview.value = result.ok ? result.data : null;
             previewError.value = result.ok ? null : result.error.message;
+            previewErrors.value = result.ok ? {} : result.error.errors;
+            if (!result.ok && result.error.campaign !== undefined) take(ticket, result.error.campaign);
+            if (result.ok && recipient === null && result.data.samples.length > 0) {
+                previewRecipient.value = result.data.samples[0]?.id ?? null;
+            }
             // Computed with an audience the screen does not show yet: show it.
             if (
                 result.ok &&
                 campaign.value !== null &&
+                sameRule(rule, campaign.value.revision.rule) &&
                 result.data.audience_version !== campaign.value.audience.version
             ) {
                 void load();
             }
         } catch {
             // Aborted: a newer preview request replaced this one.
+        } finally {
+            if (previewSequence === sequence && !disposed) previewBusy.value = false;
         }
     }
 
     watch(
-        [() => editor.value?.texts, () => editor.value?.textsB, previewRecipient],
-        ([texts, textsB, recipient]) => {
+        [
+            () => editor.value?.texts,
+            () => editor.value?.textsB,
+            () => editor.value?.rule,
+            () => editor.value?.baseRevision,
+            previewRecipient,
+        ],
+        ([texts, textsB, rule, revision, recipient]) => {
             clearTimeout(previewTimer);
-            if (texts !== undefined) {
+            previewController?.abort();
+            const sequence = ++previewSequence;
+            preview.value = null;
+            previewError.value = null;
+            previewErrors.value = {};
+            if (texts !== undefined && rule !== undefined && revision !== undefined) {
+                previewBusy.value = true;
                 const snapshot = copyTexts(texts);
                 const snapshotB = textsB === undefined || textsB === null ? null : copyTexts(textsB);
-                previewTimer = setTimeout(() => void refreshPreview(snapshot, snapshotB, recipient), PREVIEW_DELAY_MS);
+                const ruleSnapshot = copyRule(rule);
+                previewTimer = setTimeout(
+                    () => void refreshPreview(snapshot, snapshotB, ruleSnapshot, revision, recipient, sequence),
+                    PREVIEW_DELAY_MS,
+                );
             }
         },
         { deep: true },
     );
+
+    function editRule(rule: SegmentRule): void {
+        if (editor.value === null || saving.value || approving.value || campaign.value?.status === 'approved') return;
+        // A selected person belongs to the old audience until the candidate rule has been evaluated.
+        previewRecipient.value = null;
+        editor.value.rule = copyRule(rule);
+        saveErrors.value = Object.fromEntries(
+            Object.entries(saveErrors.value).filter(([key]) => !key.startsWith('rule')),
+        );
+    }
 
     // Another tab may have saved or approved meanwhile: look again whenever this tab comes back into view.
     function onVisible(): void {
@@ -370,6 +454,13 @@ export function useCampaign(id: number) {
         previewRecipient,
         preview,
         previewError,
+        previewErrors,
+        previewBusy,
+        displayedAudience,
+        displayedSplit,
+        samples,
+        ruleDirty,
+        editRule,
         dirty,
         conflict,
         audienceChangedSinceReview,

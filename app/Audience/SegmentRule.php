@@ -31,7 +31,7 @@ final readonly class SegmentRule
 
     /**
      * Readable messages for the rules below (Ö-28): shown to the marketer when a rule (from the model or a request)
-     * is refused. The field is named by its path in the rule, e.g. `rule.conditions.0.equals`.
+     * is refused. Labels are readable; error keys keep their paths for field mapping and model corrections.
      */
     private const array MESSAGES = [
         'required' => ':attribute eksik.',
@@ -55,6 +55,18 @@ final readonly class SegmentRule
         ],
     ];
 
+    // Specific fields precede the condition wildcard, which also matches nested field paths.
+    private const array ATTRIBUTES = [
+        'rule' => 'Kitle kuralı',
+        'rule.conditions' => 'Koşullar',
+        'rule.conditions.*.type' => 'Koşul türü',
+        'rule.conditions.*.equals' => 'Şehir',
+        'rule.conditions.*.event' => 'Hareket',
+        'rule.conditions.*.happened' => 'Gerçekleşme bilgisi',
+        'rule.conditions.*.within_days' => 'Gün sayısı',
+        'rule.conditions.*' => 'Koşul',
+    ];
+
     /**
      * @param  non-empty-list<CityCondition|ActivityCondition>  $conditions
      */
@@ -67,8 +79,24 @@ final readonly class SegmentRule
      */
     public static function fromArray(mixed $input): self
     {
+        return self::parse($input, true);
+    }
+
+    /** Stored rules retain their meaning even if the last person in a city moves or is removed. */
+    public static function fromStoredArray(mixed $input): self
+    {
+        return self::parse($input, false);
+    }
+
+    private static function parse(mixed $input, bool $requireExistingCity): self
+    {
         /** @var array{rule: array{conditions: non-empty-list<array<string, mixed>>}} $validated */
-        $validated = Validator::make(['rule' => $input], self::rules($input), self::MESSAGES)->validate();
+        $validated = Validator::make(
+            ['rule' => $input],
+            self::rules($input, $requireExistingCity),
+            self::MESSAGES,
+            self::ATTRIBUTES,
+        )->validate();
 
         $conditions = array_map(
             fn (array $condition): CityCondition|ActivityCondition => $condition['type'] === 'city'
@@ -127,7 +155,7 @@ final readonly class SegmentRule
      *
      * @return array<string, list<mixed>>
      */
-    private static function rules(mixed $input): array
+    private static function rules(mixed $input, bool $requireExistingCity): array
     {
         $rules = [
             'rule' => ['required', 'array', self::onlyKeys(['conditions'])],
@@ -144,7 +172,7 @@ final readonly class SegmentRule
                 'city' => [
                     $key => ['array', self::onlyKeys(['type', 'equals'])],
                     "{$key}.type" => ['required'],
-                    "{$key}.equals" => ['required', 'string', 'max:100', Rule::exists('recipients', 'city')],
+                    "{$key}.equals" => ['required', 'string', 'max:100', ...($requireExistingCity ? [Rule::exists('recipients', 'city')] : [])],
                 ],
                 'activity' => [
                     $key => ['array', self::onlyKeys(['type', 'event', 'happened', 'within_days'])],

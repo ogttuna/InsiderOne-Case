@@ -2,6 +2,8 @@
 
 namespace App\Campaigns;
 
+use App\Audience\AudienceState;
+use App\Audience\SegmentRule;
 use App\Delivery\VariantSplit;
 use App\Generation\DraftChecker;
 use App\Models\Campaign;
@@ -61,13 +63,11 @@ final readonly class CampaignDetails
             'scheduled_for' => $campaign->scheduled_for?->toIso8601String(),
             'schedule_cancelled_at' => $campaign->schedule_cancelled_at?->toIso8601String(),
             'approved_audience' => self::approvedAudience($campaign->approvedAudience),
-            'audience' => [
-                'rule' => $rule->toArray(),
-                'summary' => $rule->describe(),
-                'version' => $audience->version,
-                'counts' => $counts->toArray(),
-                'languages' => $audience->languages(),
-                'changes' => $changes?->toArray(),
+            'audience' => [...self::audience($rule, $audience), 'changes' => $changes?->toArray()],
+            'rule_options' => [
+                'cities' => DB::table('recipients')->distinct()->orderBy('city')->pluck('city')->all(),
+                'max_conditions' => SegmentRule::MAX_CONDITIONS,
+                'max_days' => SegmentRule::MAX_DAYS,
             ],
             'checks' => $check->toArray(),
             'checks_b' => $checkB?->toArray(),
@@ -78,6 +78,19 @@ final readonly class CampaignDetails
             'samples' => $audience->sample(self::SAMPLE_SIZE),
             'created_at' => $campaign->created_at->toIso8601String(),
             'updated_at' => $campaign->updated_at->toIso8601String(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function audience(SegmentRule $rule, AudienceState $audience): array
+    {
+        return [
+            'rule' => $rule->toArray(),
+            'summary' => $rule->describe(),
+            'version' => $audience->version,
+            'counts' => $audience->counts()->toArray(),
+            'languages' => $audience->languages(),
+            'changes' => null,
         ];
     }
 
@@ -115,7 +128,7 @@ final readonly class CampaignDetails
      *
      * @return array{a: array{people: int, sms: int, email: int}, b: array{people: int, sms: int, email: int}}
      */
-    private static function approvedSplit(Campaign $campaign): array
+    public static function approvedSplit(Campaign $campaign): array
     {
         $split = ['a' => ['people' => 0, 'sms' => 0, 'email' => 0], 'b' => ['people' => 0, 'sms' => 0, 'email' => 0]];
         $rows = DB::table('messages')
@@ -142,6 +155,7 @@ final readonly class CampaignDetails
     {
         return [
             'number' => $revision->number,
+            'rule' => SegmentRule::fromStoredArray($revision->rule)->toArray(),
             'source' => $revision->source->value,
             'created_at' => $revision->created_at->toIso8601String(),
             ...$revision->content()->toArray(),

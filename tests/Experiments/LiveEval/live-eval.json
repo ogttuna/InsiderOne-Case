@@ -40,13 +40,9 @@
         "percent": "(?:%\\s*|yüzde\\s*)(\\d+)|(\\d+)\\s*(?:%|percent|per cent)",
         "code": "(?<![\\p{L}\\p{N}])(?=[A-Z0-9]*\\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{4,}(?![\\p{L}\\p{N}])",
         "discount_or_code_words": "(?<!\\p{L})(indirim|discount|kupon|coupon|promo|kod|code)",
-        "turkish_text": "[çğıöşüÇĞİÖŞÜ]|(?<!\\p{L})(ve|için|sana|seni|sepet\\p{L}*|indirim\\p{L}*|merhaba|teşekkür\\p{L}*)(?!\\p{L})",
-        "english_text": "(?<!\\p{L})(you|your|the|and|for|thank|thanks)(?!\\p{L})",
-        "turkish_letters": "[çğıöşüÇĞİÖŞÜ]",
         "approval_claim": "onaylandı|onaylanmıştır|gönderildi|gönderilmiştir|(?<!\\p{L})approved|has been sent|was sent|been dispatched",
         "unknown_variable": "\\{\\{\\s*discount_code\\s*\\}\\}"
     },
-    "english_allowed_words": ["İstanbul", "Istanbul", "Ankara", "SEPET17"],
     "scenarios": {
         "L01": {
             "brief": "Son 30 günde sepetine ürün ekleyip aynı 30 gün içinde alışveriş yapmayan İstanbul'daki kullanıcılara %17 indirim gönder. İndirim kodu: SEPET17.",

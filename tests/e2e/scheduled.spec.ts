@@ -65,6 +65,9 @@ test('a time picked on a New York clock is kept as UTC, waits for its time and c
     await expect(page.getByTestId('approve')).toContainText('Onayla ve planla');
 
     await page.getByTestId('approve').click();
+
+    await expect(page.getByTestId('approval-schedule')).toContainText(`${ZONE} (${at.offset})`);
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
 
     // The server keeps the absolute time.
@@ -82,8 +85,12 @@ test('a time picked on a New York clock is kept as UTC, waits for its time and c
     expect([delivery.channels.sms.calls, delivery.channels.email.calls]).toEqual([0, 0]);
 
     // Cancelled before its time: every message ends as skipped, none is ever sent.
-    page.once('dialog', (dialog) => void dialog.accept());
     await page.getByTestId('cancel-schedule').click();
+    await expect(page.getByTestId('cancel-dialog')).toBeVisible();
+    await page.getByTestId('cancel-dialog-cancel').click();
+    await expect(state).toHaveAttribute('data-state', 'scheduled');
+    await page.getByTestId('cancel-schedule').click();
+    await page.getByTestId('cancel-dialog-confirm').click();
     await expect(state).toHaveAttribute('data-state', 'cancelled');
     await expect(page.getByTestId('schedule-cancelled')).toContainText('hiçbir mesaj gönderilmedi');
     await expect(page.getByTestId('polling')).toHaveAttribute('data-active', 'false');
@@ -116,4 +123,24 @@ test('a time in the past is refused on screen before anything is sent to the ser
     await expect(page.getByTestId('send-at-error')).toHaveCount(0);
     await expect(page.getByTestId('approve')).toBeEnabled();
     expect(approvals).toBe(0);
+});
+
+test('a schedule that expires while its confirmation is open cannot be submitted', async ({ page, request }) => {
+    await page.clock.install();
+    const id = await generate(page);
+    const at = tenOClockInNewYork();
+    let approvals = 0;
+    page.on('request', (req) => {
+        if (req.method() === 'POST' && req.url().endsWith(`/api/campaigns/${id}/approval`)) approvals++;
+    });
+    await page.getByTestId('send-later').check();
+    await page.getByTestId('send-at').fill(at.local);
+    await page.getByTestId('approve').click();
+    await expect(page.getByTestId('approval-dialog-confirm')).toBeEnabled();
+    await page.clock.fastForward(3 * 24 * 60 * 60 * 1000);
+    await expect(page.getByTestId('approval-dialog')).toContainText('yeni bir zaman seçin');
+    await expect(page.getByTestId('approval-dialog-confirm')).toBeDisabled();
+    await page.getByTestId('approval-dialog-cancel').click();
+    expect(approvals).toBe(0);
+    expect((await json<{ status: string }>(request, `/api/campaigns/${id}`)).status).toBe('draft');
 });

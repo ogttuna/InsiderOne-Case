@@ -1,7 +1,22 @@
 // Shapes of the campaign API (DECISIONS.md §16).
+import type { SmsTransport } from '@/lib/smsSegments';
 
 /** The languages messages are written in (DECISIONS.md §26). */
 export type Language = 'tr' | 'en';
+
+export type RuleCondition =
+    | { type: 'city'; equals: string }
+    | { type: 'activity'; event: 'cart_add' | 'purchase'; happened: boolean; within_days: number };
+
+export interface SegmentRule {
+    conditions: RuleCondition[];
+}
+
+export interface ApprovalContext {
+    revision: number;
+    audience_version: string;
+    scheduled_for: string | null;
+}
 
 /** One language's texts. */
 export interface MessageTexts {
@@ -39,6 +54,8 @@ export interface MissingValue {
 export interface LanguageChecks {
     lengths: { sms: LengthCheck; email_subject: LengthCheck };
     missing_values: MissingValue[];
+    /** This variant applied to all SMS-reachable people in this language, before the A/B split. */
+    sms_segments: { max: number; multipart: number };
 }
 
 /** Turkish measurements at the top, English under `en`; problems name their field (`sms.text`, `en.sms.text`). */
@@ -91,7 +108,13 @@ export interface Campaign {
     /** Two contents, A and B: chosen at generation, never changed (DECISIONS.md §25). */
     ab_test: boolean;
     /** Variant A's texts at the top, variant B's under `b` (null with one content). */
-    revision: Texts & { number: number; source: 'generated' | 'edited'; created_at: string; b: Texts | null };
+    revision: Texts & {
+        number: number;
+        rule: SegmentRule;
+        source: 'generated' | 'edited';
+        created_at: string;
+        b: Texts | null;
+    };
     approved_revision: number | null;
     approved_at: string | null;
     /** The time delivery was scheduled for (UTC); null when it started at approval (DECISIONS.md §24). */
@@ -99,7 +122,7 @@ export interface Campaign {
     schedule_cancelled_at: string | null;
     approved_audience: { version: string; counts: AudienceCounts; recorded_at: string } | null;
     audience: {
-        rule: unknown;
+        rule: SegmentRule;
         summary: string[];
         version: string;
         counts: AudienceCounts;
@@ -107,6 +130,7 @@ export interface Campaign {
         languages: { tr: number; en: number; fallback: number };
         changes: AudienceChanges | null;
     };
+    rule_options?: { cities: string[]; max_conditions: number; max_days: number };
     checks: DraftChecks;
     checks_b: DraftChecks | null;
     /** Who gets which variant: the current audience's split before approval, the stored one after. */
@@ -139,7 +163,7 @@ export interface CampaignListMeta {
 }
 
 export interface Rendered {
-    sms: { text: string; length: number; limit: number };
+    sms: { text: string; length: number; limit: number; transport: SmsTransport };
     email: { subject: string; subject_length: number; subject_limit: number; body: string };
 }
 
@@ -153,6 +177,10 @@ export interface RecipientLanguage {
 }
 
 export interface Preview {
+    base_revision: number;
+    audience: Campaign['audience'];
+    samples: Member[];
+    split: VariantSplit | null;
     audience_version: string;
     checks: DraftChecks;
     recipient: Member | null;

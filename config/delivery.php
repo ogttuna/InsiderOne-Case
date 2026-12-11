@@ -11,7 +11,7 @@ return [
     'connect_timeout_seconds' => (float) env('PROVIDER_CONNECT_TIMEOUT', 1),
     'timeout_seconds' => (float) env('PROVIDER_TIMEOUT', 3),
 
-    // Provider calls per message, the first one included (§18).
+    // Counted sends per message, the first one included; durably recorded direct send 429s are excluded (§18).
     'max_attempts' => (int) env('DELIVERY_MAX_ATTEMPTS', 6),
 
     // Exponential backoff between attempts after a temporary failure, with jitter (§18).
@@ -21,7 +21,7 @@ return [
     // Calls per second and channel, shared by every campaign, worker and retry (R-10, §19). The margin spreads
     // calls slightly further apart, so jitter between taking a slot and the call arriving cannot push the
     // provider over the limit. Only 1 to 100 is accepted: anything else stops the app and the workers at boot
-    // (ChannelRateLimiter::perSecond).
+    // (ChannelRateLimiter::perSecond). The safety margin must be non-negative (ChannelRateLimiter::marginMs).
     'rate_limit_per_second' => (int) env('DELIVERY_RATE_LIMIT', 100),
     'rate_limit_margin_ms' => (int) env('DELIVERY_RATE_LIMIT_MARGIN_MS', 50),
 

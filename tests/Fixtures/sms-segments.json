@@ -1,0 +1,381 @@
+[
+    {
+        "note": "empty",
+        "parts": [],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 0,
+            "segments": 0
+        }
+    },
+    {
+        "note": "GSM single boundary",
+        "parts": [
+            {
+                "text": "A",
+                "repeat": 160
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 160,
+            "segments": 1
+        }
+    },
+    {
+        "note": "GSM multipart boundary",
+        "parts": [
+            {
+                "text": "A",
+                "repeat": 161
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 161,
+            "segments": 2
+        }
+    },
+    {
+        "note": "GSM two full parts",
+        "parts": [
+            {
+                "text": "A",
+                "repeat": 306
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 306,
+            "segments": 2
+        }
+    },
+    {
+        "note": "GSM three parts",
+        "parts": [
+            {
+                "text": "A",
+                "repeat": 307
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 307,
+            "segments": 3
+        }
+    },
+    {
+        "note": "extension alphabet",
+        "parts": [
+            {
+                "text": "\f^{}\\[~]|€",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 20,
+            "segments": 1
+        }
+    },
+    {
+        "note": "extension single boundary",
+        "parts": [
+            {
+                "text": "^",
+                "repeat": 80
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 160,
+            "segments": 1
+        }
+    },
+    {
+        "note": "extension multipart boundary",
+        "parts": [
+            {
+                "text": "^",
+                "repeat": 81
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 162,
+            "segments": 2
+        }
+    },
+    {
+        "note": "extension pair cannot straddle parts",
+        "parts": [
+            {
+                "text": "^",
+                "repeat": 153
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 306,
+            "segments": 3
+        }
+    },
+    {
+        "note": "extension after an almost full part",
+        "parts": [
+            {
+                "text": "A",
+                "repeat": 152
+            },
+            {
+                "text": "^",
+                "repeat": 1
+            },
+            {
+                "text": "A",
+                "repeat": 152
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 306,
+            "segments": 3
+        }
+    },
+    {
+        "note": "GSM accented and Greek letters",
+        "parts": [
+            {
+                "text": "ÇÖÜäöüéèùìòàÅåØøÆæßÉΔΦΓΛΩΠΨΣΘΞ",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 30,
+            "segments": 1
+        }
+    },
+    {
+        "note": "Turkish Unicode letters",
+        "parts": [
+            {
+                "text": "çğşıİŞĞ",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 7,
+            "segments": 1
+        }
+    },
+    {
+        "note": "Unicode single boundary",
+        "parts": [
+            {
+                "text": "ş",
+                "repeat": 70
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 70,
+            "segments": 1
+        }
+    },
+    {
+        "note": "Unicode multipart boundary",
+        "parts": [
+            {
+                "text": "ş",
+                "repeat": 71
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 71,
+            "segments": 2
+        }
+    },
+    {
+        "note": "Unicode two full parts",
+        "parts": [
+            {
+                "text": "ş",
+                "repeat": 134
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 134,
+            "segments": 2
+        }
+    },
+    {
+        "note": "Unicode three parts",
+        "parts": [
+            {
+                "text": "ş",
+                "repeat": 135
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 135,
+            "segments": 3
+        }
+    },
+    {
+        "note": "emoji single boundary",
+        "parts": [
+            {
+                "text": "😀",
+                "repeat": 35
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 70,
+            "segments": 1
+        }
+    },
+    {
+        "note": "emoji multipart boundary",
+        "parts": [
+            {
+                "text": "😀",
+                "repeat": 36
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 72,
+            "segments": 2
+        }
+    },
+    {
+        "note": "surrogate pair cannot straddle parts",
+        "parts": [
+            {
+                "text": "😀",
+                "repeat": 67
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 134,
+            "segments": 3
+        }
+    },
+    {
+        "note": "surrogate after an almost full part",
+        "parts": [
+            {
+                "text": "ş",
+                "repeat": 66
+            },
+            {
+                "text": "😀",
+                "repeat": 1
+            },
+            {
+                "text": "ş",
+                "repeat": 66
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 134,
+            "segments": 3
+        }
+    },
+    {
+        "note": "family skin tone flag",
+        "parts": [
+            {
+                "text": "👨‍👩‍👧👋🏽🇹🇷",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 16,
+            "segments": 1
+        }
+    },
+    {
+        "note": "extension uses one unit in Unicode",
+        "parts": [
+            {
+                "text": "ş",
+                "repeat": 1
+            },
+            {
+                "text": "^",
+                "repeat": 69
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 70,
+            "segments": 1
+        }
+    },
+    {
+        "note": "raw decomposed value is not silently normalised",
+        "parts": [
+            {
+                "text": "é",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 2,
+            "segments": 1
+        }
+    },
+    {
+        "note": "composed value",
+        "parts": [
+            {
+                "text": "é",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 1,
+            "segments": 1
+        }
+    },
+    {
+        "note": "CRLF preserved",
+        "parts": [
+            {
+                "text": "A\r\nB",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "GSM-7",
+            "units": 4,
+            "segments": 1
+        }
+    },
+    {
+        "note": "non GSM punctuation and invisible whitespace",
+        "parts": [
+            {
+                "text": "“ ​",
+                "repeat": 1
+            }
+        ],
+        "expected": {
+            "encoding": "UCS-2",
+            "units": 3,
+            "segments": 1
+        }
+    }
+]

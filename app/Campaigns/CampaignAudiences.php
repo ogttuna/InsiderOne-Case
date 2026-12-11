@@ -5,12 +5,13 @@ namespace App\Campaigns;
 use App\Audience\AudienceChanges;
 use App\Audience\AudienceMembers;
 use App\Audience\AudienceState;
+use App\Audience\SegmentRule;
 use App\Models\Campaign;
 use App\Models\CampaignAudience;
 
 /**
- * A campaign's audience as the review screen shows it (DECISIONS.md §16). Every state shown is recorded, so that
- * when the audience changes before approval the screen can show exactly what changed since the reviewed state.
+ * A campaign's audience as the review screen shows it (DECISIONS.md §16). Saved-rule states are recorded so the
+ * screen can show what changed since review; unsaved candidate rules are evaluated without recording a state.
  */
 final readonly class CampaignAudiences
 {
@@ -27,6 +28,12 @@ final readonly class CampaignAudiences
         }
 
         return $this->members->state($campaign->segmentRule());
+    }
+
+    /** A candidate rule is evaluated without changing a campaign or storing a reviewed audience. */
+    public function forRule(SegmentRule $rule): AudienceState
+    {
+        return $this->members->state($rule);
     }
 
     /**

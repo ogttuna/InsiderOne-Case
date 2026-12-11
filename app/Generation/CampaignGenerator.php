@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
  * Turns a brief into stream events (DECISIONS.md §15):
  *
  * 1. Ask the model for the audience rule and validate it. If the brief needs changes (an unsupported request, a
- *    vague audience or offer) or the rule is invalid, stop: no audience is shown and no content call is made.
+ *    vague audience or offer), stop: no audience is shown and no content call is made.
  * 2. Count the audience and send it (`audience`).
  * 3. Stream the drafts (`delta`), then check them strictly, save them as a new campaign and send `done` with its id;
  *    or send `error`, and save nothing.
@@ -27,6 +27,8 @@ use Illuminate\Validation\ValidationException;
  * variant (`a` or `b`) as well, both variants get every check, and `done` carries B as `draft_b`.
  *
  * Only `done` means success; every other ending is a final `error` event.
+ * A completed but invalid model answer may be corrected at most twice across both stages. Each correction resets
+ * its streamed fields (`repairing`); transport errors, cut-off answers and unsupported briefs are not corrected.
  */
 final readonly class CampaignGenerator
 {
@@ -46,8 +48,10 @@ final readonly class CampaignGenerator
      */
     public function events(string $brief, bool $abTest = false): Generator
     {
+        $repairs = 0;
+
         try {
-            $rule = $this->segment($brief);
+            $rule = yield from $this->segment($brief, $repairs);
 
             yield [
                 'type' => 'audience',
@@ -56,32 +60,43 @@ final readonly class CampaignGenerator
                 'counts' => $this->counter->count($rule)->toArray(),
             ];
 
-            $fields = new StreamedJsonFields($abTest ? Content::VARIANT_FIELDS : Content::FIELDS);
-            $text = '';
+            $correction = null;
+            while (true) {
+                $fields = new StreamedJsonFields($abTest ? Content::VARIANT_FIELDS : Content::FIELDS);
+                $text = '';
 
-            foreach ($this->claude->draftText($brief, $rule->describe(), $abTest) as $chunk) {
-                $text .= $chunk;
-                $pieces = $fields->feed($chunk);
+                // A transport/stream failure escapes this loop: only a fully received answer may be corrected.
+                foreach ($this->claude->draftText($brief, $rule->describe(), $abTest, $correction) as $chunk) {
+                    $text .= $chunk;
+                    $pieces = $fields->feed($chunk);
 
-                if ($pieces === []) {
-                    yield null;
+                    if ($pieces === []) {
+                        yield null;
+                    }
+
+                    foreach ($pieces as $piece) {
+                        yield self::delta($piece['field'], $piece['text'], $abTest);
+                    }
                 }
 
-                foreach ($pieces as $piece) {
-                    yield self::delta($piece['field'], $piece['text'], $abTest);
+                try {
+                    [$draft, $variantB] = $abTest ? Content::variantsFromModelText($text) : [Content::fromModelText($text), null];
+                    $audience = $this->members->state($rule);
+                    $check = $this->checker->check($draft, $audience);
+                    $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
+
+                    if (! $check->isValid() || ($checkB !== null && ! $checkB->isValid())) {
+                        throw GenerationFailed::invalidOutput('content', $checkB === null ? $check->labelledProblems() : [
+                            ...array_map(fn (string $problem): string => "A varyantı · {$problem}", $check->labelledProblems()),
+                            ...array_map(fn (string $problem): string => "B varyantı · {$problem}", $checkB->labelledProblems()),
+                        ]);
+                    }
+
+                    break;
+                } catch (GenerationFailed $failure) {
+                    $correction = self::correction($failure, $text, $repairs);
+                    yield $correction->event('content');
                 }
-            }
-
-            [$draft, $variantB] = $abTest ? Content::variantsFromModelText($text) : [Content::fromModelText($text), null];
-            $audience = $this->members->state($rule);
-            $check = $this->checker->check($draft, $audience);
-            $checkB = $variantB === null ? null : $this->checker->check($variantB, $audience);
-
-            if (! $check->isValid() || ($checkB !== null && ! $checkB->isValid())) {
-                throw GenerationFailed::invalidOutput('content', $checkB === null ? $check->labelledProblems() : [
-                    ...array_map(fn (string $problem): string => "A varyantı · {$problem}", $check->labelledProblems()),
-                    ...array_map(fn (string $problem): string => "B varyantı · {$problem}", $checkB->labelledProblems()),
-                ]);
             }
 
             // Only a finished, checked draft is saved; it becomes revision 1 of a new campaign (DECISIONS.md §16).
@@ -89,13 +104,14 @@ final readonly class CampaignGenerator
 
             yield [
                 'type' => 'done',
+                'repairs' => $repairs,
                 'campaign' => ['id' => $campaign->id, 'revision' => $campaign->current_revision],
                 'draft' => $draft->toArray(),
                 'checks' => $check->toArray(),
                 ...($variantB === null ? [] : ['draft_b' => $variantB->toArray(), 'checks_b' => $checkB?->toArray()]),
             ];
         } catch (GenerationFailed $failure) {
-            yield $failure->toEvent();
+            yield [...$failure->toEvent(), 'repairs' => $repairs];
         }
     }
 
@@ -124,22 +140,51 @@ final readonly class CampaignGenerator
     }
 
     /**
+     * @return Generator<int, array<string, mixed>, mixed, SegmentRule>
+     *
      * @throws GenerationFailed
      */
-    private function segment(string $brief): SegmentRule
+    private function segment(string $brief, int &$repairs): Generator
     {
         /** @var list<string> $cities */
         $cities = DB::table('recipients')->distinct()->orderBy('city')->pluck('city')->all();
-        $answer = SegmentAnswer::fromModelText($this->claude->segmentAnswer($brief, $cities));
+        $correction = null;
+        while (true) {
+            $text = $this->claude->segmentAnswer($brief, $cities, $correction);
 
-        if (! $answer->isUsable()) {
-            throw GenerationFailed::needsChanges($answer->unsupported, $answer->unclear);
+            try {
+                $answer = SegmentAnswer::fromModelText($text);
+                if (! $answer->isUsable()) {
+                    throw GenerationFailed::needsChanges($answer->unsupported, $answer->unclear);
+                }
+
+                try {
+                    return SegmentRule::fromArray($answer->rule);
+                } catch (ValidationException $exception) {
+                    $problems = [];
+                    foreach ($exception->errors() as $path => $messages) {
+                        foreach ($messages as $message) {
+                            $problems[] = "{$path}: {$message}";
+                        }
+                    }
+                    throw GenerationFailed::invalidOutput('segment', $problems);
+                }
+            } catch (GenerationFailed $failure) {
+                $correction = self::correction($failure, $text, $repairs);
+                yield $correction->event('segment');
+            }
+        }
+    }
+
+    private static function correction(GenerationFailed $failure, string $answer, int &$repairs): ModelCorrection
+    {
+        if ($failure->kind !== 'invalid_output' || ! $failure->repairable) {
+            throw $failure;
+        }
+        if ($repairs >= ModelCorrection::MAX_REPAIRS) {
+            throw GenerationFailed::invalidOutput($failure->stage, $failure->problems, $repairs);
         }
 
-        try {
-            return SegmentRule::fromArray($answer->rule);
-        } catch (ValidationException $exception) {
-            throw GenerationFailed::invalidOutput('segment', array_values(array_merge(...array_values($exception->errors()))));
-        }
+        return new ModelCorrection(++$repairs, $answer, $failure->problems);
     }
 }

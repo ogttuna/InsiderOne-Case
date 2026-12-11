@@ -41,6 +41,63 @@ test.afterEach(async ({ request }) => {
     await provider(request, { slow_rate: 0, rate_limited_rate: 0 });
 });
 
+test('more than six provider 429s wait without spending send attempts and are shown separately', async ({
+    page,
+    request,
+}) => {
+    await page.goto('/');
+    await page.getByTestId('brief').fill(BRIEF);
+    await page.getByTestId('generate').click();
+    await page.waitForURL(/\/campaigns\/\d+$/u, { timeout: 30_000 });
+    const campaign = Number(/\/campaigns\/(\d+)$/u.exec(page.url())?.[1]);
+    await provider(request, { rate_limited_rate: 1, retry_after_seconds: 1 });
+
+    await page.getByTestId('approve').click();
+    await page.getByTestId('approval-dialog-confirm').click();
+    await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
+
+    interface MessageCounts {
+        address: string;
+        status: string;
+        attempts: number;
+        rate_limited_attempts: number;
+        counted_attempts: number;
+    }
+    async function messages(): Promise<MessageCounts[]> {
+        const response = await request.get(`/api/campaigns/${campaign}/delivery`);
+        expect(response.ok()).toBe(true);
+        return ((await response.json()) as { data: { messages: MessageCounts[] } }).data.messages;
+    }
+
+    await expect
+        .poll(async () => Math.max(...(await messages()).map((message) => message.rate_limited_attempts)), {
+            timeout: 50_000,
+        })
+        .toBeGreaterThanOrEqual(7);
+    const waiting = await messages();
+    expect(waiting).toHaveLength(4);
+    expect(waiting.every((message) => !['failed', 'unknown', 'sent'].includes(message.status))).toBe(true);
+    const throttled = waiting.find((message) => message.rate_limited_attempts >= 7);
+    expect(throttled).toBeDefined();
+    await page.getByTestId('refresh').click();
+    await expect(page.locator(`[data-testid="message-row"][data-address="${throttled?.address}"]`)).toContainText(
+        'kez 429',
+    );
+
+    await provider(request, { rate_limited_rate: 0 });
+    await expect(page.getByTestId('delivery-state')).toHaveAttribute('data-state', 'done', { timeout: 30_000 });
+    const finished = await messages();
+    for (const message of finished) {
+        expect(message.status).toBe('sent');
+        expect(message.counted_attempts).toBe(1);
+        expect(message.attempts).toBe(message.rate_limited_attempts + 1);
+    }
+    const accepted = await received(request, campaign);
+    expect(accepted).toHaveLength(4);
+    expect(new Set(accepted.map((message) => message.idempotency_key)).size).toBe(4);
+    await expect(page.getByTestId('message-attempts').first()).toContainText('1 deneme');
+});
+
 test('an edited and approved campaign reaches the provider once per person and channel, as previewed', async ({
     page,
     request,
@@ -84,6 +141,8 @@ test('an edited and approved campaign reaches the provider once per person and c
     });
 
     await page.getByTestId('approve').click();
+
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
 
     // The held answer was computed while nothing had finished yet.
@@ -162,6 +221,7 @@ test('a lost approval answer is checked with the server; the dashboard survives 
         await route.abort('connectionreset');
     });
     await page.getByTestId('approve').click();
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
     expect(approvals).toBe(1);
     await page.unroute(`**/api/campaigns/${campaign}/approval`);
@@ -227,6 +287,8 @@ test('the longest texts the screen accepts arrive whole: 40 family emoji in the 
     await expect(page.getByTestId('notice')).toContainText('Revizyon 2 kaydedildi');
 
     await page.getByTestId('approve').click();
+
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
     await expect(page.getByTestId('delivery-state')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
     await expect(page.getByTestId('channel-email')).toHaveAttribute('data-sent', '2');

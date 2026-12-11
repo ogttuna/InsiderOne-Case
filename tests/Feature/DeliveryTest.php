@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ExampleBrief;
 use Tests\Support\FakeProvider;
@@ -114,6 +115,24 @@ class DeliveryTest extends TestCase
         $this->assertNotNull($delivery['finished_at']);
     }
 
+    public function test_unicode_blank_addresses_are_excluded_from_approval_and_delivery(): void
+    {
+        DB::table('recipients')->where('external_ref', 'ref-K1')->update(['phone' => "\u{00A0}"]);
+        DB::table('recipients')->where('external_ref', 'ref-K2')->update(['phone' => "\u{202F}"]);
+        DB::table('recipients')->where('external_ref', 'ref-K3')->update(['email' => "\u{200B}\u{FEFF}"]);
+
+        $this->approve()->assertOk();
+
+        $counts = $this->campaign->refresh()->approvedAudience?->counts();
+        $this->assertSame([4, 1, 0, 1], [$counts?->matching, $counts?->reachable, $counts?->sms, $counts?->email]);
+        $this->assertSame([self::K1_EMAIL], Message::query()->pluck('address')->all());
+
+        $this->work();
+
+        $this->assertSame([self::K1_EMAIL], array_column($this->provider->accepted, 'to'));
+        $this->assertCount(1, $this->provider->calls);
+    }
+
     public function test_a_blank_value_is_sent_blank_never_as_a_raw_variable_or_a_made_up_fallback(): void
     {
         // KT-5: Ayşe's first name is blank; the approval reports it but goes through.
@@ -172,7 +191,7 @@ class DeliveryTest extends TestCase
     {
         $this->approve()->assertOk();
 
-        DB::table('recipients')->where('external_ref', 'ref-K1')->update(['sms_consent' => false, 'email' => ' ']);
+        DB::table('recipients')->where('external_ref', 'ref-K1')->update(['sms_consent' => false, 'email' => "\u{00A0}\u{2003}"]);
         DB::table('recipients')->where('external_ref', 'ref-K2')->delete();
         DB::table('recipients')->where('external_ref', 'ref-K3')->update(['email' => 'zeynep@example.com']);
         // K5 moves to İstanbul and could now match; she was not approved, so she gets nothing (KT-3).
@@ -259,6 +278,88 @@ class DeliveryTest extends TestCase
         $this->assertSame([MessageStatus::Sent, 2, false], [$k2->refresh()->status, $k2->attempts, $k2->outcome_unknown]);
         $this->assertSame(['send', 'lookup', 'send'], array_column($this->provider->callsTo(self::K2_SMS), 'kind'));
         $this->assertCount(4, $this->provider->accepted, 'every message accepted exactly once');
+    }
+
+    public function test_more_than_six_rate_limits_leave_the_send_budget_available_and_accept_once(): void
+    {
+        $this->provider->sends(self::K1_SMS, ...array_fill(0, 8, '429:2'));
+        $this->approve()->assertOk();
+
+        $this->workUntilDelivered();
+
+        $message = Message::query()->where('address', self::K1_SMS)->firstOrFail();
+        $this->assertSame(MessageStatus::Sent, $message->status);
+        $this->assertSame([9, 8, 1], [$message->attempts, $message->rate_limited_attempts, $message->countedAttempts()]);
+        $calls = $this->provider->callsTo(self::K1_SMS);
+        $this->assertCount(9, $calls);
+        $this->assertCount(1, array_unique(array_column($calls, 'key')));
+        $this->assertCount(1, array_filter($this->provider->accepted, fn (array $row): bool => $row['to'] === self::K1_SMS));
+        $this->getJson("/api/campaigns/{$this->campaign->id}/delivery")->assertOk()->assertJsonFragment([
+            'id' => $message->id,
+            'attempts' => 9,
+            'rate_limited_attempts' => 8,
+            'counted_attempts' => 1,
+        ]);
+        $this->assertSame(8, $this->delivery()['channels']['sms']['rate_limited']);
+    }
+
+    public function test_rate_limits_neither_advance_error_backoff_nor_reset_the_error_budget(): void
+    {
+        config(['delivery.max_attempts' => 3]);
+        $this->provider->sends(self::K1_SMS, '503', '429:2', '429:2', '503', '503');
+        $this->approve()->assertOk();
+        $message = Message::query()->where('address', self::K1_SMS)->firstOrFail();
+        $sender = app(MessageSender::class);
+
+        $this->assertSame(1, $sender->attempt($message->id));
+        $this->travel(1)->seconds();
+        $this->assertSame(2, $sender->attempt($message->id));
+        $this->travel(2)->seconds();
+        $this->assertSame(2, $sender->attempt($message->id), '429 must not spend the third and last attempt');
+        $this->travel(2)->seconds();
+        $delay = $sender->attempt($message->id);
+        $this->assertContains($delay, [1, 2], 'this is the second actual error, not the fourth');
+        $this->travel(2)->seconds();
+        $this->assertNull($sender->attempt($message->id));
+
+        $message->refresh();
+        $this->assertSame([MessageStatus::Failed, 5, 2, 3], [$message->status, $message->attempts, $message->rate_limited_attempts, $message->countedAttempts()]);
+        $this->assertStringStartsWith('3 denemeden sonra:', (string) $message->last_error);
+        $this->assertCount(5, $this->provider->callsTo(self::K1_SMS));
+        $this->assertNull($sender->attempt($message->id));
+        $this->assertCount(5, $this->provider->callsTo(self::K1_SMS), 'a final message is never sent again');
+    }
+
+    public function test_a_lookup_429_does_not_refund_an_unanswered_send(): void
+    {
+        config(['delivery.max_attempts' => 2]);
+        $this->provider->sends(self::K1_SMS, 'timeout', 'timeout')->lookups(self::K1_SMS, '429:2', '429:2');
+        $this->approve()->assertOk();
+
+        $this->workUntilDelivered();
+
+        $message = Message::query()->where('address', self::K1_SMS)->firstOrFail();
+        $this->assertSame([MessageStatus::Unknown, 2, 0, 2], [$message->status, $message->attempts, $message->rate_limited_attempts, $message->countedAttempts()]);
+        $this->assertSame(['send', 'lookup', 'send', 'lookup'], array_column($this->provider->callsTo(self::K1_SMS), 'kind'));
+        $this->assertSame(2, $this->delivery()['channels']['sms']['rate_limited'], 'lookup throttles still appear in provider metrics');
+    }
+
+    public function test_a_rate_limit_past_the_deadline_keeps_an_earlier_unanswered_outcome_unknown(): void
+    {
+        $this->provider->sends(self::K1_SMS, 'lose', '429:7200')->lookups(self::K1_SMS, '503');
+        $this->approve()->assertOk();
+        $message = Message::query()->where('address', self::K1_SMS)->firstOrFail();
+        $sender = app(MessageSender::class);
+        $this->assertSame(1, $sender->attempt($message->id));
+        $this->travel(1)->seconds();
+        $this->assertNull($sender->attempt($message->id));
+
+        $message->refresh();
+        $this->assertSame([MessageStatus::Unknown, 2, 1, 1], [$message->status, $message->attempts, $message->rate_limited_attempts, $message->countedAttempts()]);
+        $this->assertTrue($message->outcome_unknown);
+        $this->assertStringContainsString('gönderim süresi o zamana kadar doluyor', (string) $message->last_error);
+        $this->assertCount(1, $this->provider->accepted);
+        $this->assertCount(3, $this->provider->callsTo(self::K1_SMS));
     }
 
     public function test_when_the_outcome_cannot_be_learned_the_message_is_reported_as_unknown(): void
@@ -355,28 +456,55 @@ class DeliveryTest extends TestCase
         $this->assertSame(0, DB::table('jobs')->count(), 'every job ended with its message');
     }
 
-    public function test_a_run_that_stops_during_the_last_attempt_is_looked_up_and_never_called_a_seventh_time(): void
+    #[DataProvider('rateLimitsBeforeFinalAttempt')]
+    public function test_a_run_that_stops_during_the_last_attempt_is_looked_up_and_never_spends_a_seventh_counted_attempt(int $rateLimits): void
     {
         $attempts = (int) config('delivery.max_attempts');
         // Temporary failures, then the worker stops during the last allowed call. K1's provider had already stored
         // the message, K2's had not.
-        $this->provider->sends(self::K1_SMS, ...[...array_fill(0, $attempts - 1, '503'), 'crash:stored']);
-        $this->provider->sends(self::K2_SMS, ...[...array_fill(0, $attempts - 1, '503'), 'crash']);
+        $prefix = [...array_fill(0, $rateLimits, '429:1'), ...array_fill(0, $attempts - 1, '503')];
+        $this->provider->sends(self::K1_SMS, ...[...$prefix, 'crash:stored']);
+        $this->provider->sends(self::K2_SMS, ...[...$prefix, 'crash']);
         $this->approve()->assertOk();
 
         $this->workUntilDelivered();
 
         $k1 = Message::query()->where('address', self::K1_SMS)->firstOrFail();
         $k2 = Message::query()->where('address', self::K2_SMS)->firstOrFail();
-        $this->assertSame([MessageStatus::Sent, $attempts], [$k1->status, $k1->attempts]);
+        $this->assertSame([MessageStatus::Sent, $attempts], [$k1->status, $k1->countedAttempts()]);
         // K2's last call may have arrived as far as anyone can tell: unknown, never "failed".
-        $this->assertSame([MessageStatus::Unknown, $attempts, true], [$k2->status, $k2->attempts, $k2->outcome_unknown]);
+        $this->assertSame([MessageStatus::Unknown, $attempts, true], [$k2->status, $k2->countedAttempts(), $k2->outcome_unknown]);
+        $this->assertSame([$rateLimits, $rateLimits], [$k1->rate_limited_attempts, $k2->rate_limited_attempts]);
         foreach ([self::K1_SMS, self::K2_SMS] as $to) {
             $kinds = array_column($this->provider->callsTo($to), 'kind');
-            $this->assertSame($attempts, count(array_keys($kinds, 'send', true)), "{$to}: at most {$attempts} calls");
+            $this->assertSame($attempts + $rateLimits, count(array_keys($kinds, 'send', true)), "{$to}: at most {$attempts} counted calls plus recorded 429s");
             $this->assertSame('lookup', end($kinds), "{$to}: the last call's outcome is looked up instead");
         }
         $this->assertCount(3, $this->provider->accepted, 'K2 never arrived, the others once each');
+    }
+
+    /** @return array<string, array{int}> */
+    public static function rateLimitsBeforeFinalAttempt(): array
+    {
+        return ['no rate limits' => [0], 'three rate limits before errors' => [3]];
+    }
+
+    public function test_the_rate_limit_counter_migration_preserves_old_messages_and_jobs(): void
+    {
+        $this->approve()->assertOk();
+        $this->workUntilDelivered();
+        $snapshot = fn (): array => DB::table('messages')->orderBy('id')->get()
+            ->map(fn (object $row): array => array_diff_key((array) $row, ['rate_limited_attempts' => 0]))->all();
+        $before = $snapshot();
+        $jobs = DB::table('jobs')->orderBy('id')->get()->toArray();
+        $migration = require database_path('migrations/2026_12_10_000002_add_rate_limited_attempts_to_messages.php');
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame($before, $snapshot());
+        $this->assertSame($jobs, DB::table('jobs')->orderBy('id')->get()->toArray());
+        $this->assertSame([0], Message::query()->distinct()->pluck('rate_limited_attempts')->all());
+        $this->assertSame(['sent'], DB::table('messages')->distinct()->pluck('status')->all(), 'no old message is reopened');
     }
 
     public function test_a_second_run_never_calls_beside_a_run_that_is_sending_the_message(): void

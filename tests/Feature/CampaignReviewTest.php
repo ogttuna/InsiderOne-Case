@@ -241,7 +241,10 @@ class CampaignReviewTest extends TestCase
             ->json('data');
 
         $this->assertSame(['Mehmet', true, false], [$data['recipient']['first_name'], $data['recipient']['sms_reachable'], $data['recipient']['email_reachable']]);
-        $this->assertSame(['text' => 'Selam Mehmet Demir 👋', 'length' => 20, 'limit' => 160], $data['rendered']['sms']);
+        $this->assertSame([
+            'text' => 'Selam Mehmet Demir 👋', 'length' => 20, 'limit' => 160,
+            'transport' => ['encoding' => 'UCS-2', 'units' => 21, 'segments' => 1],
+        ], $data['rendered']['sms']);
         $this->assertSame('İstanbul fırsatı', $data['rendered']['email']['subject']);
         $this->assertSame(1, $campaign->revisions()->count(), 'a preview saves nothing');
     }

@@ -1,0 +1,484 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /workspace
+
+
+● Aşama 7 bitti ve uygulama http://localhost:8000 adresinde çalışıyor. Commit
+  atmadım. Aşama 6 ise commit edilip push'landı (fb4301b).
+
+  Ne yapıldı
+
+  - Kayıt: Üretim başarıyla bitince taslak kampanya olarak kaydediliyor ve ekran
+    /campaigns/12 gibi kendi adresine geçiyor. Sayfa yenilenince aynı kampanya
+    açılıyor; ana sayfada son kampanyalar listeleniyor. Yarıda kalan ya da
+    hatalı üretim hiçbir şey kaydetmiyor.
+  - Düzenleme: Her kayıt yeni bir revizyon oluyor ve eski revizyonlar
+    değişmiyor. Sunucu üretimdeki kontrollerin aynısını yapıyor (değişkenler,
+    değerler yerleşince 160 / 80, boş metin); hata olursa alanın altında
+    gösteriliyor.
+  - Önizleme: Kitleden bir kişi seçiliyor. Düzenleyicideki metin, kaydedilmemiş
+    olsa da, gönderimde kullanılacak kodla o kişinin değerleriyle dolduruluyor.
+    Karakter sayaçları yazarken güncelleniyor.
+  - Onay: Yalnızca son kaydedilmiş revizyona veriliyor. Şu durumlarda kapalı ve
+    nedeni yazıyor: kaydedilmemiş değişiklik, çakışma, geçersiz taslak,
+    ulaşılabilir alıcı yok, işlem sürüyor. Sunucu aynı şartları ayrıca kontrol
+    ediyor. İkinci onay "zaten onaylandı" alıyor ve onaydan sonra metinler
+    kilitleniyor.
+  - İki sekme: Biri arada kaydettiyse ötekinin kaydı reddediliyor; hiçbir şeyin
+    üzerine yazılmıyor. Kaydedemeyen sekmede kullanıcının metni duruyor; "güncel
+    hali yükle" ya da "benim metnimle devam et" seçilebiliyor.
+  - Erişim: Uygulama artık yalnızca 127.0.0.1'de dinliyor. API başka origin'den
+    gelen, kendini başka site olarak bildiren ya da gövdesi JSON olmayan yazma
+    isteklerini reddediyor; yabancı host adını da kabul etmiyor.
+
+  Kanıt (2026-12-02)
+
+  - make check yeşil: 110 PHPUnit testi ve 21 Vitest testi geçti; Pint, ESLint,
+    Prettier, Larastan ve vue-tsc temiz.
+  - Gerçek eşzamanlılık testi: İki ayrı süreç aynı kampanyayı aynı anda
+    onaylıyor ya da kaydediyor; yalnızca biri geçiyor. Satır kilidini geçici
+    olarak kaldırınca iki onay da geçti ve test başarısız oldu, yani test hatayı
+    gerçekten yakalıyor.
+  - Tarayıcı, Aşama 7 betiği (16/16 geçti): yenileme, düzenleme, önizleme, 160'ı
+    aşan SMS, iki sekme, çift tık ve başka origin'lerden form ve fetch ile
+    saldırı denemesi. Saldırı istekleri sunucuya ulaştı, reddedildi ve kampanya
+    taslak kaldı.
+  - Tarayıcı, Aşama 6 betiği (15/15 geçti): yeni akışa uyarlandı.
+  - ACCEPTANCE: AK-3, AK-4, KT-6, ON-1, ON-2, ON-4, ON-5 ve ON-8 ✅. AK-5, ON-3,
+    ON-6 ve TK-9'un bu aşamaya düşen kısmı doğrulandı; kalanları Aşama 8 ve
+    13'te.
+
+  Bilmen gerekenler
+
+  - Benim verdiğim kararlar: Veri modeli, endpoint'ler, kaydın sunucuda done
+    anında yapılması, Vue Router'ın eklenmesi ve giriş sistemi olmaması. Hepsi
+    DECISIONS §16'da "Claude" kararı olarak duruyor; uygun bulmadığın varsa
+    değiştiririm.
+  - "Gördüğüm kitle" yorumu: Kural kampanya kaydedildikten sonra değişmiyor ve
+    onay bu kurala bağlanıyor. Sayılar onay anında yeniden hesaplanıyor, ama
+    ekranda gördüğün sayılarla karşılaştırılmıyor. Arada sayı değişirse onayın
+    reddedilmesini istersen ekleyebilirim.
+  - Testlerin bulduğu hata: Telefonu olmayan kişi önizleme listesinde başa
+    çıkıyordu; düzelttim.
+  - Aşama 6'dan kalan iki eksik: PLAN'daki özet tabloda Aşama 6 hâlâ ⬜
+    görünüyordu, ACCEPTANCE'ta da eski bir cümle kalmıştı. İkisini de düzelttim.
+    Bu belgeler Aşama 6 commit'inde hatalı haliyle gitti.
+  - Kontrollerden kalan kampanyalar: Denemeler geliştirme veritabanında 7
+    kampanya oluşturdu, ikisi onaylı. Senin verine dokunmadım (3000 alıcı ve
+    6402 olay aynı); bu kampanyaları da silmedim, listede görünüyorlar.
+  - Onay henüz bir şey göndermiyor; gönderim Aşama 8'de.
+
+  Aşama 7'yi commit edip push'layayım mı?
+
+  Hatırlatma: Aşama bitti. /export ile oturumu dışa aktarmayı unutma. Dosya
+  hassas bilgiler temizlenerek ai-sessions/ altına konacak, ardından
+  ai-sessions/README.md'deki Kayıtlar tablosuna eklenecek.
+
+✻ Brewed for 28m 5s · done Wednesday, Dec 2, 9:01 AM
+
+※ recap: Smart Campaign Composer'da Aşama 7 (taslak kaydı, düzenleme, önizleme, onay) bitti ve tüm testler geçti; uygulama http://localhost:8000'de çalışıyor. Sıradaki adım: Aşama 7'yi commit edip push'lamam için onayını bekliyorum, ardından `/export` almayı unutma. (turn off recaps in /config)
+
+❯ /model 
+  ⎿  Kept model as Opus 5.5
+
+❯ /effort                                                                       
+  ⎿  Cancelled
+
+❯ Tamam kapatmadan şu kitle işinim düzeltelim Onay ekranda incelediğim          
+  alıcılara ve kanallarına bağlı olsun Arada alıcılar kanal izinleri veya       
+  önizlemeyi falan etkileye bilgiler değişirse sessizce onaylamak gibi bişey    
+  yapma güncel hali gösterip yeniden incelememi iste Onaylanan kitleyi de sakla 
+  gönderim aşamasında buna bağlanacğız. sadece kişi sayısını karşılaştırmak     
+  yeterli değil sayı aynı kalırken kişiler de değişmiş olabilir onu da test et  
+  Güncel kitleyi inceleyince tekrar onay verebildiğimi de doğrula               
+
+● Önce yapıyı netleştireyim, sonra uyguluyorum.
+
+  - Kitle sürümü: Kampanyanın kitlesindeki herkes için gönderimi ya da metni
+    etkileyen bilgilerden bir özet (hash) hesaplanıyor: kişi, SMS ve e-posta
+    ulaşılabilirliği, gönderilecek adres, ad, soyad ve şehir. Ekran bu sürümü
+    gösterdiği kitleyle birlikte alır ve onay isteğinde geri gönderir. Sürüm
+    farklıysa onay 409 ile reddedilir. Sayılar aynı kalsa bile kişiler
+    değiştiyse sürüm de değişir.
+  - Ne değişti: Gösterilen her kitle sürümü saklanıyor. Değişiklik olursa ekran,
+    incelenen sürümle güncel kitle arasındaki farkı gösterir: eklenen, çıkan ve
+    bilgisi değişen kişiler. Onay, "güncel kitleyi inceledim" denene kadar
+    kapalı kalır; bu ayrı bir düğme olduğu için çift tık güncel kitleyi görmeden
+    onaylayamaz.
+  - Onaylanan kitle: Onay anındaki kitle kişi kişi saklanır ve kampanyaya
+    bağlanır; Aşama 8'de gönderim buna bağlanacak. Gönderim anında izin yeniden
+    kontrol edilecek mi sorusu (Ö-14) Aşama 8'e kalıyor.
+
+  Değiştireceğim dosyaları okuyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Şimdi kitle sürümünü ve saklanan kitle anlarını yazıyorum.
+  ⎿  Referenced file DECISIONS.md
+  ⎿  Read tests/Browser/campaign-check.mjs (218 lines)
+  ⎿  Read tests/Browser/cdp.mjs (117 lines)
+  ⎿  Read resources/js/lib/campaignEditor.test.ts (92 lines)
+  ⎿  Read resources/js/composables/useCampaign.ts (224 lines)
+  ⎿  Skills restored (claude-api)
+
+  Searched for 1 pattern, read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+● Kitle sürümü ve kitle anı sınıfları yazıldı. Şimdi kayıt tablosunu, onay
+  kontrolünü ve kitle farkını ekliyorum; ardından ekranı ve testleri.
+
+  Searched for 1 pattern, listed 1 directory, ran 3 shell commands (ctrl+o to expand)
+
+● Backend'i yazıyorum: tablo, model, kitle farkı ve kayıt servisi.
+
+● Şimdi onay kuralını, ret yanıtını ve kampanya ayrıntılarını güncelliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Kitle değişikliği testlerini yazıyorum (aynı sayı, farklı kişiler dahil).
+  Ran 1 shell command (ctrl+o to expand)
+
+● Backend testleri geçti (60 test). Şimdi ekran tarafı: inceleme durumu, fark
+  paneli ve "Güncel kitleyi inceledim" adımı.
+
+● Şimdi kampanya sayfasına paneli ve onaylanan kitle bilgisini ekliyorum.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● make check yeşil: 123 PHPUnit ve 23 Vitest testi geçti. Şimdi testin gerçekten
+  hatayı yakaladığını görmek için sürümü geçici olarak yalnızca sayılardan
+  hesaplatıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Sürüm yalnızca sayılardan hesaplanınca 5 test kırıldı, bu da testlerin sayı
+  karşılaştırmasının yetersiz olduğunu gösteriyor. Dosyayı geri aldım ve 13 test
+  yeniden geçiyor; şimdi tarayıcı kontrolüne kilitlenme senaryosu ekliyorum. 
+  · summary
+
+● Tarayıcı kontrollerinin tamamı geçti, ancak saldırı sayfalarından uygulamaya
+  ulaşan istek sayısı bu sefer 0 çıktı (önceki koşuda 4'tü). Kanıtın doğruluğunu
+  logdan kontrol ediyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Saldırı istekleri uygulamaya ulaşmış; logda iki origin için toplam 8 istek
+  var. Sayım log yazılmadan önce yapıldığı için sıfır çıkmıştı, şimdi betiği
+  birkaç saniye boyunca sayımı tekrarlayacak şekilde düzeltiyorum. · summary
+
+● Kampanya tarayıcı kontrolü 22/22 geçti. Şimdi üretim akışının tarayıcı
+  kontrolünü çalıştırıyorum ve geliştirme verisinin bozulmadığını doğruluyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Üretim kontrolü 15/15 geçti. Geliştirme verisi aynı: 3000 alıcı, 6402 olay;
+  deneme alıcılarından kalan yok. Şimdi belgeleri güncelliyorum.
+
+  Searched for 1 pattern, read 1 file, ran 4 shell commands (ctrl+o to expand)
+
+● Kod ve testler hazır; şimdi kararları ve kanıtları belgelere yazıyorum,
+  ardından onaydan sonra izin veren kişinin saklanan kitleye eklenmediğini
+  gösteren küçük bir test ekleyeceğim. · summary
+● Şimdi PLAN'daki Aşama 7 kapsamını ve kanıtlarını, Aşama 8'in karar listesini
+  güncelliyorum.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Belgeler güncellendi. Son olarak belgeler arası tutarlılığı kontrol ediyorum;
+  iki eşleşmezlik çıktı, nedenine bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bu iki uyumsuzluk gerçek bir hata değil; Aşama 13 Ö-20 ve Ö-26'yı sadece başka
+  aşamada karara bağlandı notuyla anıyor ve kontrol betiğim bunu saymış. Şimdi
+  son değişiklikten sonra make check'i baştan çalıştırıyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Onay artık ekranda incelediğin kitleye bağlı. Arada kitle değişirse onay
+  verilmiyor; ekran neyin değiştiğini gösteriyor ve onay sen güncel hali
+  inceleyene kadar kapalı kalıyor. Hepsi test edildi; bu değişiklikler de Aşama
+  7'nin geri kalanı gibi henüz commit edilmedi.
+
+  Ne değişti
+
+  - Kitle sürümü: Kitledeki herkes için gönderimi ya da metni etkileyen
+    bilgilerden bir özet hesaplanıyor: kişi, SMS ve e-posta ulaşılabilirliği,
+    gönderilecek adres, ad, soyad, şehir. Kişiler değişirse sürüm de değişiyor,
+    sayılar aynı kalsa bile.
+  - Onay: Ekran incelediğin sürümü onay isteğiyle birlikte gönderiyor.
+    Sunucudaki kitle farklıysa onay audience_changed ile reddediliyor; sessizce
+    onay yok.
+  - Fark paneli: Kitleye girenleri, çıkanları ve bilgisi değişenleri gösteriyor
+    (ör. "Ad İkinci → İkincisi"), sayıları da önce → sonra biçiminde. Onay,
+    "Değişiklikleri ve güncel kitleyi inceledim" düğmesine basana kadar kapalı
+    kalıyor. Kayıt, geri alma ya da yeni revizyona geçiş kitleyi kendiliğinden
+    incelenmiş saymıyor.
+  - Onaylanan kitle: Onay anında kişi kişi saklanıyor: kanallar, adresler ve
+    mesaja yerleşen değerler. Sonraki veri değişiklikleri bunu etkilemiyor;
+    Aşama 8'de gönderim buna bağlanacak.
+
+  Kanıt (2026-12-02)
+
+  - make check yeşil: 123 PHPUnit testi ve 23 Vitest testi geçti; lint ve tip
+    kontrolleri temiz.
+  - Aynı sayı, farklı kişi: Testte bir kişi kitleden çıktı, aynı kanallara sahip
+    başka biri girdi ve hiçbir sayı değişmedi. Onay yine reddedildi ve fark
+    doğru göründü. Yanıttaki güncel sürümle onay geçti; saklanan kitlede yeni
+    kişi var, çıkan kişi yok.
+  - İzin, adres ve isim değişiklikleri: İzin, telefon, e-posta, ad ve soyad
+    değişikliklerinin her biri onayı engelliyor. Mesajı etkilemeyen
+    değişiklikler engellemiyor: izni olmayan kanalın adresi, kitle dışındaki
+    biri, kuralı etkilemeyen yeni bir olay.
+  - Test gerçekten yakalıyor mu: Sürümü geçici olarak yalnızca sayılardan
+    hesaplattım; aynı sayı senaryosu dahil 5 test başarısız oldu. Sonra geri
+    aldım.
+  - Tarayıcı kontrolü (22/22 geçti): Sayılar aynı kalırken onay reddedildi ve
+    panel giren ile çıkanı gösterdi. İnceledikten sonra onay açıldı. Ardından
+    bir isim değişti; panel onay denenmeden, önizleme sırasında yeniden açıldı.
+    İkinci incelemeden sonra onay geçti ve 259 kişilik kitle saklandı.
+  - Üretim akışı: Tarayıcı kontrolü 15/15 geçti.
+  - Veri: 3000 alıcı ve 6402 olay aynı. Tarayıcı senaryosu yalnızca kendi
+    eklediği iki deneme alıcısını değiştirdi ve sonunda onları sildi.
+
+  Bilmen gerekenler
+
+  - Benim verdiğim kararlar (DECISIONS §16'da "Claude" olarak yazılı;
+    değiştirebilirim):
+    - Ekran, sayfa ilk açıldığında gösterilen kitleyi incelenmiş sayıyor.
+    - Dil alanı (locale) bugün mesajı etkilemediği için sürüme dahil değil.
+    - Gösterilen her kitle hali saklanıyor. Bu yüzden kampanyayı okuyan istek
+      de, yeni bir hal gördüğünde veritabanına yazıyor.
+  - Ekran değişikliği anlık takip etmiyor. Değişikliği üç durumda fark ediyor:
+    önizleme farklı bir kitle bildirdiğinde, sekmeye dönüldüğünde ve onay
+    denendiğinde. Her durumda sonuç aynı: onay reddediliyor ve fark
+    gösteriliyor.
+  - Ö-09'u Aşama 8'den öne aldım. "Onaylanan kitleyi sakla" kararın, Aşama 8'e
+    ayrılmış Ö-09 sorusunu yanıtlıyordu. Bunu senin kararın olarak yazdım;
+    PLAN'da Aşama 8'in karar listesinden çıkardım. Gönderim anında iznin yeniden
+    kontrol edilip edilmeyeceği (Ö-14) hâlâ Aşama 8'de açık.
+  - Kabul senaryoları: Yeni ON-9 ✅. KT-3'ün bu aşamaya düşen kısmı doğrulandı:
+    onaydan sonra izin veren kişi saklanan kitleye eklenmiyor. Gönderime
+    yansıması Aşama 8'de.
+  - Tarayıcı betiğindeki sayım hatası: Saldırı sayfalarından uygulamaya ulaşan
+    istek sayısı bir koşuda 0 çıktı, çünkü log satırları henüz yazılmadan
+    sayılıyordu. Gerçekte 8 istek ulaşmış ve reddedilmişti. Betik artık sayarken
+    birkaç saniye bekliyor.
+
+  Aşama 7'yi bu ekle birlikte commit edip push'layayım mı?
+
+  Hatırlatma: Oturumu kapatmadan /export ile dışa aktarmayı unutma. Dosya hassas
+  bilgiler temizlenerek ai-sessions/ altına konacak ve
+  ai-sessions/README.md'deki Kayıtlar tablosuna eklenecek.
+
+✻ Brewed for 17m 24s · done Wednesday, Dec 2, 11:16 AM
+
+※ recap: Aşama 7'de onayı incelediğin kitleye bağladım ve onaylanan kitleyi saklıyorum; testler ve tarayıcı kontrolleri geçti. Sıradaki adım senin onayınla Aşama 7'yi commit edip push'lamak; ardından `/export` yapmayı unutma. (turn off recaps in /config)
+
+❯ Tamamdır çok güzell harika. Şimdi önce bir commit push at. Şimdi Aşama 8 10   
+  ve 11 i tek seferde yapıcaz. Önce bir plan çıkart sonra uygulamaya            
+  geçiceksin. Bu turun sonunda onayladığım mesajlar mock SMS/eposta servisine   
+  gitsin ve sonuçları ekrandan takip edebileyim. Onaylı kampanyanın önizlemesi  
+  saklanan bilgileri kullansın geç geelen eski cevaplar da ekrandaki yeni       
+  durumu değiştirmesin. Onay mesaj kayıtları ve kuyrul işleri birlikte          
+  kaydedilsin hata olursa HEPSİ geri alınsın onayladığım metni ve kitleyi koru  
+  her gönermde izinleri kontrol et izin kaldırılmışsa adres değişmişse falan o  
+  kanalı atla yeni alıcı ekleme. eski deneme kampoyanyalarını falan da otomatik 
+  gönderme. Onun dışında şey mock servis kabul ettiği mesajları kalıcı          
+  saklsanın aynı iş tekara çalışsa veya sistem yeniden başlasa da aynı mesajı   
+  iki defa kabul etmemiş olalım bu sayede . Geçici hatalarda sınırlı yeniden    
+  deneme yap. 429 falan felirse istenen süreti bekle. Cevap kaybolursa mesajın  
+  kabul edilip edilmediğina bak sonucu bilmiyosak ekranda belirts. Yeniden      
+  denemeler dahil bütün kampanyalar ve workerlar aynı kanal sınırını paylaşsın. 
+  saniyede en fazla 100 çağrı olsun. Takip ekranı yenilenindce kaldığı yerden   
+  devam etsin. PLandaki ilgili hata senaryolarını izole veride test et.         
+  Tarayıcıdan meyni değiştirip onayladığımızda doğru metnin ulaştığını göster   
+  referans verise 2 sms 2 eposta vardı kararları sonuçları belgelere yaz güncel 
+  buildi aç kontrol edeceğim.                                                   
+
+● Önce Aşama 7'yi commit edip push'luyorum. Göndermeden önce farkta gizli bilgi
+  ya da kişisel yol olup olmadığına bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Farkta gizli bilgi ya da kişisel yol yok. Commit edip push'luyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Commit e5ed5cc olarak push'landı. Şimdi plan için Aşama 8, 10 ve 11'in
+  kapsamını, açık önerileri ve kabul senaryolarını okuyorum.
+
+  Searched for 1 pattern, read 1 file, listed 1 directory, ran 3 shell commands (ctrl+o to expand)
+
+● Aşama 8, 10 ve 11'in kapsamını okudum. Planı yazmadan önce birkaç teknik
+  varsayımı kontrol ediyorum: Node'un yerleşik SQLite'ı, Laravel'in kuyruk ve
+  Sleep API'si ve Playwright sürümü.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Yerleşik SQLite (Node 24.23), Laravel'in kuyruk ve Sleep API'leri hazır.
+  Playwright 1.65.2'nin Docker imajını arka planda indirmeye başlatıyorum; büyük
+  bir indirme.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Aşama 7 commit edildi ve push'landı (e5ed5cc). Aşama 8, 10 ve 11 için plan
+  aşağıda; ardından uygulamaya geçiyorum. Senin verdiğin kararları (sen), teknik
+  ayrıntıda benim verdiklerimi (Claude) diye işaretledim; hepsi DECISIONS'a da
+  böyle yazılacak.
+
+  Plan
+
+  1. Mock provider: Node ile yazılmış ayrı bir HTTP servisi 
+  (docker/mock-provider)
+  - SMS ve e-posta için birer gönderim endpoint'i, Idempotency-Key ile.
+  - Kabul ettiği mesajı Node'un yerleşik SQLite'ıyla kendi volume'üne yazıyor ve
+    yanıtı ancak bundan sonra veriyor. Aynı anahtar tekrar gelirse yeni kayıt
+    açmadan ilk kaydı döndürüyor. Bu sayede ne aynı işin tekrar çalışması ne de
+    yeniden başlatma, bir mesajı iki kez kabul ettirebilir (sen).
+  - Kabul edilen bir mesaj anahtarla sorgulanabiliyor; yanıtı kaybolan mesaj
+    için bu sorgu kullanılacak.
+  - Hata modları ayarlanabiliyor: 5xx, 429 (Retry-After ile), yavaş yanıt,
+    "kaydedip yanıtı kaybetme" ve kalıcı 4xx. Ayar ortam değişkenleriyle ya da
+    yalnızca yerelden erişilen bir kontrol endpoint'iyle yapılıyor. Servis gelen
+    her çağrının zamanını da kaydediyor; saniyede 100 sınırı buradan ölçülecek
+    (Claude).
+
+  2. Onay: mesaj kayıtları ve kuyruk işleri tek transaction'da
+  - Onay; onaylanan kitledeki her (kişi, kanal) için bir mesaj kaydı ve bir
+    kuyruk işi aynı transaction'da yazılır. Herhangi bir adım hata verirse onay,
+    mesajlar ve işler birlikte geri alınır (sen).
+  - Mesaj metni onay anında, onaylanan revizyon ve saklanan kitleden doldurulup
+    kaydedilir. Böylece önizlenen metin gönderilenle birebir aynı olur.
+  - Her mesajın kalıcı ve benzersiz bir anahtarı (UUID) olur; aynı (kampanya,
+    kişi, kanal) için ikinci bir kayıt açılamaz (Claude).
+  - Daha önce onaylanmış deneme kampanyaları için geriye dönük kayıt
+    oluşturulmaz. Bu yüzden onlar hiç gönderilmez; ekranda "gönderim yok" diye
+    görünür (sen).
+
+  3. Gönderim işi: mesaj başına bir iş (Ö-10, Claude)
+  - İzin kontrolü (sen): Her denemeden önce kişinin güncel izni ve adresi
+    kontrol edilir. İzin geri çekilmişse, adres silinmiş ya da değişmişse o
+    kanal "atlandı" olur ve nedeni kaydedilir. Yeni alıcı hiçbir zaman eklenmez.
+  - Yeniden deneme (sen): Yalnızca geçici hatalarda ve en fazla 6 deneme. 429'da
+    istenen süre beklenir ve bu bekleme o kanaldaki bütün gönderimler için
+    geçerli olur.
+  - Bekleme ve zaman aşımı (Claude):
+    - 5xx ve zaman aşımında bekleme süresi her denemede katlanarak artar, araya
+      rastgelelik katılır.
+    - Kalıcı 4xx'te yeniden deneme yapılmaz.
+    - Bir istek en fazla 3 saniye sürebilir.
+  - Kayıp yanıt (sen): Yanıt kaybolursa provider'a mesajın kabul edilip
+    edilmediği sorulur. Bu da öğrenilemezse mesaj "sonucu bilinmiyor" olarak
+    ekranda görünür. Yeniden denemek güvenli, çünkü aynı anahtarla gidiyor.
+  - Eski sonuçlar (Claude): Geç gelen bir sonuç, bitmiş bir mesajın durumunu
+    değiştiremez.
+
+  4. Hız sınırı (sen)
+  - Kanal başına saniyede en fazla 100 çağrı. Sınır bütün kampanyalar,
+    worker'lar, yeniden denemeler ve durum sorguları için tek ve ortaktır.
+  - Yöntem (Claude): Sınırın kanal başına sayacı PostgreSQL'de tutulur ve sıra
+    ondan alınır; çağrılar arasında en az ~10,5 ms bırakılır. Bu fazladan pay,
+    ağ gecikmesinden dolayı çağrılar provider'a sıkışık varırsa da saniyede
+    100'ü aşmamaları için.
+  - Worker sayısı 4'e çıkacak.
+
+  5. Takip ekranı (/campaigns/{id}/delivery)
+  - Onaydan sonra bu ekrana geçilir.
+  - Kanal başına toplam, bekleyen, gönderilen, başarısız, atlanan ve sonucu
+    bilinmeyen sayıları; mesaj listesinde metin, deneme sayısı ve hata nedeni
+    gösterilir.
+  - 1,5 saniyede bir yenilenir, gönderim bitince durur. Sayfa yenilenince
+    sunucudaki durumdan kaldığı yerden devam eder (sen).
+  - Eski yanıtlar (sen): Hem kampanya ekranında hem takip ekranında, sonradan
+    başlamış bir isteğin yanıtı uygulandıysa ondan önce başlamış isteklerin geç
+    gelen yanıtları yok sayılır.
+  - Onaylı kampanyanın önizlemesi (sen): Canlı veriyi değil, saklanan kitleyi
+    kullanır.
+
+  6. Testler ve izole ortam
+  - PHPUnit (test veritabanında, ağa çıkmadan):
+    - onayla birlikte kayıt ve işler; hata olunca hepsinin geri alınması;
+    - izin ya da adres değişince atlama;
+    - 5xx sonrası yeniden deneme, 4xx'te deneme yok, 429'da bekleme;
+    - kayıp yanıtta tek teslim, sonucu bilinmeyen mesaj, deneme sınırı;
+    - kontrollü saatle hız sınırlayıcı.
+  - İzole uçtan uca ortam: Ayrı bir Docker Compose projesi; kendi veritabanı,
+    provider'ı ve worker'ları var, geliştirme verisine dokunmuyor.
+    - Playwright (referans veri): Tarayıcıda SMS düzenlenip onaylanıyor.
+      Beklenen: provider'da tam olarak 2 SMS ve 2 e-posta; SMS'ler düzenlenmiş
+      metnin kişiye göre doldurulmuş hali.
+    - Deney (3000 kişilik demo verisi): Hata modları açıkken iki kampanya aynı
+      anda gönderiliyor; arada worker'lar zorla öldürülüyor. Beklenen: hiçbir
+      mesaj iki kez kabul edilmiyor, hiçbir 1 saniyelik pencerede bir kanaldan
+      100'den fazla çağrı yok. Sayılar kayda geçecek.
+
+  Sonunda belgeleri güncelleyip geliştirme ortamını en güncel build'le açık
+  bırakacağım. Gerçek Claude bağlantısı (Aşama 9) bu turun dışında.
+
+  Mock provider'dan başlıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Mock provider'ı yazıyorum: kalıcı kayıt (SQLite), idempotency anahtarı, durum
+  sorgusu, hata modları ve çağrı istatistikleri.
+
+● Background command "Pull the Playwright Docker image in the background"
+  completed (exit code 0)
+
+● Playwright imajı indi. Şimdi provider'ın HTTP katmanını yazıyorum.
+● Provider testlerini yazıyorum; make test içinde Vitest'le çalışacaklar.
+
+● Provider testleri geçti. Testteki karışık bir yorumu düzeltiyorum; ardından
+  servisi compose'a ekliyorum.
+
+● Provider servisini ve 4 worker'ı compose'a ekledim; yeni volume root'a ait
+  olacağı için provider'ı container içinde root olarak çalıştırıp yapılandırmayı
+  doğruluyorum. · summary
+
+● Compose yapılandırması tamam. Şimdi Laravel tarafındaki kuyruk ayarlarına ve
+  sahte bağlantı hatası desteğine bakıyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Teslim işleri her zaman database kuyruk bağlantısına yazılacak. Onayla aynı
+  transaction'da kalmalarını garanti eden bu. Yapılandırmayı ve tabloyu
+  ekliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Gönderim katmanını yazıyorum: provider istemcisi, hız sınırlayıcı, gönderici
+  ve iş.
+
+● Onay artık mesajları ve işleri aynı transaction'da yazıyor; onaylı kampanya da
+  saklanan kitleyi kullanıyor. Şimdi takip ekranının endpoint'ini yazıyorum.
+
+● Teslim endpoint'i ve tablo hazır. Testlerden önce Laravel'in sahte bağlantı
+  hatası API'sinin nasıl çalıştığına bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Provider'ı ağa çıkmadan taklit etmek için testlerde kullanılacak bir yardımcı
+  yazacağım; önce Race yardımcısının arayüzünü inceleyip hız sınırlayıcıyı çoklu
+  süreçle de test edeceğim. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Önce testlerde provider'ı taklit eden yardımcıyı ve kuyruğu gerçek Laravel
+  worker'ıyla çalıştıran trait'i yazıyorum.
+● Şimdi gönderim testlerini yazıyorum: onay ve geri alma, tek teslim, izin ve
+  adres kontrolü, yeniden deneme, 429, kayıp yanıt ve sonucu bilinmeyen mesaj.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● 11 gönderim testi geçti; şimdi hız sınırlayıcının aralık, pencere, uzak sıra,
+  429 duraklaması ve üç eşzamanlı süreç testlerini yazıyorum. · summary
+
+● Race testi sınırlayıcı saatin satır kilidinden önce okunduğu bir hata buldu,
+  bunu kilidi aldıktan sonra okunacak şekilde düzeltiyorum. Diğer başarısız test
+  ise yanlış beklentimdi, yukarı yuvarlanan bekleme 2 s oluyor. · summary

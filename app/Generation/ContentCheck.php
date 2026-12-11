@@ -88,7 +88,8 @@ final readonly class ContentCheck
             'problems' => $this->problems(),
             'lengths' => $this->tr->lengths,
             'missing_values' => $this->tr->missingValues,
-            'en' => ['lengths' => $this->en->lengths, 'missing_values' => $this->en->missingValues],
+            'sms_segments' => $this->tr->smsSegments,
+            'en' => ['lengths' => $this->en->lengths, 'missing_values' => $this->en->missingValues, 'sms_segments' => $this->en->smsSegments],
         ];
     }
 }

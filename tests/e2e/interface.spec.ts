@@ -24,19 +24,15 @@ test('leaving a campaign with unsaved edits asks first; staying keeps the edits'
     await expect(page.getByTestId('dirty-state')).toHaveAttribute('data-dirty', 'true');
 
     // Cancel: the page and the edit stay.
-    let asked = '';
-    page.once('dialog', (dialog) => {
-        asked = dialog.message();
-        void dialog.dismiss();
-    });
     await page.getByTestId('nav-system').click();
+    await expect(page.getByTestId('leave-dialog')).toBeVisible();
+    await page.getByTestId('leave-dialog-cancel').click();
     await expect(page).toHaveURL(`/campaigns/${id}`);
-    expect(asked).toContain('Kaydedilmemiş değişiklikler var');
     await expect(page.getByTestId('edit-sms')).toHaveValue('Kaydedilmemiş bir deneme metni');
 
     // Confirm: the user leaves; nothing was saved.
-    page.once('dialog', (dialog) => void dialog.accept());
     await page.getByTestId('nav-system').click();
+    await page.getByTestId('leave-dialog-confirm').click();
     await expect(page).toHaveURL('/system');
     const saved = (await (await request.get(`/api/campaigns/${id}`)).json()) as {
         data: { revision: { number: number } };

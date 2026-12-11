@@ -1,0 +1,460 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /workspace
+
+
+● Kod yazmadan önce şartnameye baktım. Aşağıda Aşama 6 için önerdiğim yapı var.
+
+  Şartname kontrolü
+
+  - R-06: "SMS en fazla 160 karakter, email konusu en fazla 80 karakter."
+    E-posta gövdesi için bir limit yok (U-10); yalnızca boş olmamasını kontrol
+    edeceğim.
+  - R-07: "{{first_name}} gibi kişiselleştirme değişkenleri desteklenir." "Gibi"
+    dediği için first_name, last_name ve city'yi desteklemek şartnameye uygun.
+  - "Karakter" sayımı: Şartname nasıl sayılacağını söylemiyor (U-02). İnsanın
+    gördüğü karakteri sayacağız:
+    - Ş, ğ, İ birer karakter.
+    - 👋🏽 (ten rengi), 👨‍👩‍👧 (aile) ve 🇹🇷 (bayrak) da birer karakter.
+    - Backend'de PHP intl (grapheme_strlen) ile sayıyoruz, metni önce Unicode
+      NFC biçimine getiriyoruz. Ekrandaki sayaç tarayıcının Intl.Segmenter'ı ile
+      aynı şekilde sayacak.
+    - Gerçek SMS kodlamasına göre bölme (GSM-7 / UCS-2) şartnamede olmadığı için
+      uygulanmayacak.
+
+  Akış
+
+  brief ─► POST /api/generations (NDJSON stream)
+          └─► model: şimdi sahte Claude servisi, sonra gerçek Claude (ikisi de 
+  resmî SDK üzerinden)
+                JSON yanıtı parça parça gelir
+          ├─► sms.text, email.subject, email.body büyüdükçe → `delta` olayları →
+  ekranda akar
+          └─► yanıt bitince backend:
+                1. JSON'u katı biçimde ayrıştırır ve şemaya göre doğrular
+                2. kuralı SegmentRule ile doğrular, kitleyi AudienceCounter ile 
+  hesaplar
+                3. değişkenleri ve değerler yerleştikten sonraki karakter 
+  limitlerini kontrol eder
+                4. sonuç: `done` (taslak + kitle) | `unsupported` | `invalid` | 
+  `error`
+
+  - Kitle hesabı tamamen backend'de, yanıt tamamlanıp doğrulandıktan sonra
+    yapılıyor. Böylece sonradan geçersiz çıkacak bir kuralın sayıları ekrana hiç
+    gelmiyor.
+  - Ekranda kuralın açıklaması modelden değil, doğrulanmış kuraldan üretiliyor.
+    Örnek: "İstanbul · son 30 günde sepete ekledi · son 30 günde alışveriş
+    yapmadı".
+
+  Modelin JSON yanıtı (Ö-02)
+
+  {"status": "ok",
+   "rule":  {"conditions": [ ... §13 biçimi ... ]},
+   "sms":   {"text": "Merhaba {{first_name}}! ..."},
+   "email": {"subject": "...", "body": "..."}}
+
+  {"status": "unsupported",
+   "unsupported": [{"request": "30 yaş üstü", "reason": "Yaş bilgisi 
+  tutulmuyor"}]}
+
+  Tek bir çağrı hem kuralı hem içeriği üretiyor. Kural önce geliyor; SMS ve
+  e-posta metni ardından akıyor.
+
+  Mock ve sonradan Claude'a geçiş (Ö-24)
+
+  Önerim: Mock, Aşama 3'teki sahte Claude servisi olsun. Uygulama ona gerçek
+  API'ye bağlanır gibi resmî SDK üzerinden bağlansın. Bu yaklaşımın getirisi:
+  - Geçiş kolay: Gerçek Claude'a geçmek, bağlantı adresini ve key'i
+    değiştirmekten ibaret; kod aynı kalıyor.
+  - Ara katman yok: Ek bir soyutlama katmanı gerekmiyor.
+  - SDK baştan deneniyor: SDK'nın akış ayrıştırması şimdiden kullanılıyor.
+
+  Bunun için sahte servisi experiments profilinden çıkarıp normal yığına almayı
+  öneriyorum. Testler ağa çıkmıyor; Aşama 3'teki gibi SDK'nın HTTP katmanında
+  hazır yanıtlar kullanıyor.
+
+  Sahte servis her brief'e örnek kampanyayı döndürecek. Hata durumlarını elle
+  denemek için birkaç işaret tanıyacak:
+  - yaş → desteklenmeyen istek
+  - #invalid → şemaya uymayan yanıt
+  - #long → değerler yerleşince 160'ı aşan SMS
+  - #drop → yarıda kopan bağlantı
+
+  Alternatif: Uygulama içinde bir arayüz ve onun mock uygulaması.
+
+  Hatalı ve desteklenmeyen yanıtlar (Ö-04, Ö-07)
+
+  ┌─────────────────────────┬─────────────┬─────────────────────────────────┐
+  │          Durum          │    Olay     │             Ekranda             │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │ Akış yarıda kesildi,    │             │ Hata. Akan metin görünür kalır  │
+  │ max_tokens'a takıldı ya │ error       │ ama "tamamlanmadı" diye         │
+  │  da bağlantı koptu      │             │ işaretlenir.                    │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │ JSON bozuk, şemaya      │             │ "Model geçersiz bir yanıt       │
+  │ uymuyor ya da fazladan  │ invalid     │ üretti", altında ayrıntı. Kitle │
+  │ alan var                │             │  hesaplanmaz.                   │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │ Kural geçersiz          │ invalid     │ Kuralın hangi kısmının geçersiz │
+  │ (SegmentRule reddetti)  │             │  olduğu.                        │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │ Desteklenmeyen değişken │ invalid     │ Değişkenin adı ve desteklenen   │
+  │  ya da bozuk {{         │             │ liste.                          │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │ SMS 160'ı ya da konu    │             │ "En uzun hali 167 karakter; 12  │
+  │ 80'i aşıyor (değerler   │ invalid     │ alıcıda aşıyor."                │
+  │ yerleşince)             │             │                                 │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │                         │             │ "Şunlar desteklenmiyor: …;      │
+  │ status: unsupported     │ unsupported │ brief'i düzenleyip tekrar       │
+  │                         │             │ deneyin." Kural, kitle ve       │
+  │                         │             │ taslak üretilmez.               │
+  ├─────────────────────────┼─────────────┼─────────────────────────────────┤
+  │ Hepsi geçerli           │ done        │ Kitle sayıları, demo tarihi,    │
+  │                         │             │ kural açıklaması ve taslaklar.  │
+  └─────────────────────────┴─────────────┴─────────────────────────────────┘
+
+  - Yalnızca done başarı sayılıyor. Diğer her bitiş, akan metin görünse bile
+    başarısız olarak gösteriliyor.
+  - Desteklenmeyen istekte koşullar değiştirilmiyor. Yanıtta unsupported
+    doluysa, model yine de bir kural yollamış olsa bile o kural kullanılmıyor.
+  - Otomatik düzeltme turu önermiyorum. Kullanıcı "Yeniden üret"e basıyor.
+    Gerçek Claude'da gerekirse Aşama 9'da yeniden konuşuruz.
+
+  Değişkenler ve limitler (Ö-05, Ö-06)
+
+  - Değişkenler:
+    - Kabul edilenler {{first_name}}, {{last_name}} ve {{city}}; parantez
+      içindeki boşluklar tolere ediliyor.
+    - Bunların dışındaki her {{…}} ya da kapanmamış bir {{ reddediliyor.
+  - Limitler:
+    - SMS limiti, kitlede SMS ile ulaşılabilen her alıcı için değerler
+      yerleştirildikten sonra kontrol ediliyor.
+    - E-posta konusu limiti, e-postayla ulaşılabilen alıcılar için aynı şekilde
+      kontrol ediliyor.
+    - Sonuçta en uzun halin uzunluğu ve limiti aşan alıcı sayısı raporlanıyor.
+
+  Yeni üretimin eskisi tarafından bozulmaması
+
+  - Ekranda: Her üretimin bir sıra numarası var ve yalnızca en son üretimin
+    olayları ekrana yazılıyor. Yeni üretim başlayınca öncekinin isteği iptal
+    ediliyor. Sunucu da bu durumda Claude çağrısını kesiyor; bunu Aşama 3'te
+    ölçmüştük.
+  - Aşama 3'teki kodda bu hata var: useNdjsonStream'de eski akış iptal
+    edildiğinde, onun hata yakalayıcısı yeni akışın durumunu "iptal edildi" diye
+    ezebiliyor. Bunu düzeltip testini yazacağım.
+  - Sunucuda: Bu aşamada sunucuda kayıt yok; her üretim kendi bağlantısında
+    yaşıyor, yani üretimler sunucu tarafında karışamaz. Kayıtlı taslakların
+    sürüm kontrolü Aşama 7'de (Ö-08).
+
+  Test planı
+
+  Testler birbirini tekrar etmeyecek şekilde bölündü.
+
+  Backend (make test, ağsız):
+  - Karakter sayımı: Türkçe harfler, ayrık yazılmış (NFC'ye çevrilen) harf, ten
+    renkli emoji, aile emojisi ve bayrak.
+  - Değişkenler: Üçü kabul ediliyor; bilinmeyen ({{discount}}) ve kapanmamış
+    ({{first_name) değişken reddediliyor.
+  - Değerler yerleşince limit: Uzun adlı tek bir alıcı SMS'i 161 karaktere
+    çıkarıyor; sonuç invalid ve kaç alıcıda aştığı raporda geçiyor. Konu için 80
+    sınırı.
+  - Kısmi JSON okuyucu: Gelen parçalar \", \u015f ya da bir emojinin ortasından
+    bölündüğünde, ekrana akan metin son JSON'daki metinle birebir aynı.
+  - Üretim endpoint'i (hazır model yanıtlarıyla):
+    - Geçerli yanıt: delta'lar ve done; referans veri setinde kitle 4/3/2/2.
+    - Bozuk ya da şemaya uymayan yanıt: invalid, done yok.
+    - Desteklenmeyen istek: unsupported; kitle ve taslak yok.
+    - Geçersiz kural: invalid.
+    - Kesik akış ve bağlantı hatası: error.
+
+    Kural doğrulamanın ayrıntıları Aşama 5'te test edildiği için burada
+    tekrarlanmıyor.
+
+  Frontend: Composable için Vitest'i öneriyorum (Ö-26; somut bir ihtiyaç doğdu).
+  Bu ek bir dev bağımlılığı; onayınızı bekliyorum. Kapsayacağı durumlar:
+  - Eski üretimin geç gelen yanıtı yeniyi bozmuyor.
+  - done gelmeden biten akış başarısız sayılıyor.
+
+  Tarayıcı (localhost:8000, headless Chrome ile, Aşama 3'teki gibi):
+  - Örnek brief'te metin akarak geliyor, ardından kitle ve taslaklar görünüyor.
+  - Desteklenmeyen brief'te anlaşılır bir hata çıkıyor.
+  - Bağlantı koptuğunda hata gösteriliyor.
+  - Art arda iki üretimde yalnızca ikincinin sonucu görünüyor.
+
+  Karar vermeniz gerekenler
+
+  1. Mock'un yeri (Ö-24): SDK üzerinden sahte Claude servisi ve servisin normal
+     yığına alınması. Uygun mu?
+  2. Model çıktısı (Ö-02, Ö-07): Yukarıdaki JSON biçimi ve status: unsupported.
+     Uygun mu?
+  3. Düzeltme turu (Ö-04): Otomatik düzeltme turu olmasın, kullanıcı yeniden
+     üretsin. Uygun mu?
+  4. Boş değer (Ö-06): Bir alıcının değeri boşsa yedek metin mi kullanalım (ör.
+     first_name için "Değerli müşterimiz"), yoksa bu kişileri hata olarak mı
+     raporlayalım? Seed'de üç alan da her zaman dolu.
+  5. Dil (Ö-27): Arayüz ve üretilen içerik Türkçe olsun mu?
+  6. Vitest (Ö-26): Frontend testleri için eklensin mi?
+
+  Onaylarınızdan sonra kararları DECISIONS'a yazıp uygulamaya geçeceğim.
+
+✻ Brewed for 2m 59s · done Tuesday, Dec 1, 7:49 PM
+
+❯ Fena değil gibi. SDK üzerinden sahte servisle ilerleyebiliriz. Arayüz ve      
+  içerikler şimdilik türkçe olsun oto düzeltme turu olmasın. Ama mock her       
+  briefe aynı istanbul kampanyasını döndürmesin. İstanbul, Ankara               
+    ve son 7 günde alışveriş yapanlar gibi birkaç belirli örneği desteklesin.   
+  Diğerlerinde mock'un bu isteği desteklemediğini açıkça söylesinbn bunun için  
+    ayrıca doğal dil motoru yazmayalım. Öbnceki plandaki gibi önce segmenti     
+  ayrı çağrıya alıp doğtulayalım kitleyi hesaplayıo gösterlim ardından içerik   
+  üretimi başladsın. hedef geçersiz veya desteklenmiyosa içerik çağrısı atmayak 
+  yani. JSONu da buna göre düzenleyebilrisin. Onun dıiında üç değişken de       
+  uygun. Değişkenin alıcıdaki değeri boşsa kendin yedek metin koyma eksik alanı 
+  ve kaç kişi etkileniyo falan onu gçster ama boş diye hata verme yani.         
+  Karakter sayma önerin ok ekran ve backend aynı örneklerde aynı sonucu versin  
+  ama. Bir de son kontrol backendde olsun. Yarım üretim ve eski yanıtın         
+  yenisini bozmaması için önerdiğin kontroller de kalsın. başka sorun varsa     
+  sor. yANİ 1) uYGun sdk üzerinden sahte servis ok normal doceker kurulumunda   
+  da dahil olsun. 2) Ok ama segment ve içerik ayrı çağrılarda gelsin önce kitle 
+  doğrulansın sonra içerik üretilmsin. 3) Otomatik düzelyme şimdilik olmasın    
+  hata kullanıcıya gösterilsin kendisi yeniden üretsin. 4) Yedek meyin          
+  uydurmayalım mesajda kullanılan değişkenin değeri eksikse alanı ve etkilenen  
+  lişi sayısı gösterilsin hata oluşmasın. Vitest da ekleyebilirsin.             
+
+● Kararlarınızı aldım. Kodlamadan önce SDK'nın iki çağrı biçimine (akışsız
+  create ve createStream) ve system parametresine bakıyorum. Segment çağrısı
+  kısa olduğu için akışsız, içerik çağrısı ise akışlı olacak.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Aşama 6 için önce sahte Claude servisini docker/fake-anthropic/ altına taşıyıp
+  kuruyorum; ardından backend, arayüz ve Aşama 3'ün deney kodunun kaldırılması
+  geliyor. · summary
+  ⎿  Referenced file docs/PLAN.md
+  ⎿  Referenced file docs/ACCEPTANCE.md
+  ⎿  Referenced file docs/REQUIREMENTS.md
+  ⎿  Referenced file DECISIONS.md
+  ⎿  Read app/Audience/AudienceCounter.php (44 lines)
+
+  Searched for 2 patterns, ran 3 shell commands (ctrl+o to expand)
+
+● Kararları kaydetmeden önce SDK'nın PHP tarafındaki çağrı biçimlerine
+  bakıyorum, ardından DECISIONS'a yazıp uygulamaya geçeceğim.
+
+  Read 2 files, listed 1 directory, ran 4 shell commands (ctrl+o to expand)
+
+● Kararlar netleşti; şimdi mevcut kodu (seed verisindeki ad/şehir uzunlukları,
+  örnek brief metni) inceleyip DECISIONS'a yazacağım, ardından kodlamaya
+  geçeceğim.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Şimdi SDK'nın hata sınıflarına, test ve TypeScript ayarlarına bakıyorum.
+
+  Listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Kararları önce DECISIONS'a yazıyorum (kod yazmadan önce karar kaydı kuralı).
+
+  Ran 1 shell command (ctrl+o to expand)
+  Listed 1 directory (ctrl+o to expand)
+
+● Kararlar DECISIONS §15'e ve REQUIREMENTS/ACCEPTANCE'a işlendi. Şimdi backend'i
+  kodluyorum: önce koşul sınıflarına bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Backend sınıflarını yazıyorum: karakter sayımı, değişken şablonu, akan JSON
+  okuyucu, model çıktısı ayrıştırma, kontrol ve orkestrasyon.
+
+● Backend iskeleti hazır. Şimdi sahte Claude servisini birkaç sabit örnek
+  brief'i tanıyacak şekilde yeniden yazıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+● Şimdi frontend: karakter sayacı, akış composable'ının düzeltilmesi ve üretim
+  ekranı. Önce TypeScript ayarlarını kontrol ediyorum.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Şimdi üretim akışını yöneten composable'ı ve ekranı yazıyorum.
+
+● Şimdi Vitest'i ekliyorum (kararlaştırıldığı gibi tek dev bağımlılığı).
+
+● Vitest testleri geçiyor. Testin gerçekten hatayı yakaladığını görmek için
+  korumayı geçici olarak kaldırıp tekrar çalıştırıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Frontend testleri hatayı yakalıyor (iki korumadan biri kaldırılınca ilgili
+  test kırmızı). Şimdi PHP testlerini yazıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Yeni PHP testleri geçiyor. Backend'in karakter sayımını mb_strlen'e çevirip
+  testlerin bunu yakaladığını kontrol ediyorum:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Sayım mb_strlen'e çevrilince 6 test kırmızıya döndü; geri aldım. Şimdi kod
+  stili ve statik analiz:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Larastan temiz. make test'e Vitest'i ekleyip tüm kontrolleri (make check)
+  çalıştırıyorum.
+● make check yeşil: 79 PHP ve 16 Vitest testi, lint ve tip kontrolleri temiz.
+  Şimdi yığını yeniden başlatıp gerçek tarayıcıda deneyeceğim. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Örnek brief uçtan uca çalışıyor: kitle 580 ms, ilk metin 1250 ms, done 4504
+  ms. Şimdi diğer örnekleri ve hata durumlarını canlı servis üzerinden
+  deniyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Canlı servisteki tüm örnekler ve hata durumları beklendiği gibi çalıştı; sahte
+  servis de desteklenmeyen ve geçersiz kurallarda içerik çağrısı yapmadığını
+  gösterdi. Şimdi gerçek tarayıcıyla (headless Chrome) çalışan kontrol betiğini
+  yazıyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bir kontrol başarısız: "ikinci üretim başladıktan sonra birincisinden bir şey
+  görünmemeli". Gerçek bir hata mı yoksa ölçüm sınırı mı, zaman çizelgesine
+  bakıyorum:
+
+● Ölçüm, ikinci tıklamadan hemen önceki görüntüyü de kapsadığı için hatalıydı;
+  sınırı tıklama anına bağlayıp yeniden çalıştırıyorum. · summary
+
+● Browser check: all 14 steps passed. Now I'm verifying from the fake service's
+  log that Claude's connection closed on the old, cancelled deployments, and
+  I'll look at the screenshot. · summary
+
+  Read 2 files, ran 1 shell command (ctrl+o to expand)
+
+● Ekran beklendiği gibi; yalnızca "Konu:" ile metin arasında boşluk kaybolmuş
+  (Prettier satırları bölünce Vue aradaki boşluğu siliyor). Düzeltiyorum:
+
+  Read 1 file (ctrl+o to expand)
+
+● Eksik değer uyarısını ekranda da görmek için geliştirme veritabanında bir
+  alıcının adını geçici olarak boşaltıp (sonra geri yükleyerek) deniyorum:
+
+  Read 1 file, ran 3 shell commands · 1 failed (ctrl+o to expand)
+
+● Eksik değer uyarısı doğru çıktı: SMS'te 1 alıcıda {{first_name}} boş kalacak,
+  ama üretim hatasız tamamlanıyor ve boş ad sayısı 0'a indi. Biçimlendirme
+  değişikliklerinden sonra son kez tüm kontrolleri ve tarayıcı betiğini
+  çalıştırıyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Tüm kontroller yeşil. Şimdi belgeleri güncelliyorum (PLAN kanıtı, ACCEPTANCE
+  durumları, README, CLAUDE.md, DECISIONS durumu). Önce mevcut hallerine
+  bakıyorum:
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● README ve CLAUDE.md güncellendi; şimdi PLAN'a Aşama 6 kanıtlarını ve
+  ACCEPTANCE durumlarını yazıyorum.
+● Belge tutarlılık denetleyicisi scratchpad'den silinmiş; yeniden oluşturup
+  çalıştırıyorum (bağlantılar, kimlikler, senaryo↔aşama ve öneri↔aşama
+  eşleşmeleri):
+
+  Ran 2 shell commands · 1 failed (ctrl+o to expand)
+
+● Multi-line satırı okuyamayan benim yeniden yazdığım denetleyiciydi (belgede
+  sorun yok). Düzeltip tekrar çalıştırıyorum:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Belgeler tutarlı. Son olarak çalışma ağacını kontrol ediyorum:
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Aşama 6 bitti. Her şey çalışıyor ve testler yeşil; commit atmadım.
+
+  Kararlar
+
+  Verdiğin kararları DECISIONS §15'e gerekçeleriyle yazdım, REQUIREMENTS'taki
+  öneri satırlarını da güncelledim (Ö-02, 05, 24, 26, 27 karara bağlandı; Ö-04
+  ve Ö-06 kısmen). ACCEPTANCE'ta iki senaryoyu kararına göre değiştirdim: KT-5
+  artık yedek metin kullanmıyor, eksik alanı ve kişi sayısını gösteriyor.
+  AI-6'da da bilinmeyen değişken artık kesin olarak reddediliyor.
+
+  Nasıl çalışıyor
+
+  - Tek akış, iki çağrı: Önce modelden kitle kuralı istenir, backend doğrular ve
+    kitleyi sayar; sayılar ekrana gelir. İçerik çağrısı ancak bundan sonra
+    yapılır. Desteklenmeyen istekte ya da geçersiz kuralda içerik çağrısı
+    yapılmıyor; sahte servisin logu da bunu gösteriyor.
+  - Mock: 3 örnek brief'i ve "30 yaş üstü" örneğini tanıyor. Her brief'in kendi
+    kuralı ve taslağı var. Başka her brief için "Bu sahte model yalnızca
+    README'deki örnek brief'leri tanır" diyor. Eşleşme birebir metin üzerinden
+    yapılıyor; örneğe bir kelime eklenirse tanınmıyor, böylece fazladan bir
+    koşul sessizce atlanamıyor. Hata durumlarını elle denemek için #drop,
+    #too-long gibi işaretler README'de.
+  - Karakter sayımı: Ekran ve backend aynı 12 örnek üzerinden test ediliyor;
+    Türkçe harfler, ten renkli emoji, aile emojisi, bayrak ve CRLF dahil. Chrome
+    da hepsini aynı sayıyor.
+  - Sınır kontrolü: Son kontrol backend'de. Değerler her alıcı için
+    yerleştirilip ölçülüyor. Canlı veride #too-long denemesi "162 karakter, 171
+    alıcının 7'sinde aşıyor" sonucunu verdi.
+  - Boş değer: Hata vermiyor. Ekranda örneğin "SMS: 1 alıcıda {{first_name}}
+    boş; mesajda boş kalacak" yazıyor. Bunu geliştirme veritabanında bir
+    alıcının adını geçici olarak boşaltarak gördüm, sonra adı geri yükledim.
+  - Eski yanıtın yeniyi bozması: Aşama 3'teki composable'da bu hata vardı,
+    düzelttim. Yeni üretim öncekini iptal ediyor ve önceki üretimden gelen
+    hiçbir şeyi işlemiyor.
+
+  Kanıt (2026-12-02)
+
+  - make check yeşil: 79 PHPUnit testi ve 16 Vitest testi geçti; Pint, ESLint,
+    Prettier, Larastan ve vue-tsc temiz. Testlerde key yok ve ağa çıkılmıyor.
+  - Testlerin hatayı yakaladığını denedim: Karakter sayımını mb_strlen'e
+    çevirince 6 test kırmızıya döndü. Composable'daki iki korumadan herhangi
+    biri kaldırılınca da ilgili test başarısız oldu.
+  - Canlı uygulamada örnek brief: Kitle 580 ms'de geldi (258 / 244 / 171 / 204,
+    Aşama 5 ile aynı), ilk metin 1,25 sn'de, tamamlanma 4,5 sn'de. Diğer
+    örnekler ve 6 hata işareti beklenen sonuçla bitti.
+  - Tarayıcı kontrolü (headless Chrome): node tests/Browser/generation-check.mjs
+    ile 14 kontrolün hepsi geçti. Kapsadığı durumlar: akış, desteklenmeyen
+    istek, kopan bağlantı, art arda iki üretim, iptal ve akış sırasında sayfa
+    yenileme.
+    - İlk çalıştırmada "art arda üretim" kontrolü başarısız oldu. Sebep uygulama
+      değil, benim betiğimdi: tıklamadan hemen önceki anı da sayıyordu. Sınırı
+      tıklama anına bağlayıp düzelttim.
+  - ACCEPTANCE: AI-2, AI-3, AI-5, AI-6, AI-9 ve TK-3 ✅. Gerçek Claude ya da
+    sonraki aşamalara bağlı olan senaryolar hâlâ ⬜.
+
+  Bilmen gerekenler
+
+  - Benim seçtiğim ayrıntılar (DECISIONS'ta "Claude" kararı olarak duruyor):
+    - İki model çağrısı tek bir NDJSON akışı içinde yapılıyor.
+    - Hata olayları tek tür: error. Türü code alanı söylüyor: unsupported,
+      invalid_output, incomplete ya da unavailable.
+    - Brief en fazla 2.000 karakter.
+
+    Farklı istersen değiştiririm.
+  - Kural hatası mesajları: Kuralın kendisi geçersiz olduğunda ayrıntı satırları
+    hâlâ Laravel'in İngilizce mesajları (ör. "The selected
+    rule.conditions.3.type is invalid."); Türkçe bir başlığın altında görünüyor.
+    Ö-28'de çevrilebilir.
+  - Ekrandaki sayaç: Akış sırasında şablonun kendi uzunluğunu gösteriyor.
+    "Değerler yerleşince en uzun" bilgisi üretim bitince backend'den geliyor.
+  - Aşama 3'ün deney sayfası, endpoint'i ve tarayıcı betiği kaldırıldı. Vitest
+    dev bağımlılığı olarak eklendi; make test artık ikisini birden çalıştırıyor.
+
+  Commit ve push atayım mı?
+
+  Hatırlatma: Aşama bitti. /export ile bu oturumu dışa aktarmayı unutma. Dosya
+  ai-sessions/ altına 02-...txt adıyla, hassas bilgiler temizlenerek konacak,
+  ardından ai-sessions/README.md'deki Kayıtlar tablosuna eklenecek.
+
+✻ Worked for 34m 58s · done Tuesday, Dec 1, 9:20 PM
+
+※ recap: Aşama 6 tamamlandı: brief'ten önce kitle, sonra akan SMS/e-posta taslakları mock LLM ile çalışıyor, tüm testler ve tarayıcı kontrolü yeşil. Sıradaki adım senin onayınla commit ve push, ardından `/export`. (turn off recaps in /config)

@@ -1,0 +1,470 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Opus 5.5 · API Usage Billing
+ ▝▝   ▝▝   /workspace
+
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Gönderim katmanını yazıyorum: provider istemcisi, hız sınırlayıcı, gönderici
+  ve iş.
+
+● Onay artık mesajları ve işleri aynı transaction'da yazıyor; onaylı kampanya da
+  saklanan kitleyi kullanıyor. Şimdi takip ekranının endpoint'ini yazıyorum.
+
+● Teslim endpoint'i ve tablo hazır. Testlerden önce Laravel'in sahte bağlantı
+  hatası API'sinin nasıl çalıştığına bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Provider'ı ağa çıkmadan taklit etmek için testlerde kullanılacak bir yardımcı
+  yazacağım; önce Race yardımcısının arayüzünü inceleyip hız sınırlayıcıyı çoklu
+  süreçle de test edeceğim. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Önce testlerde provider'ı taklit eden yardımcıyı ve kuyruğu gerçek Laravel
+  worker'ıyla çalıştıran trait'i yazıyorum.
+
+● Şimdi gönderim testlerini yazıyorum: onay ve geri alma, tek teslim, izin ve
+  adres kontrolü, yeniden deneme, 429, kayıp yanıt ve sonucu bilinmeyen mesaj.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● 11 gönderim testi geçti; şimdi hız sınırlayıcının aralık, pencere, uzak sıra,
+  429 duraklaması ve üç eşzamanlı süreç testlerini yazıyorum. · summary
+
+● Race testi sınırlayıcı saatin satır kilidinden önce okunduğu bir hata buldu,
+  bunu kilidi aldıktan sonra okunacak şekilde düzeltiyorum. Diğer başarısız test
+  ise yanlış beklentimdi, yukarı yuvarlanan bekleme 2 s oluyor. · summary
+  ⎿  Referenced file tests/Feature/DeliveryTest.php
+  ⎿  Read app/Delivery/MessageSender.php (209 lines)
+  ⎿  Read docker/mock-provider/provider.test.mjs (117 lines)
+  ⎿  Read docker/mock-provider/server.mjs (23 lines)
+  ⎿  Read docker/mock-provider/provider.mjs (225 lines)
+  ⎿  Skills restored (claude-api)
+● Hız sınırı testleri 5 çalıştırmada da geçti. Şimdi tüm test paketini
+  çalıştırıyorum; onay artık mesaj yazdığı için eski testler etkilenmiş
+  olabilir.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● Bu test eski davranışı bekliyor: onaydan sonra ekrandaki kitlenin canlı
+  veriden hesaplanmasını. Yeni kurala göre onaylı kampanya saklanan kitleyi
+  gösterir, testi buna göre güncelliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Yarış testi gerçek commit'ler yaptığı için jobs tablosunda kalan kuyruk
+  işlerini temizliyorum; ardından yarışta tek mesaj setinin oluştuğunu
+  doğrulayacağım. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● PHPUnit paketinin tamamı geçti (139 test). Yeni kodu Larastan ve Pint'ten
+  geçiriyorum.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Kısa durum: gönderim katmanı ve testleri yazıldı, PHPUnit geçiyor. Şu an
+  Larastan'ın son iki bulgusunu düzeltiyorum; ardından arayüze (takip ekranı)
+  geçeceğim.
+
+● Larastan temiz. Şimdi arayüz: önce mevcut router, useCampaign ve kampanya
+  sayfasının yapısına bakıyorum.
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Takip ekranı ve geç gelen yanıtların sıralanması için editörün durum
+  fonksiyonlarına, API yardımcısına ve kampanya sayfasına bakıyorum.
+
+  Read 1 file, ran 3 shell commands (ctrl+o to expand)
+
+● Önce geç gelen yanıtları ayıklayan küçük yardımcıyı ve testini yazıyorum.
+● Şimdi useCampaign'i bu sıralamaya bağlıyorum ve onay başarılı olunca takip
+  ekranına geçilmesini sağlıyorum.
+
+● Şimdi takip ekranını yazıyorum.
+
+● Lint, tip kontrolü ve Vitest (31 test) geçti. Şimdi geliştirme ortamını mock
+  provider ve 4 worker ile ayağa kaldırıyorum.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Geliştirme verisi sağlam: 6 eski onaylı kampanyanın mesajı ya da işi yok, yani
+  gönderilmiyorlar. Şimdi izole E2E ortamı için compose dosyasına bakıyorum.
+
+  Searched for 1 pattern, read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● Playwright T-16 ile zaten karara bağlanmış. Güncel sürümü kontrol edip
+  ekliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+  Searched for 2 patterns, listed 1 directory, ran 1 shell command (ctrl+o to expand)
+
+● Kısa durum: arayüz bitti ve testleri geçiyor; geliştirme ortamı yeni
+  servislerle ayakta. Şimdi izole bir Docker ortamında çalışacak Playwright
+  uçtan uca testini kuruyorum.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Override dosyası doğru proje adını veriyor ve host'a port açmıyor. Şimdi
+  Playwright senaryosunu yazıyorum.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Ön yüz kontrolleri temiz. Şimdi make e2e ile izole ortamda uçtan uca akışı
+  çalıştırıyorum.
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+● Örnek brief'i yanlış yazmışım: sahte model brief'i birebir eşleştiriyor.
+  Düzeltip yeniden çalıştırıyorum.
+
+● Uçtan uca akış 21 saniyede geçti ve tutulan eski yanıtın "gönderiliyor, 4
+  bekleyen" durumunda takıldığı, ekranı geri almadığı görüldü. Sıradaki adım yük
+  ve çökme deneyi; bunun için mevcut deney betiğinin güvenlik kalıbına
+  bakacağım. · summary
+
+  Searched for 2 patterns, ran 2 shell commands (ctrl+o to expand)
+
+● Deney betiği için demo verisinde boş ad/şehir olup olmadığına bakıyorum (salt
+  okuma); boş değer onayı engeller.
+
+  Ran 1 shell command (ctrl+o to expand)
+● Demo verisinde boş değer yok; iki kampanya birlikte yaklaşık 1963 SMS ve 2266
+  e-posta üretecek. Deney betiğini yazıyorum.
+
+● Geri çekme kontrolünü güncelleme sorgusundan alınan listeye göre
+  sağlamlaştırıyorum. Ardından yoldaki çağrılar için tolerans süresi ve docker 
+  kill sonrası worker'ların elle başlatılması kurallarını açıkça yazacağım. 
+  · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Deney arka planda çalışıyor. Bu arada belgeleri güncellemek için DECISIONS'ın
+  son bölümünün biçimine ve REQUIREMENTS'taki ilgili öneri satırlarına
+  bakıyorum.
+
+  Searched for 3 patterns, ran 2 shell commands (ctrl+o to expand)
+
+● Deney sürerken eski tarayıcı kontrolüne bakıyorum: onay artık takip ekranına
+  geçtiği için campaign-check.mjs etkilenebilir.
+
+  Searched for 2 patterns, ran 2 shell commands (ctrl+o to expand)
+
+● Deney bitene kadar REQUIREMENTS'taki öneri satırlarını ve karar dizinini
+  güncelliyorum.
+
+● Background command "Run the load and chaos experiment on the isolated stack"
+  completed (exit code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+● Deney sorunsuz tamamlandı: 4229 mesajın hepsi sonuçlandı, hiçbiri iki kez
+  gönderilmedi ve veritabanı ile sağlayıcı kayıtları tutarlı. Etiketi düzeltip
+  tekrarlanabilirliği kontrol etmek için deneyi ikinci kez çalıştırıyorum. 
+  · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Deney ikinci kez çalışırken DECISIONS'a §17–§19'u yazıyorum.
+
+● Şimdi CLAUDE.md'yi yeni kurallarla güncelliyorum: gönderim kuralları, bekleyen
+  kararlar ve komutlar.
+
+● Background command "Fix an output label and rerun the experiment" completed
+  (exit code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+● İkinci çalıştırma de geçti (74,8 sn; en yüksek SMS 88, e-posta 96); şimdi
+  takip ekranının kullandığı API'yi de kontrol eden bir adım ekleyip betiği
+  yeniden çalıştırıyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Üçüncü çalıştırma sürerken README'yi güncelliyorum.
+
+  Searched for 1 pattern, ran 1 shell command (ctrl+o to expand)
+
+● README'yi güncelledim. Şimdi KT-5 (boş kişiselleştirme değerinin gönderilmesi)
+  ve TK-2/TK-6 (gönderim sürerken sayfanın yenilenmesi veya kapatılması)
+  açıklarını inceleyeceğim, önce taslak kontrolünün boş değeri nasıl işlediğine
+  bakacağım. · summary
+
+  Searched for 1 pattern (ctrl+o to expand)
+● Boş değer onayı engellemiyor; gönderimde boş kaldığını doğrulayan bir test
+  ekliyorum.
+
+● Playwright'a ikinci bir senaryo ekliyorum: provider 429 döndürürken sayfayı
+  yenileyip kapatacağım, ardından 429 kalktığında gönderimin sunucuda sürdüğünü
+  ve yeniden açılan sayfada güncel durumun göründüğünü doğrulayacağım. · summary
+
+● Background command "Check the dashboard endpoint across the restart; rerun"
+  completed (exit code 0)
+
+  Read 1 file (ctrl+o to expand)
+
+● Üçüncü çalıştırmada provider'ın kabul ettiği iki mesaj yanlışlıkla "başarısız"
+  görünüyordu; zaman aşımı sonrası 404 ve tekrarlanan anahtarlara rastgele 422
+  dönmesi bunun nedeniydi. Düzeltmeyle sonucu belirsiz denemeler artık "sonuç
+  bilinmiyor" olarak raporlanacak ve provider kabul ettiği anahtarı
+  reddetmeyecek. · summary
+
+● Yeni testlerin eski hatalı davranışı gerçekten yakaladığını görmek için kodu
+  geçici olarak eski haline döndürüp testleri çalıştırıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Önceki davranışta yeni testlerin 3'ü başarısız oluyordu, düzeltmeyle hepsi
+  geçiyor. Şimdi düzeltmeyi ölçekte doğrulamak için deneyi yeniden başlatıyorum.
+  · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Deney çalışırken DECISIONS §17 ve §18'i bu düzeltmeye göre güncelliyorum.
+
+  Searched for 1 pattern (ctrl+o to expand)
+
+● Deneyin bitmesini beklerken ACCEPTANCE satırlarının tam biçimine bakıyorum.
+
+  Read 1 file (ctrl+o to expand)
+
+● Deney bitince sayıları belgelere işleyeceğim. Bu arada geliştirme ortamında
+  eski onaylı kampanyaların gerçekten gönderilmediğini salt okuma sorgularla
+  kontrol ediyorum.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Geliştirme ortamındaki 6 eski onaylı kampanyanın hepsi not_sent: mesaj, kuyruk
+  işi ve provider çağrısı yok. Deneyin sonucunu bekliyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Deney bitince sayıları belgelere işleyeceğim.
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+● İkinci e2e senaryosundaki "yeniden denenen = 2" beklentisi zamanlamaya bağlı
+  olduğu için, her kanalın ilk çağrısı kesin 429 aldığından beklentiyi "her
+  kanalda en az 1" olarak düzeltiyorum. · summary
+
+  Read 1 file (ctrl+o to expand)
+
+● Dördüncü çalıştırma önceki çalıştırmalardan uzun sürdü. Takıldığı yeri görmek
+  için izole veritabanındaki mesaj durumlarına bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Sonuçlanmamış mesaj kalmamış; betik birazdan bitecek. Ama dikkat çeken bir şey
+  var: listede yalnızca bir queue konteyneri çalışıyor. Diğerlerinin durumuna
+  bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Background command "Rerun the experiment after the uncertainty fix" completed
+  (exit code 0)
+  Ran 1 shell command (ctrl+o to expand)
+
+● Dördüncü çalıştırmada tüm kontroller geçti ve provider'a ulaşan "başarısız"
+  mesaj kalmadı. Ancak yalnızca bir queue konteynerinin çalıştığını gördüğüm
+  için, "4 worker" iddiasını doğrulamak adına yeniden başlatmanın worker
+  sayısını nasıl etkilediğini ayrıca test ediyorum. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Dört worker'ın yerinde kaldığı doğrulandı, eksik listesi ise betik kapanırken
+  alındığı için yanlış alarmdı. Şimdi izole ortamı kapatıp iki senaryolu
+  Playwright akışını çalıştıracağım. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● İki Playwright senaryosu da geçti (47,5 sn). Şimdi tam kalite kapısı make 
+  check.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● make check tüm adımlardan geçti (Pint, ESLint, Prettier, Larastan, vue-tsc,
+  PHPUnit ve Vitest); şimdi geliştirme ortamını yeniden başlatıp tarayıcı
+  kontrollerini çalıştırıyorum. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Kampanya kontrolündeki adımlar geçti. Üretim kontrolü ise 14 PASS verdi
+  (öncesinde 15'ti) ve ikinci çalıştırmada exit 1 döndü. Tam çıktıya bakıyorum.
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+
+● İki hata gönderimle ilgili değil; kontrol kampanyaları sınırlı listenin
+  uzunluğuyla sayıyor, ben de kampanya numaralarıyla saymak üzere düzeltiyorum. 
+  · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Both campaign-check (22/22) and generation-check (15/15) pass. The Prettier
+  warning sits outside the project's rules, since format:check skips this
+  directory and the committed version gives the same result, so I'm now checking
+  whether the campaigns those checks approved have been sent in the dev
+  environment. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Geliştirme ortamında 4 kampanya da kontrollerden geçti; sınır aşılmadı. Şimdi
+  PLAN kanıtlarını yazacağım. · summary
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Geliştirme verisi sağlam: 3.000 alıcı, 6.402 olay ve geride kalan deneme
+  alıcısı yok. PLAN'daki 8, 10 ve 11. aşamaların kanıtlarını yazıyorum.
+
+● PLAN'daki iki ifadeyi verilerle karşılaştırdım: 25 ret ve 25 failed mesaj var,
+  "24 ret ve 1 tükenen deneme" ayrımı doğru değil. 3. çalıştırmadaki hatanın
+  yolunu kayıtlardan doğrulayamıyorum çünkü yığın silindi; iki olası yolu da
+  düzelttim ve belgede bunu belirtiyorum, ayrıca betiğe teşhis için bir çıktı
+  ekliyorum. · summary
+
+● Betikteki PHP bölümünün sözdizimini, deneyi yeniden çalıştırmadan php -l ile
+  kontrol ediyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Kampanya 25'in takip ekranında atlanan mesajların nedeninin görünüp
+  görünmediğini headless Chrome'da kontrol ediyorum; ardından KT-5'in Aşama 6
+  testinin adını doğrulayacağım. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Takip ekranı atlanan mesajları nedeniyle gösteriyor: "Atlandı · 0 deneme ·
+  alıcı silindi". Şimdi ACCEPTANCE'ı güncelliyorum.
+
+● ACCEPTANCE'ta 33 satır güncellendi. PLAN'ın başında aşama özet tablosu varsa
+  onu da güncellemem gerekiyor; bakıyorum.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● PLAN özet tablosu da güncellendi. Son make check'ten sonra kod tarafında
+  yalnızca generation-check.mjs değişti; ESLint onu da kapsadığı için make lint
+  çalıştırıyorum.
+
+  Ran 2 shell commands (ctrl+o to expand)
+● Aşama 8, 10 ve 11 tamam. Onayladığın mesajlar artık mock SMS/e-posta servisine
+  gidiyor ve gönderimi takip ekranından izleyebiliyorsun. Kullanım limitine
+  ulaşıldı, o yüzden burada duruyorum. Commit atmadım. Değişen dosyalarda
+  kişisel yol ya da anahtar yok.
+
+  Açık olan build: geliştirme ortamı en son kodla çalışıyor.
+  - Uygulama: http://localhost:8000. Onayla dediğinde /campaigns/{id}/delivery
+    ekranı açılıyor.
+  - Provider'a ulaşan mesajlar: http://localhost:8090/v1/messages (?campaign_id=
+    ile süzülebilir).
+  - Saniyedeki çağrı ölçümü: http://localhost:8090/_stats
+
+  İstediklerin ve durumları:
+  - Onay ile kayıtlar birlikte: onay, mesaj kayıtları ve kuyruk işleri tek
+    transaction'da yazılıyor. Kuyruğa yazma zorla bozulunca hiçbiri kalmıyor.
+  - Onaylanan metin ve kitle korunuyor: onaylı kampanyanın önizlemesi saklanan
+    kitleyi kullanıyor.
+  - Her denemede izin kontrolü: izin kalkmışsa, adres yoksa ya da değiştiyse o
+    kanal "atlandı" oluyor ve nedeni ekranda görünüyor. Yeni alıcı eklenmiyor.
+  - Eski kampanyalar gönderilmedi: eski 6 onaylı kampanyanın hepsi
+    "gönderilmedi" durumunda; mesajları, kuyruk işleri ve provider çağrıları
+    yok.
+  - Mock provider: kabul ettiğini kalıcı saklıyor ve bir mesajı yeniden
+    başlatmadan sonra da yalnızca bir kez kabul ediyor.
+  - Hatalar ve 429: geçici hatada en çok 6 deneme yapılıyor. 429 gelince o kanal
+    istenen süre kadar tamamen bekliyor.
+  - Yanıt kaybı: mesaj provider'a sorgulanıyor. Sonuç öğrenilemezse mesaj "sonuç
+    bilinmiyor" oluyor ve ekranda uyarı çıkıyor.
+  - Hız sınırı: yeniden denemeler dahil bütün kampanyalar ve worker'lar kanal
+    başına saniyede en çok 100 çağrıyı paylaşıyor.
+  - Takip ekranı: yenilenince kaldığı yerden sürüyor ve gönderim bitince sormayı
+    bırakıyor. Geç gelen eski yanıtlar ekrandaki yeni durumu geri almıyor.
+
+  Doğrulama:
+  - make check geçti: PHPUnit 142 test, Vitest 31 test, ayrıca lint ve statik
+    analiz.
+  - make e2e, 2 Playwright testi, ayrı ve sonradan silinen bir ortamda geçti:
+    - Tarayıcıda SMS düzenlenip onaylandı. Provider tam olarak 2 SMS aldı: Ayşe
+      ve Mehmet için düzenlenmiş metin. 2 e-posta da k1 ve k3'e gitti.
+    - Ekrana kasıtlı olarak geç teslim edilen eski bir yanıt durumu geri almadı.
+    - Gönderim sürerken sayfayı yenileme ve sekmeyi kapatma gönderimi bozmadı.
+  - Yük deneyi 4 kez çalıştı. Demo verisinin tamamına 4.229 mesaj gitti;
+    provider hata, 429 ve kayıp yanıt üretirken worker'lar kill -9 ile öldürüldü
+    ve uygulama yeniden başlatıldı. Hiçbir mesaj iki kez gitmedi. 1 saniyede en
+    çok SMS için 88, e-posta için 96 çağrı ölçüldü.
+  - Mevcut tarayıcı kontrolleri geçti: kampanya kontrolü 22/22, üretim kontrolü
+    15/15.
+
+  Bulunan hata: 3. deneme çalıştırmasında 2 mesaj "başarısız" görünüyordu ama
+  provider onları kabul etmişti. Çift gönderim yoktu; yanlış olan rapordu.
+  Kayıtlar silindiği için hangi yoldan oluştuğu doğrulanamadı. Kodda bu sonuca
+  götüren iki yol buldum, ikisini de düzelttim ve testlerini ekledim. 4.
+  çalıştırma temiz geçti.
+
+  Bilmen gereken: tarayıcı kontrolleri geliştirme ortamında 4 kampanya onayladı
+  ve bunlar mock provider'a gerçekten gönderildi. Mevcut veri korunuyor: 3.000
+  alıcı, 6.402 olay.
+
+  Belgeler: DECISIONS §17–19, REQUIREMENTS, PLAN, ACCEPTANCE, README ve
+  CLAUDE.md güncellendi. Kararlarda neyi senin istediğin, neyi benim seçtiğim
+  ayrı yazıldı.
+
+  Kalan:
+  - Commit ve push: istersen atarım.
+  - Aşama 9 (gerçek Claude) başlamadı.
+  - Oturumu /export ile dışa aktarıp temizledikten sonra ai-sessions/ klasörüne
+    kaydetmeyi unutma.
+
+∷ Usage limit reached · set to continue automatically at 4:20pm
+
+✻ Crunched for 49m 18s · done Wednesday, Dec 2, 12:36 PM
+
+∷ Usage limit reset · Continuing automatically
+
+● Bu turun işi bitti. 8, 10 ve 11. aşamalar uygulandı, doğrulandı ve belgelendi;
+  geliştirme ortamı en son build'le açık.
+
+  Kontrol etmen için:
+  - Uygulama: http://localhost:8000. Bir kampanya onaylayınca takip ekranı
+    açılır.
+  - Provider'a ulaşan mesajlar: http://localhost:8090/v1/messages
+  - Saniyedeki çağrı ölçümü: http://localhost:8090/_stats
+
+  Senden iki şey bekliyorum:
+  1. Commit ve push: değişiklikler henüz commit edilmedi. İstersen tek commit
+     olarak atıp push'larım.
+  2. /export: bu oturumu dışa aktarıp temizledikten sonra ai-sessions/ klasörüne
+     kaydetmeyi unutma.
+
+  Bir sonraki adım Aşama 9, gerçek Claude entegrasyonu. Ben başlatmayacağım; sen
+  söyleyince açık önerileri seninle konuşarak başlarız.
+
+✻ Baked for 7s · done Wednesday, Dec 2, 1:21 PM
+
+❯ Tamam birkaç düzeltme isteyecem. Bir de bikaç bişeye bakmamız lzım. Mesela şu 
+  gönderim dedin ya şey olursa  ne oluyor aynı mesaj iki workera denk gelirse   
+  altıncı denemede worker kapanırsa ve işye ne bileyim iş bitereken veritabını  
+  hata verirse ne oluyor? Mesaj gitmişken başarısız görnümemeli beklemede       
+  takılmamalı vs vs 6 denemeyi de aşmamalı. Şeye de bak mesela işte kota        
+  beklerken izin kaldırılması veya işte 429 durumu. Onun dışında şeyi           
+  kısaltmamak lazım sağlayacının bekle dediği süreyi. durum sorgusunda da aynı  
+  durum geçerli saniyede 100 sınırı gerçek çağrılardan falan kontrol et. Boş    
+  bir 200 cevabını da başarılı saymamak lazım. veya işte onay verilmiş ama      
+  cevap ekrana ulaşmadıysa kampanyayı tekrar sorgulamak lazım . bir de 40 aile  
+  emojili konu ve 12bin ğ içeren göcdeyi dene edge case gibi ekranda kabul      
+  edilen metin gövde de patlamasın yani. Testleri geliştirme verisine           
+  dokunmasın. hata bulursan testle gösterip düzelt gereksiz yapı mapı ekleme .  
+  o üçüncü yük deneyi mi ne onun nedenini bulamadıysak çözüldü deme kayırları   
+  sakla. Make check ile uçtanuca testleri çalıştır belgeleri günecelle          
+
+● Önce sorduğun durumların kodda nasıl ele alındığına ve metin alanlarının
+  veritabanında hangi tiplerle tutulduğuna bakıyorum.
+
+  Searched for 1 pattern (ctrl+o to expand)

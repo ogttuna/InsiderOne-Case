@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Audience\AudienceState;
 use App\Campaigns\CampaignAudiences;
+use App\Campaigns\CampaignDetails;
+use App\Campaigns\CampaignRejected;
 use App\Delivery\VariantSplit;
 use App\Enums\Language;
 use App\Generation\Content;
@@ -12,15 +14,16 @@ use App\Generation\MessageTemplate;
 use App\Http\Requests\PreviewRequest;
 use App\Models\Campaign;
 use App\Models\Message;
+use App\Support\SmsSegments;
 use App\Support\TextLength;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 
 /**
- * POST /api/campaigns/{id}/preview {"recipient_id": n, "sms": {...}, "email": {...}}: the texts on screen (saved or
- * not) checked against the campaign's audience, and filled in with one audience member's values by the same code
- * that will fill them in for sending. Saves no texts. The answer names the audience version it was computed with,
- * so the screen notices when the audience changed under it.
+ * POST /api/campaigns/{id}/preview: the texts and candidate rule on screen, with their base revision and optional
+ * recipient_id. Texts are checked against the candidate audience and filled in by the same code used for sending.
+ * Saves neither texts nor candidate rules. The answer names its base revision, audience and audience version so
+ * the screen can show the candidate's counts and ignore answers from an older edit.
  *
  * The texts carry every language (DECISIONS.md §26). The member's messages are filled in in the language they get:
  * `language` names it, with the stored locale and whether Turkish is used only because that locale is blank or not
@@ -35,8 +38,19 @@ class CampaignPreviewController extends Controller
 {
     public function __invoke(PreviewRequest $request, Campaign $campaign, DraftChecker $checker, CampaignAudiences $audiences): JsonResponse
     {
-        $audience = $audiences->now($campaign);
-        $audiences->record($campaign, $audience);
+        $base = $request->validated('base_revision');
+        if ($base !== null && (int) $base !== $campaign->current_revision) {
+            throw CampaignRejected::staleRevision($campaign, (int) $base);
+        }
+        $rule = $request->ruleFor($campaign);
+        $changed = $rule->toArray() !== $campaign->segmentRule()->toArray();
+        if ($changed && $campaign->isApproved()) {
+            throw CampaignRejected::alreadyApproved($campaign);
+        }
+        $audience = $changed ? $audiences->forRule($rule) : $audiences->now($campaign);
+        if (! $changed) {
+            $audiences->record($campaign, $audience);
+        }
         $draft = $request->draft();
         $variantB = $request->variantB();
         $person = null;
@@ -56,6 +70,12 @@ class CampaignPreviewController extends Controller
         }
 
         return response()->json(['data' => [
+            'base_revision' => $campaign->current_revision,
+            'audience' => CampaignDetails::audience($rule, $audience),
+            'samples' => $audience->sample(CampaignDetails::SAMPLE_SIZE),
+            'split' => ! $campaign->ab_test ? null : ($campaign->isApproved()
+                ? CampaignDetails::approvedSplit($campaign)
+                : VariantSplit::counts(VariantSplit::assign($campaign->id, $audience), $audience)),
             'audience_version' => $audience->version,
             'checks' => $checker->check($draft, $audience)->toArray(),
             'recipient' => $person['member'] ?? null,
@@ -87,7 +107,7 @@ class CampaignPreviewController extends Controller
         $subject = MessageTemplate::render($draft->emailSubject, $values);
 
         return [
-            'sms' => ['text' => $sms, 'length' => TextLength::of($sms), 'limit' => DraftChecker::SMS_LIMIT],
+            'sms' => ['text' => $sms, 'length' => TextLength::of($sms), 'limit' => DraftChecker::SMS_LIMIT, 'transport' => SmsSegments::measure($sms)],
             'email' => [
                 'subject' => $subject,
                 'subject_length' => TextLength::of($subject),

@@ -78,9 +78,9 @@ class ScheduleCancellationRaceTest extends TestCase
                 return ['calls' => count($this->provider->calls)];
             };
 
-            $race = Race::run('select id from messages where id = ? for update', [$message->id], [$cancel, $work]);
+            $race = Race::atQuery(Race::MESSAGE_CLAIM_QUERY, [$cancel, $work]);
 
-            $this->assertTrue($race['raced'], 'both sides were waiting for the message row at the same time');
+            $this->assertTrue($race['raced'], 'both sides reached the message claim/cancellation at the same time');
             [$cancelled, $worked] = $race['results'];
             $campaign->refresh();
             $statuses = Message::query()->where('campaign_id', $campaign->id)->orderBy('id')->pluck('status')->map(fn (MessageStatus $s): string => $s->value)->all();

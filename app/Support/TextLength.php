@@ -4,6 +4,7 @@ namespace App\Support;
 
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use LogicException;
 use Normalizer;
 
 /**
@@ -35,6 +36,21 @@ final class TextLength
     public static function isBlank(?string $text): bool
     {
         return $text === null || Str::trim($text) === '';
+    }
+
+    /**
+     * Str::trim's whitespace and invisible characters for a bound PostgreSQL btrim character set.
+     * NUL is omitted because PostgreSQL text cannot contain it. No stored text is changed by this check.
+     */
+    public static function blankCharacters(): string
+    {
+        $invisible = preg_replace_callback('/\\\\x\{([0-9A-F]+)\}/i', static function (array $match): string {
+            return mb_chr((int) hexdec($match[1]), 'UTF-8')
+                ?: throw new LogicException('Invalid invisible character in the framework trim definition.');
+        }, Str::INVISIBLE_CHARACTERS);
+
+        return " \t\n\r\v\f\u{0085}\u{2028}\u{2029}".($invisible
+            ?? throw new LogicException('Could not read the framework trim definition.'));
     }
 
     public static function normalize(string $text): string

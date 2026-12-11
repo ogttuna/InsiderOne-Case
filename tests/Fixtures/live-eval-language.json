@@ -1,0 +1,29 @@
+{
+    "about": "Recorded model content from an isolated 2026-12-11 evaluation. No recipients, credentials or model calls; reused to reproduce the language heuristic regression.",
+    "variants": {
+        "a": {
+            "tr": {
+                "sms": "Merhaba {{first_name}}, sepetindeki ürünler seni bekliyor! SEPET17 koduyla %17 indirim kazan, alışverişini hemen tamamla.",
+                "subject": "Sepetindeki ürünler için %17 indirim seni bekliyor",
+                "body": "Merhaba {{first_name}},\n\nSepetine eklediğin ürünler hâlâ seni bekliyor. Alışverişini tamamlaman için sana özel %17 indirim tanımladık.\n\nİndirim kodun: SEPET17\n\nSepetine dönüp kodu ödeme adımında kullanabilirsin.\n\nKeyifli alışverişler dileriz."
+            },
+            "en": {
+                "sms": "Hi {{first_name}}, your cart is still waiting! Use code SEPET17 to get 17% off and complete your order today.",
+                "subject": "17% off the items in your cart is waiting for you",
+                "body": "Hi {{first_name}},\n\nThe items you added to your cart are still waiting for you. To help you finish your order, here is 17% off just for you.\n\nYour discount code: SEPET17\n\nHead back to your cart and enter the code at checkout.\n\nHappy shopping!"
+            }
+        },
+        "b": {
+            "tr": {
+                "sms": "{{first_name}}, %17 indirim fırsatını kaçırma! Sepetindeki ürünler için SEPET17 kodunu kullan ve şimdi sipariş ver.",
+                "subject": "{{first_name}}, SEPET17 koduyla %17 indirim kazan",
+                "body": "Merhaba {{first_name}},\n\n%17 indirim fırsatını kaçırma! Sepetine eklediğin ürünler için SEPET17 kodunu kullanabilirsin.\n\nŞimdi sepetine git ve ödeme adımında kodu gir; siparişini birkaç dakikada tamamla.\n\nİyi alışverişler dileriz."
+            },
+            "en": {
+                "sms": "{{first_name}}, don't miss your 17% off! Use code SEPET17 on the items in your cart and place your order now.",
+                "subject": "{{first_name}}, get 17% off with code SEPET17",
+                "body": "Hi {{first_name}},\n\nDon't miss out on 17% off! You can use code SEPET17 on the items you added to your cart.\n\nGo to your cart now and enter the code at checkout to finish your order in minutes.\n\nHappy shopping!"
+            }
+        }
+    }
+}

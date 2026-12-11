@@ -26,8 +26,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // A rate limit above the brief's ceiling is refused: neither the app nor a worker starts (DECISIONS.md §19).
+        // Invalid rate settings must stop both the app and workers before any provider call (DECISIONS.md §19).
         ChannelRateLimiter::perSecond();
+        ChannelRateLimiter::marginMs();
 
         // Jobs that throw on every run are remembered, so they can be seen (DECISIONS.md §21).
         Event::listen(JobExceptionOccurred::class, [QueueJobErrors::class, 'failed']);

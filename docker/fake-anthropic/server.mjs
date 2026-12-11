@@ -126,11 +126,18 @@ createServer(async (req, res) => {
     const system = textOf(request.system);
     const lastUser = [...(request.messages ?? [])].reverse().find((entry) => entry.role === 'user');
     const brief = /<brief>\n?([\s\S]*?)\n?<\/brief>/u.exec(textOf(lastUser?.content))?.[1] ?? '';
+    const feedback = /<validation_feedback>\n?([\s\S]*?)\n?<\/validation_feedback>/u.exec(
+        textOf(lastUser?.content),
+    )?.[1];
+    const repair = feedback ? JSON.parse(feedback).attempt : 0;
     const id = `msg_fake_${Date.now()}`;
 
     if (system.includes('# Task: audience rule') && request.stream !== true) {
-        const answer = segmentAnswer(brief);
-        const call = track({ id, task: 'audience', brief, state: 'thinking' });
+        // The application supplies its current city list in this task's system prompt. Do not accept an
+        // invented city merely because it has a familiar suffix; missing context means no known cities.
+        const cities = /Valid cities: ([^\n]+)\./u.exec(system)?.[1].split(', ').filter(Boolean) ?? [];
+        const answer = segmentAnswer(brief, { repair, cities });
+        const call = track({ id, task: 'audience', brief, repair, state: 'thinking' });
         log(`${id} audience rule: ${answer.status}`);
         await sleep(brief.includes('#slow-audience') ? SLOW_ANSWER_DELAY_MS : ANSWER_DELAY_MS);
         json(res, 200, message(id, request.model, JSON.stringify(answer), 'end_turn'));
@@ -140,8 +147,10 @@ createServer(async (req, res) => {
 
     const ab = system.includes('# Task: A/B message drafts');
     if ((ab || system.includes('# Task: message drafts')) && request.stream === true) {
-        const { text, ending } = draftAnswer(brief, { ab });
-        const call = track({ id, task: 'drafts', brief, state: 'streaming', sent: 0, total: null });
+        const audience = /<audience>\n?([\s\S]*?)\n?<\/audience>/u.exec(textOf(lastUser?.content))?.[1] ?? '';
+        const cities = [...audience.matchAll(/^Şehir: (.+)$/gmu)].map((match) => match[1]);
+        const { text, ending } = draftAnswer(brief, { ab, repair, cities });
+        const call = track({ id, task: 'drafts', brief, repair, state: 'streaming', sent: 0, total: null });
         log(`${id} message drafts${ab ? ' (A/B)' : ''}: ending=${ending}`);
         await streamDraft(res, id, request, text, ending, call);
         return;

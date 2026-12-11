@@ -9,7 +9,11 @@ class PreviewRequest extends DraftTextsRequest
      */
     public function rules(): array
     {
-        return ['recipient_id' => ['nullable', 'integer'], ...$this->draftRules()];
+        return [
+            'recipient_id' => ['nullable', 'integer'],
+            'base_revision' => ['required_with:rule', 'integer', 'min:1'],
+            ...$this->draftRules(),
+        ];
     }
 
     public function recipientId(): ?int

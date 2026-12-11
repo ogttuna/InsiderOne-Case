@@ -21,7 +21,7 @@ export function claudeModeText({ mode, model, ready }: ClaudeMode): { label: str
     if (mode === 'fake') {
         return {
             label: 'Mock',
-            detail: "Sahte Claude servisi çalışıyor; yalnızca README'deki örnek brief'leri tanır.",
+            detail: 'Sahte Claude servisi çalışıyor; şehir, gün, sepet/alışveriş koşulları ve açık teklifleri sınırlı kurallarla yorumlar. Desteklemediği ifadeleri atlamaz.',
         };
     }
     if (mode === 'real') {

@@ -93,6 +93,8 @@ services:
     queue:
         <<: *php
         command: ["php", "artisan", "queue:work", "database", "--sleep=1", "--timeout=20"]
+        # SIGTERM lets the current job finish. Allow its 20 s timeout plus shutdown time before Docker kills it.
+        stop_grace_period: 30s
         deploy:
             replicas: ${QUEUE_WORKERS:-4}
         depends_on:

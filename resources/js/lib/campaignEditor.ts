@@ -1,4 +1,4 @@
-import type { Campaign, Language, MessageTexts, ServerBlocker, Texts, Variant } from '@/types/campaign';
+import type { Campaign, Language, MessageTexts, SegmentRule, ServerBlocker, Texts, Variant } from '@/types/campaign';
 
 /**
  * What the editor is working on: the revision it started from, the texts on screen and the audience state the
@@ -7,6 +7,8 @@ import type { Campaign, Language, MessageTexts, ServerBlocker, Texts, Variant } 
  */
 export interface EditorState {
     baseRevision: number;
+    baseRule: SegmentRule;
+    rule: SegmentRule;
     baseTexts: Texts;
     texts: Texts;
     /** Variant B of an A/B campaign (DECISIONS.md §25), kept like the texts above (variant A); null otherwise. */
@@ -22,7 +24,7 @@ export const BLOCKER_TEXT: Record<Blocker, string> = {
     invalid_draft: 'Kaydedilmiş taslak kontrolden geçmiyor; hataları düzeltip kaydedin.',
     no_reachable_recipients: 'Kitlede SMS ya da e-postayla ulaşılabilen kimse yok.',
     audience_changed: 'Kitle, incelediğinizden bu yana değişti; değişiklikleri ve güncel kitleyi inceleyin.',
-    unsaved_changes: 'Kaydedilmemiş değişiklikler var; onay yalnızca kaydedilmiş metne verilir.',
+    unsaved_changes: 'Kaydedilmemiş değişiklikler var; onay yalnızca kaydedilmiş kural ve metinlere verilir.',
     conflict: 'Kampanya başka bir yerde güncellendi; önce güncel hali gözden geçirin.',
     busy: 'Bir işlem sürüyor.',
 };
@@ -63,7 +65,31 @@ function sameVariant(a: Texts | null, b: Texts | null): boolean {
 
 /** Unsaved changes in either variant. */
 export function isDirty(state: EditorState): boolean {
-    return !sameTexts(state.texts, state.baseTexts) || !sameVariant(state.textsB, state.baseTextsB);
+    return (
+        !sameRule(state.rule, state.baseRule) ||
+        !sameTexts(state.texts, state.baseTexts) ||
+        !sameVariant(state.textsB, state.baseTextsB)
+    );
+}
+
+export function copyRule(rule: SegmentRule): SegmentRule {
+    return { conditions: rule.conditions.map((condition) => ({ ...condition })) };
+}
+
+export function sameRule(a: SegmentRule, b: SegmentRule): boolean {
+    return (
+        a.conditions.length === b.conditions.length &&
+        a.conditions.every((condition, i) => {
+            const other = b.conditions[i];
+            if (condition.type === 'city') return other?.type === 'city' && condition.equals === other.equals;
+            return (
+                other?.type === 'activity' &&
+                condition.event === other.event &&
+                condition.happened === other.happened &&
+                condition.within_days === other.within_days
+            );
+        })
+    );
 }
 
 /** Unsaved changes in one variant. */
@@ -78,6 +104,8 @@ export function isVariantDirty(state: EditorState, variant: 'a' | 'b'): boolean 
 export function adopt(state: EditorState | null, latest: Campaign): EditorState {
     return {
         baseRevision: latest.revision.number,
+        baseRule: copyRule(latest.revision.rule),
+        rule: copyRule(latest.revision.rule),
         baseTexts: copyTexts(latest.revision),
         texts: copyTexts(latest.revision),
         baseTextsB: latest.revision.b === null ? null : copyTexts(latest.revision.b),

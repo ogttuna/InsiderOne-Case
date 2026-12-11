@@ -72,6 +72,8 @@ export interface DeliveryMessage {
     body: string;
     status: MessageStatus;
     attempts: number;
+    rate_limited_attempts: number;
+    counted_attempts: number;
     outcome_unknown: boolean;
     skip_reason: string | null;
     last_error: string | null;

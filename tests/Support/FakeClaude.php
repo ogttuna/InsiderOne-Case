@@ -30,6 +30,12 @@ final class FakeClaude implements ClientInterface
     /** @var list<ResponseInterface|Throwable> */
     private array $contentFailures = [];
 
+    /** @var list<array<string, mixed>|string> Completed answers to successive audience calls. */
+    private array $segmentAnswers = [];
+
+    /** @var list<array<string, mixed>|string> Completed answers to successive content calls. */
+    private array $draftAnswers = [];
+
     /**
      * @param  array<string, mixed>|string|Throwable  $segment  the answer's JSON (array or raw text), or a failure
      * @param  array<string, mixed>|string|null  $draft  the answer's JSON (array or raw text)
@@ -90,6 +96,22 @@ final class FakeClaude implements ClientInterface
         return $this;
     }
 
+    /** @param array<string, mixed>|string ...$answers */
+    public function segments(array|string ...$answers): self
+    {
+        $this->segmentAnswers = array_values($answers);
+
+        return $this;
+    }
+
+    /** @param array<string, mixed>|string ...$answers */
+    public function drafts(array|string ...$answers): self
+    {
+        $this->draftAnswers = array_values($answers);
+
+        return $this;
+    }
+
     /**
      * Uses the app's own client for the configured mode (fake unless the test changes services.anthropic), with
      * this class as its HTTP transport.
@@ -125,16 +147,19 @@ final class FakeClaude implements ClientInterface
                 throw $this->segment;
             }
 
+            $answer = array_shift($this->segmentAnswers) ?? $this->segment;
+
             return new Response(200, ['Content-Type' => 'application/json'], self::json([
                 'id' => 'msg_test_segment', 'type' => 'message', 'role' => 'assistant', 'model' => $body['model'],
-                'content' => [['type' => 'text', 'text' => is_string($this->segment) ? $this->segment : self::json($this->segment)]],
+                'content' => [['type' => 'text', 'text' => is_string($answer) ? $answer : self::json($answer)]],
                 'stop_reason' => $this->segmentStop, 'stop_sequence' => null,
                 'stop_details' => $this->segmentStop === 'refusal' ? ['type' => 'refusal', 'category' => 'cyber', 'explanation' => null] : null,
                 'usage' => ['input_tokens' => 10, 'output_tokens' => 20],
             ]));
         }
 
-        $text = is_string($this->draft) ? $this->draft : self::json($this->draft);
+        $answer = array_shift($this->draftAnswers) ?? $this->draft;
+        $text = is_string($answer) ? $answer : self::json($answer);
 
         return new Response(200, ['Content-Type' => 'text/event-stream'], $this->serverSentEvents(mb_str_split($text, 7), (string) $body['model']));
     }

@@ -102,6 +102,36 @@ class LiveEvalBudgetTest extends TestCase
         $this->assertSame(0.0, $settlement['cost']);
     }
 
+    public function test_two_corrections_are_reserved_before_the_run_and_all_four_calls_are_charged(): void
+    {
+        $reservations = LiveEval::withCorrectionReservations(self::RESERVATIONS, 0.2);
+        $this->assertSame(['segment', 'content', 'repair_1', 'repair_2'], array_keys($reservations));
+        $log = implode("\n", [self::line('segment'), self::line('content'), self::line('content', repair: 1), self::line('content', repair: 2)]);
+        $settlement = LiveEval::settlement($log, array_keys($reservations), $reservations, self::PRICE);
+
+        $this->assertSame([], $settlement['uncertain']);
+        $this->assertCount(4, $settlement['calls']);
+        $this->assertEqualsWithDelta(4 * (1650 * 2 + 111 * 10) / 1e6, $settlement['cost'], 1e-12);
+        $ledger = ['budget_usd' => 0.5, 'spent_usd' => 0.0, 'runs' => 0, 'calls' => 0, 'entries' => []];
+        $this->assertNotNull(LiveEval::refusal($ledger, 10, 20, count($reservations), array_sum($reservations)));
+    }
+
+    public function test_missing_duplicate_or_incomplete_correction_usage_is_never_counted_as_free(): void
+    {
+        $reservations = LiveEval::withCorrectionReservations(self::RESERVATIONS, 0.2);
+        $base = self::line('segment')."\n".self::line('content')."\n";
+        foreach ([
+            $base,
+            $base.self::line('content', repair: 2),
+            $base.self::line('content', repair: 1)."\n".self::line('content', repair: 1),
+            $base.self::line('content', 'incomplete', null, null, repair: 1),
+        ] as $log) {
+            $settlement = LiveEval::settlement($log, ['segment', 'content', 'repair_1'], $reservations, self::PRICE);
+            $this->assertNotSame([], $settlement['uncertain']);
+            $this->assertEqualsWithDelta(array_sum($reservations), $settlement['cost'], 1e-12);
+        }
+    }
+
     public function test_after_an_unknown_usage_no_new_run_starts(): void
     {
         $ledger = LiveEval::afterRun(self::ledger(), 'L01-r', LiveEval::settlement('', ['segment'], self::RESERVATIONS, self::PRICE));
@@ -136,9 +166,9 @@ class LiveEvalBudgetTest extends TestCase
         ]];
     }
 
-    private static function line(string $stage, string $usage = 'complete', ?int $input = 1650, ?int $output = 111): string
+    private static function line(string $stage, string $usage = 'complete', ?int $input = 1650, ?int $output = 111, int $repair = 0): string
     {
-        return (string) json_encode(['stage' => $stage, 'attempts' => 1, 'outcome' => 'end_turn', 'usage' => $usage,
+        return (string) json_encode(['stage' => $stage, 'repair' => $repair, 'attempts' => 1, 'outcome' => 'end_turn', 'usage' => $usage,
             'input_tokens' => $input, 'output_tokens' => $output]);
     }
 }

@@ -3,8 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router';
 import AppIcon from '@/components/AppIcon.vue';
 import AudienceChangesPanel from '@/components/AudienceChangesPanel.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import RuleEditor from '@/components/RuleEditor.vue';
 import EmailPreview from '@/components/EmailPreview.vue';
 import SmsPreview from '@/components/SmsPreview.vue';
+import SmsSegmentNote from '@/components/SmsSegmentNote.vue';
 import StateMessage from '@/components/StateMessage.vue';
 import { useCampaign } from '@/composables/useCampaign';
 import {
@@ -14,6 +17,7 @@ import {
     isVariantDirty,
     type MessageField,
     savedMessage,
+    sameRule,
 } from '@/lib/campaignEditor';
 import {
     browserTimeZone,
@@ -28,7 +32,11 @@ import {
     zoneLabel,
 } from '@/lib/schedule';
 import { textLength } from '@/lib/textLength';
+import { smsSegments } from '@/lib/smsSegments';
 import type {
+    ApprovalContext,
+    AudienceCounts,
+    Campaign,
     DraftChecks,
     Language,
     LanguageChecks,
@@ -53,6 +61,13 @@ const {
     previewRecipient,
     preview,
     previewError,
+    previewErrors,
+    previewBusy,
+    displayedAudience,
+    displayedSplit,
+    samples,
+    ruleDirty,
+    editRule,
     dirty,
     conflict,
     audienceChangedSinceReview,
@@ -101,23 +116,68 @@ function utcText(at: Date | string): string {
     return `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-/**
- * An approval queues the messages; follow the delivery on its own screen, but only from this screen. If the user has
- * gone elsewhere meanwhile, they stay there: the approval itself is never cancelled and its delivery goes on.
- */
+interface ApprovalReview {
+    context: ApprovalContext;
+    summary: string[];
+    counts: AudienceCounts;
+    languages: Campaign['audience']['languages'];
+    split: Campaign['split'];
+}
+const approvalReview = ref<ApprovalReview | null>(null);
+const approvalStale = computed(
+    () =>
+        approvalReview.value !== null &&
+        (blockers.value.length > 0 ||
+            editor.value?.baseRevision !== approvalReview.value.context.revision ||
+            editor.value?.reviewedAudience !== approvalReview.value.context.audience_version ||
+            campaign.value?.revision.number !== approvalReview.value.context.revision ||
+            campaign.value?.audience.version !== approvalReview.value.context.audience_version),
+);
+const approvalTimeError = computed(() =>
+    approvalReview.value?.context.scheduled_for
+        ? scheduleProblem(new Date(approvalReview.value.context.scheduled_for), clock.value)
+        : null,
+);
+
+function beginApproval(): void {
+    clock.value = new Date();
+    if (!campaign.value || !editor.value || blockers.value.length || scheduleError.value !== null) return;
+    const current = campaign.value;
+    // Freeze exactly what is shown. A later GET must never silently replace this approval's revision or audience.
+    approvalReview.value = {
+        context: {
+            revision: editor.value.baseRevision,
+            audience_version: editor.value.reviewedAudience,
+            scheduled_for: sendAt.value?.toISOString() ?? null,
+        },
+        summary: [...current.audience.summary],
+        counts: { ...current.audience.counts },
+        languages: { ...current.audience.languages },
+        split: current.split === null ? null : { a: { ...current.split.a }, b: { ...current.split.b } },
+    };
+}
+
 async function approveAndFollow(): Promise<void> {
     clock.value = new Date();
-    if (scheduleError.value !== null) {
-        return;
-    }
-    if ((await approve(sendAt.value?.toISOString() ?? null)) && !left) {
+    if (approvalReview.value === null || approvalStale.value || approvalTimeError.value !== null) return;
+    const context = { ...approvalReview.value.context };
+    approvalReview.value = null;
+    // Closing this dialog is not cancellation of an accepted approval. Navigation stays possible while it runs.
+    if ((await approve(context)) && !left) {
         await router.push({ name: 'delivery', params: { id: props.id } });
     }
+}
+const leaveOpen = ref(false);
+let leaveAnswer: ((answer: boolean) => void) | null = null;
+function answerLeave(answer: boolean): void {
+    leaveOpen.value = false;
+    leaveAnswer?.(answer);
+    leaveAnswer = null;
 }
 const readOnly = computed(() => approved.value || saving.value || approving.value);
 
 const counts = computed(() => {
-    const value = campaign.value?.audience.counts;
+    const value = displayedAudience.value?.counts;
     return value === undefined
         ? []
         : [
@@ -174,8 +234,8 @@ const texts = computed<MessageTexts | null>(() =>
 // Live checks of the texts on screen come with the preview; the saved revision's checks come with the campaign.
 function checksOf(which: Variant): DraftChecks | null {
     return which === 'b'
-        ? (preview.value?.checks_b ?? campaign.value?.checks_b ?? null)
-        : (preview.value?.checks ?? campaign.value?.checks ?? null);
+        ? (preview.value?.checks_b ?? (ruleDirty.value ? null : campaign.value?.checks_b) ?? null)
+        : (preview.value?.checks ?? (ruleDirty.value ? null : campaign.value?.checks) ?? null);
 }
 const checks = computed(() => checksOf(shownVariant.value));
 /** Lengths and blank values of the language on screen, measured with the people who get it. */
@@ -266,7 +326,15 @@ function warnBeforeUnload(event: BeforeUnloadEvent): void {
     }
 }
 
-onBeforeRouteLeave(() => !dirty.value || window.confirm('Kaydedilmemiş değişiklikler var. Sayfadan çıkılsın mı?'));
+onBeforeRouteLeave(() => {
+    if (!dirty.value) return true;
+    // A second navigation replaces the first question; neither promise is left unresolved.
+    leaveAnswer?.(false);
+    leaveOpen.value = true;
+    return new Promise<boolean>((resolve) => {
+        leaveAnswer = resolve;
+    });
+});
 
 onMounted(() => {
     void load();
@@ -277,6 +345,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     left = true;
+    answerLeave(false);
     clearInterval(clockTimer);
     window.removeEventListener('beforeunload', warnBeforeUnload);
     document.removeEventListener('visibilitychange', onVisible);
@@ -363,10 +432,14 @@ onBeforeUnmount(() => {
             >
                 <p class="font-medium">
                     Siz revizyon {{ editor.baseRevision }} üzerinde düzenlerken başka bir yerde revizyon
-                    {{ campaign.revision.number }} kaydedildi. Düzenleyicide sizin kaydedilmemiş metniniz duruyor.
+                    {{ campaign.revision.number }} kaydedildi. Düzenleyicide sizin kaydedilmemiş kuralınız ve
+                    metinleriniz duruyor.
                 </p>
                 <p v-if="conflictChanges.length > 0" data-testid="conflict-changes">
                     Revizyon {{ campaign.revision.number }} şunları değiştirdi: {{ conflictChanges.join('; ') }}.
+                </p>
+                <p v-if="!sameRule(editor.baseRule, campaign.revision.rule)" data-testid="conflict-rule">
+                    Kitle kuralı da değişti. Güncel kayıt: {{ campaign.audience.summary.join(' · ') }}
                 </p>
                 <template v-if="conflictSaved">
                     <p data-testid="conflict-tab">
@@ -395,7 +468,7 @@ onBeforeUnmount(() => {
                         Güncel hali yükle (benim değişikliklerim silinir)
                     </button>
                     <button type="button" data-testid="keep-mine" class="btn btn-secondary btn-small" @click="keepMine">
-                        Benim metnimle devam et (kaydedince güncel halin yerine geçer)
+                        Benim değişikliklerimle devam et (kaydedince güncel halin yerine geçer)
                     </button>
                 </div>
             </section>
@@ -406,73 +479,99 @@ onBeforeUnmount(() => {
                     <h2 class="card-title">Kitle</h2>
                     <span class="hint ml-auto">Referans tarihi {{ campaign.audience.counts.reference_date }}</span>
                 </div>
-                <ul class="flex flex-wrap gap-1.5 text-sm">
-                    <li
-                        v-for="line in campaign.audience.summary"
-                        :key="line"
-                        class="rounded-lg bg-paper px-2.5 py-1 text-ink"
-                    >
-                        {{ line }}
-                    </li>
-                </ul>
-                <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <div v-for="item in counts" :key="item.label" class="stat">
-                        <dt>{{ item.label }}</dt>
-                        <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
-                    </div>
-                </dl>
+                <RuleEditor
+                    v-if="!approved"
+                    :model-value="editor.rule"
+                    :cities="campaign.rule_options?.cities ?? []"
+                    :disabled="readOnly"
+                    :max-conditions="campaign.rule_options?.max_conditions ?? 10"
+                    :max-days="campaign.rule_options?.max_days ?? 365"
+                    :errors="{ ...saveErrors, ...previewErrors }"
+                    @update:model-value="editRule"
+                />
                 <p
-                    data-testid="languages"
-                    :data-tr="campaign.audience.languages.tr"
-                    :data-en="campaign.audience.languages.en"
-                    :data-fallback="campaign.audience.languages.fallback"
-                    class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft"
+                    v-if="ruleDirty"
+                    data-testid="candidate-audience"
+                    class="notice border-amber-200 bg-amber-50 text-amber-900"
+                    role="status"
                 >
-                    <AppIcon name="globe" class="text-ink-muted" />
-                    <span
-                        ><strong class="text-ink tabular-nums">{{ campaign.audience.languages.tr }}</strong> kişi
-                        Türkçe</span
-                    >
-                    <span
-                        ><strong class="text-ink tabular-nums">{{ campaign.audience.languages.en }}</strong> kişi
-                        İngilizce</span
-                    >
-                    <span v-if="campaign.audience.languages.fallback > 0" class="hint">
-                        Türkçe alanların {{ campaign.audience.languages.fallback }} kişisinin kayıtlı dili boş ya da
-                        desteklenmiyor.
-                    </span>
+                    {{
+                        previewBusy
+                            ? 'Yeni kitle hesaplanıyor…'
+                            : previewError
+                              ? 'Yeni kural doğrulanamadı; eski kitle kullanılmıyor.'
+                              : 'Kaydedilmemiş kuralın kitlesi gösteriliyor. Kitle değiştiği için mesajları yeniden inceleyip kural ve metinleri birlikte kaydedin.'
+                    }}
                 </p>
-                <div
-                    v-if="campaign.split"
-                    data-testid="split"
-                    :data-a="campaign.split.a.people"
-                    :data-b="campaign.split.b.people"
-                    class="grid gap-2 sm:grid-cols-2"
-                >
+                <template v-if="displayedAudience">
+                    <ul class="flex flex-wrap gap-1.5 text-sm">
+                        <li
+                            v-for="line in displayedAudience.summary"
+                            :key="line"
+                            class="rounded-lg bg-paper px-2.5 py-1 text-ink"
+                        >
+                            {{ line }}
+                        </li>
+                    </ul>
+                    <dl class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div v-for="item in counts" :key="item.label" class="stat">
+                            <dt>{{ item.label }}</dt>
+                            <dd :data-testid="`count-${item.label}`">{{ item.value }}</dd>
+                        </div>
+                    </dl>
                     <p
-                        v-for="key in VARIANTS"
-                        :key="key"
-                        class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm"
-                        :class="key === 'a' ? 'variant-a' : 'variant-b'"
+                        data-testid="languages"
+                        :data-tr="displayedAudience.languages.tr"
+                        :data-en="displayedAudience.languages.en"
+                        :data-fallback="displayedAudience.languages.fallback"
+                        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft"
                     >
-                        <span class="variant-dot" :class="key === 'a' ? 'bg-variant-a' : 'bg-variant-b'">{{
-                            key.toUpperCase()
-                        }}</span>
-                        <span class="text-ink">
-                            <strong class="tabular-nums">{{ campaign.split[key].people }} kişi</strong>
-                            <span class="text-ink-soft">
-                                ({{ campaign.split[key].sms }} SMS, {{ campaign.split[key].email }} e-posta)</span
-                            >
+                        <AppIcon name="globe" class="text-ink-muted" />
+                        <span
+                            ><strong class="text-ink tabular-nums">{{ displayedAudience.languages.tr }}</strong> kişi
+                            Türkçe</span
+                        >
+                        <span
+                            ><strong class="text-ink tabular-nums">{{ displayedAudience.languages.en }}</strong> kişi
+                            İngilizce</span
+                        >
+                        <span v-if="displayedAudience.languages.fallback > 0" class="hint">
+                            Türkçe alanların {{ displayedAudience.languages.fallback }} kişisinin kayıtlı dili boş ya da
+                            desteklenmiyor.
                         </span>
                     </p>
-                </div>
+                    <div
+                        v-if="displayedSplit"
+                        data-testid="split"
+                        :data-a="displayedSplit.a.people"
+                        :data-b="displayedSplit.b.people"
+                        class="grid gap-2 sm:grid-cols-2"
+                    >
+                        <p
+                            v-for="key in VARIANTS"
+                            :key="key"
+                            class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm"
+                            :class="key === 'a' ? 'variant-a' : 'variant-b'"
+                        >
+                            <span class="variant-dot" :class="key === 'a' ? 'bg-variant-a' : 'bg-variant-b'">{{
+                                key.toUpperCase()
+                            }}</span>
+                            <span class="text-ink">
+                                <strong class="tabular-nums">{{ displayedSplit[key].people }} kişi</strong>
+                                <span class="text-ink-soft">
+                                    ({{ displayedSplit[key].sms }} SMS, {{ displayedSplit[key].email }} e-posta)</span
+                                >
+                            </span>
+                        </p>
+                    </div>
+                </template>
                 <p v-if="approved" class="hint">
                     Onaylanan kitle, onay anında saklandığı haliyle gösteriliyor; önizleme de bu bilgileri kullanır.
                     Gönderimde her mesaj için izin ve adres yeniden kontrol edilir.
                     <template v-if="abTest">Varyantlar onayda kişi kişi saklandı.</template>
                 </p>
                 <p v-else class="hint">
-                    Kampanya kaydedildikten sonra kural değişmez; kitle her açılışta güncel veriyle hesaplanır.
+                    Kural ve metinler birlikte yeni bir revizyona kaydedilir; onaydan sonra değiştirilemez.
                     İncelediğiniz kitle değişirse onay, değişiklikleri inceleyene kadar kapalı kalır.
                     <template v-if="abTest">
                         Varyant bölünmesi kişi bazındadır ve onay anındaki kitleyle kesinleşir.</template
@@ -580,6 +679,25 @@ onBeforeUnmount(() => {
                             <p class="hint tabular-nums" data-testid="sms-counter">
                                 Şablon {{ textLength(texts.sms.text) }} karakter ·
                                 {{ lengthText(languageChecks?.lengths.sms) }}
+                            </p>
+                            <SmsSegmentNote
+                                :value="smsSegments(texts.sms.text.normalize('NFC'))"
+                                label="Şablon tahmini"
+                                data-testid="sms-template-segments"
+                            />
+                            <p class="hint">Kişisel bilgiler yerleşince parça sayısı değişebilir.</p>
+                            <p
+                                v-if="languageChecks && (preview || !dirty) && !previewBusy && !previewError"
+                                class="hint"
+                                data-testid="sms-audience-segments"
+                            >
+                                <template v-if="languageChecks.lengths.sms.recipients > 0">
+                                    Bu dilin SMS kitlesinde bu metinle kişi başına en fazla
+                                    {{ languageChecks.sms_segments.max }} parça;
+                                    {{ languageChecks.sms_segments.multipart }} alıcıda birden fazla parça.
+                                    <span v-if="abTest">A/B bölünmesinden önceki tahmin.</span>
+                                </template>
+                                <template v-else>Bu dilde SMS ile ulaşılabilir alıcı yok.</template>
                             </p>
                             <ul
                                 v-if="fieldErrors('sms.text').length"
@@ -730,12 +848,18 @@ onBeforeUnmount(() => {
                                 data-testid="preview-recipient"
                                 class="field"
                             >
-                                <option v-for="member in campaign.samples" :key="member.id" :value="member.id">
+                                <option v-for="member in samples" :key="member.id" :value="member.id">
                                     {{ memberLabel(member) }}
                                 </option>
                             </select>
-                            <p v-if="campaign.samples.length === 0" class="hint">
-                                Kitlede kimse yok; önizlenecek alıcı yok.
+                            <p v-if="samples.length === 0" class="hint">
+                                {{
+                                    previewBusy
+                                        ? 'Örnek alıcılar hesaplanıyor…'
+                                        : previewError
+                                          ? 'Kitle doğrulanmadan alıcı gösterilmez.'
+                                          : 'Kitlede kimse yok; önizlenecek alıcı yok.'
+                                }}
                             </p>
                         </div>
                         <p
@@ -797,6 +921,7 @@ onBeforeUnmount(() => {
                         <template v-if="rendered && preview?.recipient">
                             <SmsPreview
                                 :text="rendered.sms.text"
+                                :transport="rendered.sms.transport"
                                 text-testid="preview-sms"
                                 :to="
                                     preview.recipient.sms_reachable
@@ -965,9 +1090,9 @@ onBeforeUnmount(() => {
                                 </div>
                             </fieldset>
 
-                            <p v-if="campaign.split" class="text-xs leading-relaxed text-ink-soft">
-                                A/B: onaylanınca kitle kişi bazında bölünür; varyant A {{ campaign.split.a.people }},
-                                varyant B {{ campaign.split.b.people }} kişiye gider. Herkes iki kanalda da aynı
+                            <p v-if="displayedSplit" class="text-xs leading-relaxed text-ink-soft">
+                                A/B: onaylanınca kitle kişi bazında bölünür; varyant A {{ displayedSplit.a.people }},
+                                varyant B {{ displayedSplit.b.people }} kişiye gider. Herkes iki kanalda da aynı
                                 varyantı alır ve bu seçim yeniden denemede ya da yeniden başlatmada değişmez.
                             </p>
 
@@ -976,7 +1101,7 @@ onBeforeUnmount(() => {
                                 data-testid="approve"
                                 :disabled="blockers.length > 0 || scheduleError !== null"
                                 class="btn btn-approve w-full py-2.5"
-                                @click="approveAndFollow"
+                                @click="beginApproval"
                             >
                                 <AppIcon :name="timing === 'later' ? 'clock' : 'send'" />
                                 {{
@@ -1003,10 +1128,10 @@ onBeforeUnmount(() => {
                                 </li>
                             </ul>
                             <p v-else class="text-xs leading-relaxed text-ink-muted">
-                                Onay, son kaydedilen metne ve incelediğiniz kitleye verilir:
-                                {{ campaign.audience.counts.matching }} kişi; {{ campaign.audience.counts.sms }} SMS,
-                                {{ campaign.audience.counts.email }} e-posta alıcısı. Onay anında kitle farklıysa onay
-                                verilmez ve değişiklikler gösterilir.
+                                Onay, son kaydedilen kurala, metne ve incelediğiniz kitleye verilir:
+                                {{ campaign.audience.counts.reachable }} farklı kişi;
+                                {{ campaign.audience.counts.sms }} SMS, {{ campaign.audience.counts.email }} e-posta
+                                alıcısı. Onay anında kitle farklıysa onay verilmez ve değişiklikler gösterilir.
                                 {{
                                     timing === 'later'
                                         ? 'Onaylanınca mesajlar kuyruğa alınır ve seçtiğiniz saati bekler.'
@@ -1018,5 +1143,65 @@ onBeforeUnmount(() => {
                 </div>
             </div>
         </template>
+        <ConfirmDialog
+            id="approval-dialog"
+            :open="approvalReview !== null"
+            title="Gönderimi onaylıyor musunuz?"
+            :confirm-label="approvalReview?.context.scheduled_for ? 'Onayla ve planla' : 'Gönderimi başlat'"
+            :disabled="approvalStale || approvalTimeError !== null"
+            @cancel="approvalReview = null"
+            @confirm="approveAndFollow"
+        >
+            <template v-if="approvalReview">
+                <p>
+                    <strong>Revizyon {{ approvalReview.context.revision }}</strong> ·
+                    {{ approvalReview.counts.reference_date }} referans tarihine göre
+                </p>
+                <ul class="list-disc space-y-1 pl-5">
+                    <li v-for="line in approvalReview.summary" :key="line">{{ line }}</li>
+                </ul>
+                <p data-testid="approval-summary" class="rounded-lg bg-paper p-3 text-base">
+                    <strong>{{ approvalReview.counts.reachable }} farklı kişiye</strong>,
+                    <strong>{{ approvalReview.counts.sms }} SMS</strong> ve
+                    <strong>{{ approvalReview.counts.email }} e-posta</strong> gönderilecek.
+                </p>
+                <p>
+                    {{ approvalReview.languages.tr }} kişi Türkçe, {{ approvalReview.languages.en }} kişi İngilizce
+                    alacak.
+                </p>
+                <p v-if="approvalReview.split">
+                    A/B: A {{ approvalReview.split.a.people }} kişi, B {{ approvalReview.split.b.people }} kişi.
+                </p>
+                <p v-if="approvalReview.context.scheduled_for" data-testid="approval-schedule">
+                    Gönderim: {{ formatInZone(approvalReview.context.scheduled_for, zone) }} ({{
+                        zoneLabel(new Date(approvalReview.context.scheduled_for), zone)
+                    }}). {{ utcText(approvalReview.context.scheduled_for) }}
+                </p>
+                <p v-else>Gönderim onayınızdan sonra başlayacak.</p>
+                <p class="hint">
+                    Gönderim anında izni geri çekilmiş veya adresi değişmiş alıcılar atlanır; yeni alıcı eklenmez.
+                </p>
+                <p v-if="approvalStale" class="text-red-700" role="alert">
+                    Kural, revizyon veya kitle değişti. Pencereyi kapatıp güncel hali inceleyin.
+                </p>
+                <p v-if="approvalTimeError" class="text-red-700" role="alert">
+                    {{ approvalTimeError }} Pencereyi kapatıp yeni bir zaman seçin.
+                </p>
+            </template>
+        </ConfirmDialog>
+        <ConfirmDialog
+            id="leave-dialog"
+            :open="leaveOpen"
+            title="Kaydedilmemiş değişiklikler var"
+            confirm-label="Kaydetmeden ayrıl"
+            cancel-label="Düzenlemeye dön"
+            @cancel="answerLeave(false)"
+            @confirm="answerLeave(true)"
+        >
+            <p>
+                Kural ve mesajlarda yaptığınız kaydedilmemiş değişiklikler kaybolacak. Sayfadan ayrılmak istiyor
+                musunuz?
+            </p>
+        </ConfirmDialog>
     </main>
 </template>

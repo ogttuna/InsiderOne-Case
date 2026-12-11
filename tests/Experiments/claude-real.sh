@@ -72,9 +72,10 @@ exec > >(tee "$RECORDS/output.txt") 2>&1
 STARTED=0
 FINISHED=0
 FAILED=0
+REVIEW_PENDING=0
 : >"$RECORDS/result.txt"
 
-# The fake service knows only its example briefs: the free rehearsal of L01 uses its A/B example (same audience rule).
+# The free rehearsal of L01 uses an example within the mock grammar (same audience rule).
 FAKE_AB_BRIEF="Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 EXAMPLE="Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun."
 
@@ -175,6 +176,17 @@ live() {
     "${E2E[@]}" exec -T -e LIVE_EVAL_BUDGET_USD="${LIVE_EVAL_BUDGET_USD:-}" app php tests/Experiments/LiveEval/run.php "$command" "$RECORDS" "$@"
 }
 
+# Language review is separate from technical failure. Neither counts as a fully passing trial.
+check_live() {
+    local code=0
+    live check "$@" || code=$?
+    case "$code" in
+        0) ;;
+        6) REVIEW_PENDING=1 ;;
+        *) FAILED=1 ;;
+    esac
+}
+
 # Every `claude.call` line the server has logged so far, as JSON.
 server_calls() {
     "${E2E[@]}" logs --no-color app 2>&1 | grep -a '\.INFO: claude\.call ' | sed 's/^.*claude\.call //' || true
@@ -211,10 +223,14 @@ live_run() {
     # A usage that is not known counts as the run's whole reservation and stops the evaluation (LiveEval::settle).
     live settle "$run" "$RECORDS/$run-calls.jsonl" || FAILED=1
     case "$path" in
-        api) live check "$run" "$RECORDS/$run.ndjson" "$RECORDS/$run-calls.jsonl" || FAILED=1 ;;
+        api) check_live "$run" "$RECORDS/$run.ndjson" "$RECORDS/$run-calls.jsonl" ;;
         adapter)
             grep -av '\.INFO: claude\.call ' "$RECORDS/$run-adapter.txt" || true
-            if ! grep -aq "^$run: \(PASS\|SAFE REFUSAL\)" "$RECORDS/$run-adapter.txt"; then FAILED=1; fi
+            if grep -aq "^$run: REVIEW REQUIRED" "$RECORDS/$run-adapter.txt"; then
+                REVIEW_PENDING=1
+            elif ! grep -aq "^$run: \(PASS\|SAFE REFUSAL\)" "$RECORDS/$run-adapter.txt"; then
+                FAILED=1
+            fi
             ;;
         browser)
             campaign="$(sed -n 's/.*"campaignId": *\([0-9][0-9]*\).*/\1/p' "$RECORDS/$run-screen.json" 2>/dev/null | head -n 1 || true)"
@@ -222,7 +238,7 @@ live_run() {
                 verdict "$run" FAIL "the browser run saved no campaign (see $RECORDS/$run-screen.json, $run-failure.png)"
                 return
             fi
-            live check "$run" "campaign:$campaign" "$RECORDS/$run-calls.jsonl" || FAILED=1
+            check_live "$run" "campaign:$campaign" "$RECORDS/$run-calls.jsonl"
             live delivery "$run" "$campaign" || FAILED=1
             ;;
     esac
@@ -351,5 +367,10 @@ cat "$RECORDS/result.txt"
 if [ "$FAILED" = 1 ]; then
     echo "TRIAL FAILED: at least one check did not pass (records kept in $RECORDS)"
     exit 1
+fi
+if [ "$REVIEW_PENDING" = 1 ]; then
+    echo "TRIAL REVIEW REQUIRED: automated checks passed; read all recorded language fields before calling this a pass."
+    echo "Fill $RECORDS/<run>-language.json, then run php tests/Experiments/LiveEval/review.php $RECORDS (offline, no API calls)."
+    exit 6
 fi
 echo "no check failed"

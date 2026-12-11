@@ -7,8 +7,13 @@ export default defineConfig({
         alias: { '@': fileURLToPath(new URL('./resources/js', import.meta.url)) },
     },
     test: {
-        // Frontend logic, and the mock provider service (docker/mock-provider, DECISIONS.md §17).
-        include: ['resources/js/**/*.test.ts', 'docker/mock-provider/**/*.test.mjs'],
+        // Frontend logic and both local HTTP mocks. No API key or internet is needed.
+        include: [
+            'resources/js/**/*.test.ts',
+            'docker/mock-provider/**/*.test.mjs',
+            'docker/fake-anthropic/**/*.test.mjs',
+            '.claude/hooks/**/*.test.mjs',
+        ],
         environment: 'node',
     },
 });

@@ -32,6 +32,8 @@ test('a 200 whose body broke off is not taken for the answer: the screen asks th
 
     await page.getByTestId('approve').click();
 
+    await page.getByTestId('approval-dialog-confirm').click();
+
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
     expect(approvals).toBe(1);
 });
@@ -50,6 +52,8 @@ test('a check that comes back before the approval was processed shows neither su
     const firstCheck = page.waitForResponse(isCheck(campaign));
 
     await page.getByTestId('approve').click();
+
+    await page.getByTestId('approval-dialog-confirm').click();
     await firstCheck;
 
     // The server still has a draft: that is not a refusal, the approval may still be on its way.
@@ -81,6 +85,8 @@ test('an approval still unknown after the checks stays unknown; approving again 
 
     await page.getByTestId('approve').click();
 
+    await page.getByTestId('approval-dialog-confirm').click();
+
     // Nothing is known after the checks: still no verdict, and approval can be asked for again.
     const notice = page.getByTestId('notice');
     await expect(notice).toContainText('belli değil', { timeout: 20_000 });
@@ -93,6 +99,7 @@ test('an approval still unknown after the checks stays unknown; approving again 
         (await request.post(`/api/campaigns/${campaign}/approval`, { data: held, headers: SAME_ORIGIN })).status(),
     ).toBe(200);
     await page.getByTestId('approve').click();
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(new RegExp(`/campaigns/${campaign}/delivery$`, 'u'));
     expect(approvals).toBe(2);
 });
@@ -114,6 +121,8 @@ test('leaving while the approval answer is on its way keeps the user where they 
     });
 
     await page.getByTestId('approve').click();
+
+    await page.getByTestId('approval-dialog-confirm').click();
     await expect
         .poll(async () => ((await (await request.get(`/api/campaigns/${campaign}`)).json()) as Campaign).data.status)
         .toBe('approved');

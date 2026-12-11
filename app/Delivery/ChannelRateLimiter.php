@@ -45,6 +45,20 @@ final readonly class ChannelRateLimiter
         return $limit;
     }
 
+    /** A negative safety margin would shorten slots and bypass the per-second ceiling. */
+    public static function marginMs(): int
+    {
+        $margin = config('delivery.rate_limit_margin_ms');
+        if (! is_int($margin) || $margin < 0) {
+            throw new InvalidArgumentException(sprintf(
+                'DELIVERY_RATE_LIMIT_MARGIN_MS must be a non-negative integer; got %s.',
+                var_export($margin, true),
+            ));
+        }
+
+        return $margin;
+    }
+
     /**
      * Takes the channel's next slot and waits until it comes.
      *
@@ -110,7 +124,7 @@ final readonly class ChannelRateLimiter
 
     public function intervalUs(): int
     {
-        return (int) ceil((1_000_000 + (int) config('delivery.rate_limit_margin_ms') * 1000) / self::perSecond());
+        return (int) ceil((1_000_000 + self::marginMs() * 1000) / self::perSecond());
     }
 
     private function lockedNextSlot(Channel $channel): int

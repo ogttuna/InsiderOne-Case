@@ -25,6 +25,7 @@ final class GenerationFailed extends RuntimeException
         public readonly array $unsupported = [],
         public readonly array $unclear = [],
         public readonly ?int $retryAfter = null,
+        public readonly bool $repairable = false,
     ) {
         parent::__construct($message);
     }
@@ -53,15 +54,18 @@ final class GenerationFailed extends RuntimeException
      * @param  'segment'|'content'  $stage
      * @param  list<string>  $problems
      */
-    public static function invalidOutput(string $stage, array $problems): self
+    public static function invalidOutput(string $stage, array $problems, int $corrections = 0, bool $repairable = true): self
     {
         return new self(
             'invalid_output',
             $stage,
-            $stage === 'segment'
+            $corrections > 0
+                ? "Model yanıtı {$corrections} otomatik düzeltmeden sonra da doğrulanamadı. Hiçbir taslak kaydedilmedi; yeniden deneyebilirsiniz."
+                : ($stage === 'segment'
                 ? 'Model geçersiz bir kitle kuralı üretti; içerik üretilmedi.'
-                : 'Model geçersiz bir taslak üretti; taslak kullanılamaz.',
+                : 'Model geçersiz bir taslak üretti; taslak kullanılamaz.'),
             $problems,
+            repairable: $repairable,
         );
     }
 

@@ -4,6 +4,11 @@
 ister ([REQUIREMENTS.md](../docs/REQUIREMENTS.md), R-30). Kayıtlar ne kadar AI kullanıldığına göre puanlanmaz.
 Amaç, problemin nasıl ele alındığının ve AI çıktısının nasıl doğrulandığının görülmesidir.
 
+Bu dosyalar geçmiş konuşmaların kayıtlarıdır. İçlerindeki "onay bekliyor", "sonra konuşacağız" veya
+"henüz yapılmadı" ifadeleri konuşmanın o andaki durumunu anlatır; bugünün açık iş listesi değildir.
+Güncel uygulama durumu [README'de](../README.md), kararlar [DECISIONS'ta](../DECISIONS.md), tarihli test
+kanıtları [PLAN'dadır](../docs/PLAN.md). Konuşmalar kişisel bilgi temizliği dışında değiştirilmez.
+
 ## Nasıl eklenir
 
 - **Claude Code:** Oturumu `/export` komutuyla dışa aktarın ve bu dizine sıra numaralı bir adla kaydedin
@@ -13,8 +18,8 @@ Amaç, problemin nasıl ele alındığının ve AI çıktısının nasıl doğru
   dosyası) çıkarılabilir. Dosyanın başında "yerel oturum kaydından çıkarıldı, /export değildir" yazar ve dosya
   aşağıdaki gibi temizlenir. Kaydı olmayan bir konuşma sonradan yazılıp eklenmez.
 
-Claude export'u kendisi alamaz. Bu yüzden her aşamanın sonunda ve bir oturum kapanırken kullanıcıya `/export`
-komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) çalışma kuralı 4).
+`/export`, Claude Code'un yerleşik komutudur; yeni bir model yanıtı gerektirmez. Eski bir oturumun kaydı
+duruyorsa yeniden açılıp bu komutla dışa aktarılabilir. Aşağıdaki 11–14 dosyaları bu şekilde alındı.
 
 ## Kayıtlar
 
@@ -30,13 +35,34 @@ komutunu hatırlatır ([CLAUDE.md](../CLAUDE.md), [PLAN.md](../docs/PLAN.md) ça
 | `08-canli-degerlendirme-ve-butce-duzeltmesi.txt` | 06 ve 07 ile aynı oturumun kullanıcının `/export`'u (2026-12-06; ilk 22.419 satırı 06'nın tekrarı). Sonrası 07'nin kapsadığı kısım; 07'de olmayan son commit (`3ad6e01`), push ve CI dahil |
 | `09-gercek-claude-hazirligi-yerel-kayit.txt` | **Yerel oturum kaydından çıkarıldı, /export değildir** (2026-12-06). 08 ile aynı oturumun 08'in `/export`'undan sonraki kısmı (6 Aralık 10:46 – 12:43 UTC): 08'in yerine konması, `ba0e7f6`'nın commit'i, push'u ve CI'ı; ücretli API ile deneme için geliştirme yığınının hazırlanması (Docker ağı Wi-Fi ağıyla çakışıyordu; anahtar token harcamayan Models API ile doğrulandı); Aşama 19 isteği |
 | `10-cakisma-kutusu-arayuz-readme-ve-demo-hatalari.txt` | Aynı oturumun kullanıcının `/export`'u (2026-12-06). Bağlam özetlendikten sonrasıyla, 09'un bittiği andan başlar. Aşama 19: çakışma kutusu hatası (önce kırmızı test), arayüz cilası, README'nin case metnine göre yeniden yazılması, demoda varsayılan provider hataları; `510c967` ve `ede6890`'ın commit'i, push'u ve CI'ı |
+| [11-01-veri-kitle-uretim-onay-export.txt](11-01-veri-kitle-uretim-onay-export.txt) | 05'in `/export` karşılığı, bölüm 1/6. 1 Aralık 20:54 UTC'deki bağlam özetlemesinden hemen önceki kayıt; 01 ile de örtüşen kısımlar var |
+| [11-02-veri-kitle-uretim-onay-export.txt](11-02-veri-kitle-uretim-onay-export.txt) | 05'in `/export` karşılığı, bölüm 2/6. 1 Aralık 22:15 UTC'deki özetlemeden önceki kayıt |
+| [11-03-veri-kitle-uretim-onay-export.txt](11-03-veri-kitle-uretim-onay-export.txt) | 05'in `/export` karşılığı, bölüm 3/6. 2 Aralık 11:01 UTC'deki özetlemeden önceki kayıt |
+| [11-04-veri-kitle-uretim-onay-export.txt](11-04-veri-kitle-uretim-onay-export.txt) | 05'in `/export` karşılığı, bölüm 4/6. 2 Aralık 12:02 UTC'deki özetlemeden önceki kayıt |
+| [11-05-veri-kitle-uretim-onay-export.txt](11-05-veri-kitle-uretim-onay-export.txt) | 05'in `/export` karşılığı, bölüm 5/6. 2 Aralık 13:31 UTC'deki özetlemeden önceki kayıt |
+| [11-06-veri-kitle-uretim-onay-export.txt](11-06-veri-kitle-uretim-onay-export.txt) | 05'in `/export` karşılığı, bölüm 6/6. 2 Aralık 14:03 UTC'deki özetlemeden önceki kayıt; 02 ile de örtüşen kısımlar var |
+| [12-gercek-claude-hazirligi-export.txt](12-gercek-claude-hazirligi-export.txt) | 09'un `/export` karşılığı. 6 Aralık 12:49 UTC'deki özetlemeden önceki kayıt; 08'in ardından gelen arşivleme, gerçek API denemesi hazırlığı ve Aşama 19 isteği |
+| [13-arsiv-ve-teslim-kapanisi-export.txt](13-arsiv-ve-teslim-kapanisi-export.txt) | 10'un devamını da içeren `/export`. 6 Aralık 14:59 UTC'deki özetlemeden önceki kayıt; 10 ile örtüşür ve ardından gelen export'u taşıma ile commit/push isteğini içerir |
+| [14-son-oturum-kapanisi-export.txt](14-son-oturum-kapanisi-export.txt) | Son özetlemeden sonraki `/export`. 6 Aralık'taki son belge, commit/push ve CI durum kontrolleri; yerel oturumun sonuna kadar |
 
-**Kapsam kontrolü (2026-12-04, 2026-12-05, 2026-12-06).** Claude Code'un yerel oturum kaydındaki her kullanıcı mesajı
-export'larda arandı. 1 Aralık 18:09 ile 2 Aralık 16:59 (TSİ) arası hiçbir export'ta yoktu; bu aralık 05'e yerel
-kayıttan çıkarıldı. Aşama 15–18 06'dadır. 06'nın `/export`'undan sonraki kısım (06'yı taşıma isteği, canlı değerlendirme ve bütçe
-düzeltmesi) önce 07'ye yerel kayıttan çıkarıldı, sonra kullanıcının `/export`'uyla da alındı (08). Aşama 19'un
-`/export`'u (10) bağlam özetlendikten sonrasıyla başlıyor; 08 ile arasındaki kısım 09'a yerel kayıttan çıkarıldı.
-Kayıttaki her kullanıcı mesajı bir dosyada var; yalnızca 10'u taşıma isteği export'tan sonra geldi.
+**Önceki kapsam kontrolü (4–6 Aralık 2026).** 05, 07 ve 09'daki bölümler önce gerçek yerel kayıttan çıkarıldı.
+07'nin kapsadığı bölüm daha sonra kullanıcının `/export` çıktısına da girdi (08). 05 ve 09'un `/export`
+karşılıkları ile 10'un ardından gelen kapanış kısmı eksikti.
+
+**Eksik export'ların tamamlanması (2026-12-11).** Kaynak JSONL'nin ilgili özetlemelerden önceki kısmı,
+satır eklenmeden veya değiştirilmeden ayrı dosyalara kopyalandı. Bu kopyalar salt okunur bağlanarak Claude Code
+2.1.337'de `--resume` ve `--fork-session` ile açıldı; çıktıları programın kendi `/export` komutu oluşturdu.
+14 için son kayıt doğrudan açıldı. Orijinal kaydın SHA-256 özeti işlem öncesi ve sonrasında aynı kaldı.
+İşlem internet erişimi kapalı ayrı bir ortamda yapıldı; model çağrısı ve ücret oluşmadı.
+
+05 aralığındaki 12, 09 aralığındaki 3 ve kapanıştaki 4 kullanıcı mesajının tam metni, kişisel bilgi temizliği
+ve terminalin satır/biçim farkları hesaba katılarak yeni çıktılarda doğrulandı. Yerleşik komutlar bu mesaj
+sayısına dahil değildir. Böylece 05 ve 09'un `/export` biçimindeki eksikliği kapandı; 10'dan sonraki kapanış da
+13–14'e eklendi. Dosya numaraları eklenme sırasıdır; konuşmaların tarih sırası değildir.
+
+11–14 dosyaları yeniden yazılmış konuşmalar değildir. Yalnız kişisel bilgiler temizlendi; mesajların ve araç
+çıktılarının gösterimi Claude Code'un `/export` biçimidir. Önceki 05, 07 ve 09 dökümleri karşılaştırma için
+korundu; bunların "yerel kayıttan çıkarıldı" etiketleri değiştirilmedi.
 
 ## Eklemeden önce temizleyin
 

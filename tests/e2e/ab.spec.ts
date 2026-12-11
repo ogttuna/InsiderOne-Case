@@ -113,6 +113,7 @@ test('an A/B campaign is edited, previewed and approved as two variants, each pe
 
     // Approve both variants together and follow the delivery to its end.
     await page.getByTestId('approve').click();
+    await page.getByTestId('approval-dialog-confirm').click();
     await page.waitForURL(/\/campaigns\/\d+\/delivery$/u);
     await expect(page.getByTestId('delivery-state')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
 

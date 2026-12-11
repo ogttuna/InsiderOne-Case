@@ -109,6 +109,7 @@ test('two tabs: neither approves nor overwrites a revision the other replaced; a
     await a.getByTestId('save').click();
     await expect(a.getByTestId('campaign-state')).toHaveAttribute('data-revision', '2');
     await b.getByTestId('approve').click();
+    await b.getByTestId('approval-dialog-confirm').click();
     await expect(b.getByTestId('notice')).toHaveAttribute('data-kind', 'warning');
     await expect(b.getByTestId('campaign-state')).toHaveAttribute('data-revision', '2');
     await expect(b.getByTestId('edit-sms')).toHaveValue('Sekme A: {{first_name}}, indirim seni bekliyor.');
@@ -135,7 +136,8 @@ test('two tabs: neither approves nor overwrites a revision the other replaced; a
     a.on('request', (request) => {
         if (request.method() === 'POST' && request.url().endsWith(`/api/campaigns/${id}/approval`)) approvals++;
     });
-    await a.getByTestId('approve').dblclick();
+    await a.getByTestId('approve').click();
+    await a.getByTestId('approval-dialog-confirm').dblclick();
     await a.waitForURL(new RegExp(`/campaigns/${id}/delivery$`, 'u'));
     expect(approvals).toBe(1);
     expect((await campaign(request, id)).approved_revision).toBe(3);
@@ -146,6 +148,7 @@ test('two tabs: neither approves nor overwrites a revision the other replaced; a
 
     // B, still showing the draft, is told it was already approved.
     await b.getByTestId('approve').click();
+    await b.getByTestId('approval-dialog-confirm').click();
     await expect(b.getByTestId('campaign-state')).toHaveAttribute('data-status', 'approved');
     await expect(b.getByTestId('notice')).toContainText('zaten onaylandı');
 });
@@ -204,13 +207,15 @@ test('an audience that changed after it was reviewed is shown, must be reviewed,
         await open(page, id);
         const counts = page.locator('[data-testid^=count-]');
         const reviewed = await counts.allTextContents();
+        await page.getByTestId('approve').click();
+        await expect(page.getByTestId('approval-summary')).toContainText('4 farklı kişiye');
 
         // Birinci buys and leaves the audience; İkinci, with the same channels, joins it. No count changes.
         await db`insert into recipient_events (recipient_id, type, occurred_at)
             select r.id, 'purchase', d.reference_date::timestamptz - interval '1 day'
             from recipients r, demo_settings d where r.external_ref = ${`${run}-1`} and d.id = 1`;
         await addShopper(2, 'İkinci');
-        await page.getByTestId('approve').click();
+        await page.getByTestId('approval-dialog-confirm').click();
         await expect(page.getByTestId('notice')).toContainText('Kitle siz incelerken değişti');
         await expect(page.getByTestId('audience-added')).toContainText('İkinci Denemeci');
         await expect(page.getByTestId('audience-removed')).toContainText('Birinci Denemeci');
@@ -233,6 +238,7 @@ test('an audience that changed after it was reviewed is shown, must be reviewed,
         await page.getByTestId('review-audience').click();
         await expect(page.getByTestId('approve')).toBeEnabled();
         await page.getByTestId('approve').click();
+        await page.getByTestId('approval-dialog-confirm').click();
         await page.waitForURL(new RegExp(`/campaigns/${id}/delivery$`, 'u'));
 
         // The reviewed audience was approved and stored person by person.

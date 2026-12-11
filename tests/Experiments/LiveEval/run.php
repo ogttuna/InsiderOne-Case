@@ -19,7 +19,7 @@ $command = (string) ($argv[1] ?? '');
 $eval = new LiveEval((string) ($argv[2] ?? ''));
 $run = (string) ($argv[3] ?? '');
 
-// Every failure ends with a non-zero code the script sees: 2 when the guard refused, 1 for anything else.
+// Non-zero: 2 for a guard refusal, 6 for pending language review, and the step-specific failure codes.
 try {
     $code = match ($command) {
         'prepare' => $eval->prepare(),

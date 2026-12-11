@@ -36,9 +36,12 @@ final readonly class SegmentAnswer
     {
         $data = ModelJson::decodeObject($text, 'segment');
         $problems = [];
+        // Even an inconsistent answer must not be "fixed" by dropping a stated unsupported/unclear condition.
+        $repairable = ($data['status'] ?? null) !== 'needs_changes'
+            && empty($data['unsupported']) && empty($data['unclear']);
 
         if (! ModelJson::keysMatch($data, '', self::KEYS, $problems)) {
-            throw GenerationFailed::invalidOutput('segment', $problems);
+            throw GenerationFailed::invalidOutput('segment', $problems, repairable: $repairable);
         }
 
         /** @var list<array{request: string, reason: string}> $unsupported */
@@ -60,7 +63,7 @@ final readonly class SegmentAnswer
         };
 
         if ($problems !== []) {
-            throw GenerationFailed::invalidOutput('segment', $problems);
+            throw GenerationFailed::invalidOutput('segment', $problems, repairable: $repairable);
         }
 
         /** @var list<array{part: 'audience'|'offer', request: string, missing: string}> $unclear */

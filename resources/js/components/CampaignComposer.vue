@@ -18,7 +18,7 @@ const brief = ref('');
 const withVariants = ref(false);
 const mode = claudeMode(document.querySelector<HTMLMetaElement>('meta[name="claude-mode"]'));
 const modeText = claudeModeText(mode);
-const { phase, error, audience, texts, textsB, writing, abTest, result, failure, generate, cancel } =
+const { phase, error, audience, texts, textsB, writing, abTest, result, failure, repair, generate, cancel } =
     useCampaignGeneration();
 
 // Claude writes every content in Turkish and English (DECISIONS.md §26); one language is shown at a time.
@@ -42,17 +42,20 @@ const hasDraftText = computed(() =>
 );
 const draftUnusable = computed(() => hasDraftText.value && result.value === null && !busy.value);
 
-const statusText = computed(
-    () =>
-        ({
-            idle: '',
-            segment: 'Kitle belirleniyor…',
-            content: 'İçerik yazılıyor…',
-            completed: 'Tamamlandı',
-            failed: 'Hata',
-            cancelled: 'İptal edildi',
-        })[phase.value],
-);
+const statusText = computed(() => {
+    if (busy.value && repair.value !== null) {
+        const stage = repair.value.stage === 'segment' ? 'Kitle kuralı' : 'İçerik';
+        return `${stage} düzeltiliyor (${repair.value.attempt}/${repair.value.limit})…`;
+    }
+    return {
+        idle: '',
+        segment: 'Kitle belirleniyor…',
+        content: 'İçerik yazılıyor…',
+        completed: 'Tamamlandı',
+        failed: 'Hata',
+        cancelled: 'İptal edildi',
+    }[phase.value];
+});
 
 const counts = computed(() => {
     const value = audience.value?.counts;
@@ -96,7 +99,7 @@ const drafts = computed(() => {
     ];
 });
 
-// The briefs the fake Claude service knows (README); with real Claude any brief works.
+// Example briefs for the bounded mock grammar (README); real Claude still validates every request and output.
 const EXAMPLES = [
     {
         label: 'İstanbul, %30 indirim',
@@ -398,6 +401,7 @@ function length(
                     <div class="grid gap-3" :class="{ 'md:grid-cols-2': drafts.length === 1 }">
                         <SmsPreview
                             :text="draft.texts['sms.text']"
+                            is-template
                             :text-testid="draft.ids.sms"
                             :pending="phase === 'content'"
                             :note="length(draft.texts, 'sms.text', draft.checks?.lengths.sms, SMS_LIMIT)"

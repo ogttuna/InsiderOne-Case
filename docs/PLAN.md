@@ -1,18 +1,18 @@
 # Geliştirme planı
 
-Proje küçük ve sıralı aşamalarla geliştirilir. Her aşama için amaç, kapsam, karara bağlanacak öneriler, tamamlanma
-kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`, `B-`)
+Bu belge projenin geliştirme geçmişini, ele alınan tasarım konularını ve çalıştırılan kontrolleri kaydeder.
+Aşama kayıtları yazıldıkları tarihin kapsamını gösterir; sonraki düzeltmeler tarihli eklerde bulunur.
+Güncel davranış ve sınırlar README ile DECISIONS'tadır. Kimlikler (`R-`, `T-`, `Ö-`, `B-`)
 [REQUIREMENTS.md](REQUIREMENTS.md), senaryolar (`AK-`, `GN-` vb.) [ACCEPTANCE.md](ACCEPTANCE.md) dosyasındadır.
 
-## Çalışma kuralları
+## Geliştirmede izlenen yöntem
 
 1. **Kanıt olmadan tamamlandı yok.** Bir aşama ancak "Tamamlanma kanıtı" altındaki her madde gerçekten
    çalıştırılıp sonucu yazıldıktan sonra ✅ olur. Çalıştırılmamış bir test, deney ya da ölçüm çalıştırılmış gibi
    yazılmaz. Kısmen yapılan iş, neyin yapılmadığıyla birlikte açıkça not edilir.
 2. **Kanıt kaydı.** Her kanıt, aşamanın altına tarih, komut ya da test adı ve kısa sonuçla işlenir.
-3. **Önce karar, sonra kod.** Aşamanın başında, listelenen açık öneriler (`Ö-xx`) kullanıcıyla karara bağlanır ve
-   [DECISIONS.md](../DECISIONS.md) dosyasına yazılır. Bu belge teknik ayrıntıları bilerek açık bırakır; onlar
-   ilgili aşamada çözülür.
+3. **Önce karar, sonra kod.** Aşamaların tasarım konuları (`Ö-xx`) ilgili aşamada ele alındı. Sonuçları
+   [DECISIONS.md](../DECISIONS.md) dosyasına yazıldı; güncel karar dizini REQUIREMENTS §11'dedir.
 4. **Aşama sonu kontrolü.** Her aşamanın sonunda şunlar yapılır:
    - Kod değiştiyse `make check` yeşil olmalı. Yalnızca belgeler değiştiyse testler yeniden çalıştırılmaz.
    - İlgili ACCEPTANCE senaryolarının durumu güncellenir.
@@ -41,11 +41,12 @@ kanıtı ve ilgili kabul senaryoları yazılıdır. Kimlikler (`R-`, `T-`, `Ö-`
 | 11    | Sağlamlaştırma: hız sınırı                                             | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 12    | Sağlamlaştırma: metrics ve health                                      | D · Gerçek Claude ve sağlamlaştırma    | ✅    |
 | 13    | Arayüzün olgunlaştırılması                                             | E · Arayüz                             | ✅    |
-| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar (zaman kalırsa)           | ✅    |
-| 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar (zaman kalırsa)           | ✅    |
-| 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar (zaman kalırsa)           | ✅    |
-| 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar (zaman kalırsa)           | ✅    |
+| 14    | Bonus: CI pipeline (B-4)                                               | F · Bonuslar           | ✅    |
+| 15    | Bonus: zamanlanmış gönderim (B-1)                                      | F · Bonuslar           | ✅    |
+| 16    | Bonus: A/B varyantları (B-2)                                           | F · Bonuslar           | ✅    |
+| 17    | Bonus: kullanıcının diline göre içerik (B-3)                           | F · Bonuslar           | ✅    |
 | 18    | Teslim provası                                                         | G · Teslim                             | ✅    |
+| 19    | Çakışma kutusu ve arayüz cilası                                         | G · Teslim                             | ✅    |
 
 Sıranın kimden geldiği ve gerekçesi [DECISIONS.md](../DECISIONS.md) §11'dedir.
 
@@ -125,7 +126,7 @@ yazılmasını gerektirir (T-15).
   - İşin ortasında öldürülen bir worker'ın işinin daha sonra yeniden çalıştığı gözlenir.
 - Hariç: gerçek gönderim, provider, kalıcı veri modeli ve kapasite ölçümü.
 
-**Karara bağlanacaklar:** Yok. Deney T-04 ve T-15'i sınar; T-04 yetersiz çıkarsa alternatif konuşulur.
+**Ele alınan tasarım konuları:** Yeni seçim yok. Deney T-04 ve T-15'i sınadı; mevcut database queue seçimi doğrulandı.
 
 **Tamamlanma kanıtı:**
 
@@ -181,7 +182,7 @@ PHP, web sunucusu) içeriği tamponlamamalıdır. Gerçek API'ye para harcanmaz.
 - Hariç: kampanya modeli ve kalıcı kayıt. Deney endpoint'i ve sayfası, yerine gerçek akış gelince (Aşama 6)
   kaldırılır.
 
-**Karara bağlanacaklar:** Ö-03, Ö-19 (ikisi de karara bağlandı; DECISIONS §5 ve §6)
+**Ele alınan tasarım konuları:** Ö-03, Ö-19 (ikisi de karara bağlandı; DECISIONS §5 ve §6)
 
 **Tamamlanma kanıtı** (tümü 2026-12-01'de, uygulamanın adresi `http://localhost:8000` üzerinden çalıştırıldı):
 
@@ -232,7 +233,7 @@ ACCEPTANCE'taki 6 kişilik referans veri seti hazırlanır.
 - Hariç: kampanya ve gönderim tabloları (Aşama 7–8). Factory eklenmedi; testler seeder'ları kullanıyor, gerekirse
   Aşama 5'te eklenir.
 
-**Karara bağlanacaklar:** Ö-25 (karara bağlandı; DECISIONS §12)
+**Ele alınan tasarım konuları:** Ö-25 (karara bağlandı; DECISIONS §12)
 
 **Tamamlanma kanıtı** (2026-12-01):
 
@@ -266,7 +267,7 @@ LLM'den bağımsız olarak kurmak.
   Zaman pencereleri demo referans tarihine göre hesaplanır (DECISIONS §12).
 - Hariç: içerik üretimi (Aşama 6) ve arayüz.
 
-**Karara bağlanacaklar:** Ö-01 (karara bağlandı; DECISIONS §13)
+**Ele alınan tasarım konuları:** Ö-01 (karara bağlandı; DECISIONS §13)
 
 **Tamamlanma kanıtı** (2026-12-01):
 
@@ -317,7 +318,7 @@ doğrulamak. Uygulama bu aşamadan itibaren geliştirme sırasında mock LLM ile
   - Aşama 3'ün deney endpoint'inin ve sayfasının kaldırılması.
 - Hariç: gerçek Claude ve onun hata türleri (Aşama 9), kampanyanın kalıcı kaydı (Aşama 7).
 
-**Karara bağlanacaklar:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-07 (desteklenmeyen isteğin nasıl
+**Ele alınan tasarım konuları:** Ö-02 (şema), Ö-04 (geçersiz çıktı), Ö-05, Ö-06, Ö-07 (desteklenmeyen isteğin nasıl
 bildirileceği), Ö-24, Ö-26, Ö-27 (karara bağlandı; DECISIONS §15)
 
 **Tamamlanma kanıtı** (2026-12-02):
@@ -386,7 +387,7 @@ kısımları sonraki aşamalara bağlı olduğu için ACCEPTANCE'ta henüz ✅ d
   (DECISIONS §16).
 - Hariç: gönderim. Gönderim işlerinin onayla birlikte oluşturulması Aşama 8'de eklenir.
 
-**Karara bağlanacaklar:** Ö-06 (önizleme), Ö-08, Ö-09 (Aşama 8'den öne alındı), Ö-18, Ö-20, Ö-28 (karakter
+**Ele alınan tasarım konuları:** Ö-06 (önizleme), Ö-08, Ö-09 (Aşama 8'den öne alındı), Ö-18, Ö-20, Ö-28 (karakter
 sayaçları) (karara bağlandı; DECISIONS §16)
 
 **Tamamlanma kanıtı** (2026-12-02):
@@ -491,7 +492,7 @@ Akışın tamamını bir Playwright testiyle kanıtlamak. Bu aşamayla mock LLM 
     → dashboard'un terminal duruma gelmesi → mock provider kaydının kontrolü.
 - Hariç: provider hataları, 429, gecikme, retry ve hız sınırı (Aşama 10–11).
 
-**Karara bağlanacaklar:** Ö-10, Ö-11, Ö-14, Ö-15 (karara bağlandı; DECISIONS §17). Ö-09 Aşama 7'de karara
+**Ele alınan tasarım konuları:** Ö-10, Ö-11, Ö-14, Ö-15 (karara bağlandı; DECISIONS §17). Ö-09 Aşama 7'de karara
 bağlandı: gönderim onaylanan kitleye bağlanır. Kullanıcı bu turda Aşama 8, 10 ve 11'i birlikte istedi.
 
 **Tamamlanma kanıtı** (2026-12-02):
@@ -769,7 +770,7 @@ teslim edilmediğini göstermek.
   aşımı; geçici ve kalıcı hata ayrımı; worker çökmesi provası.
 - Hariç: hız sınırı (Aşama 11).
 
-**Karara bağlanacaklar:** Ö-11 (provider tarafı), Ö-12, Ö-15 (karara bağlandı; DECISIONS §17–18)
+**Ele alınan tasarım konuları:** Ö-11 (provider tarafı), Ö-12, Ö-15 (karara bağlandı; DECISIONS §17–18)
 
 **Tamamlanma kanıtı** (2026-12-02):
 
@@ -873,7 +874,7 @@ testle gösterildi, sonra düzeltildi:
 
 **Kapsam:** Hız sınırlayıcı, birden fazla worker ve eşzamanlı kampanyalar altında çalışması ve ölçüm.
 
-**Karara bağlanacaklar:** Ö-13 (karara bağlandı; DECISIONS §19)
+**Ele alınan tasarım konuları:** Ö-13 (karara bağlandı; DECISIONS §19)
 
 **Tamamlanma kanıtı** (2026-12-02):
 
@@ -1023,11 +1024,10 @@ Aşama 8, 10 ve 11'in doğrulama turlarında görünmez kalan durumlar fark edil
 
 ---
 
-## F · Bonuslar (zaman kalırsa)
+## F · Bonuslar
 
-Şartnamede isteğe bağlıdırlar (B-1 – B-4). Planımız, çekirdek akış (Aşama 0–13) zamanında biterse dördünü de
-yapmaktır. Her bonusa başlamadan önce teslime kalan süre kullanıcıyla birlikte değerlendirilir. Teslim provası
-(Aşama 18) için her zaman yeterli süre bırakılır. Yetişmeyen bonuslar README'de belirtilir.
+Şartnamede isteğe bağlı olan dört bonus (B-1 – B-4) uygulandı. Aşağıda her birinin kapsamı ve tamamlanma
+kanıtı yer alır; teslim provası Aşama 18'de kayıtlıdır.
 
 ### Aşama 14 · Bonus: CI pipeline (B-4) ✅
 
@@ -1435,8 +1435,9 @@ kullanıcının isteğiyle arayüzün yeniden tasarımı (DECISIONS §22).
       gerçek Claude sonuçlarıyla güncellendi.
 - [x] DECISIONS gözden geçirildi (2026-12-04): eski kalmış durumlar kanıtlarıyla güncellendi (§5 gerçek stream ve
       polling, §14 ve §15 gerçek Claude, §10 API). Gerekçesi konuşulmamış kararlar kullanıcıya soruldu; §1, §2, §3,
-      §8, §10 ve §11'in gerekçeleri kullanıcının cevaplarıyla yazıldı (§1'deki sorumlulukların ayrılması maddesininki
-      konuşulmadı). §25 ve §26'nın durumuna, iki istemin gerçek Claude ile denenmediği yazıldı.
+      §8, §10 ve §11'in gerekçeleri kullanıcının cevaplarıyla yazıldı. §1'deki sorumlulukların ayrılması
+      gerekçesi de 11 Aralık'ta kullanıcı tarafından onaylanıp eklendi. §25 ve §26'daki gerçek model doğrulaması
+      daha sonra 5 Aralık canlı değerlendirmesiyle tamamlandı.
 - [x] Hız sınırı ayarı 100 ile sınırlı (kullanıcının isteği, DECISIONS §19; 2026-12-04): `DELIVERY_RATE_LIMIT`
       100'ün üstünde ya da 1'in altındaysa uygulama ve worker'lar açılışta durur.
       - `ChannelRateLimiterTest` içinde tek bir küçük test: 1 ve 100 kabul edilir; 101, 1000 ve 0 reddedilir. Mevcut
@@ -1618,3 +1619,601 @@ varsayılan olarak açmak (DECISIONS §17).
       `make check` 3 dk 15 sn, `make e2e` 8 dk 30 sn; ikisi de yeşil.
 
 **Kabul senaryoları:** ON-5, IS-8, GN-4, GN-5, GN-6
+
+### 10 Aralık geri bildirimi: kural ve onay pencereleri ✅
+
+**Yetki ve kapsam:** Kullanıcı bu adımı ayrıca onayladı. Mevcut AND koşulları için kural editörü, kural+metin
+revizyonu, kişi/kanal özetli gönderim onayı, plan iptali ve uygulama içinde ayrılma pencereleri tamamlandı.
+Bu kayıt diğer geri bildirimlerin tamamlandığı veya yeni bir adıma izin verildiği anlamına gelmez.
+
+**Davranış ve karar:** DECISIONS §16, “10 Aralık 2026 geri bildirimi”. Metinler kural değişince kendiliğinden
+yeniden üretilmez; pazarlamacı yeni kitleyle önizleyip kaydeder. Onay penceresi açıldığı revizyonu ve kitleyi
+korur; sonraki değişikliği sessizce onaylamaz. Sekme kapatma/yenilemede tarayıcının yerleşik uyarısı kalır.
+
+**Tamamlanma kanıtı (2026-12-10):**
+
+- [x] `CampaignRuleEditTest` içindeki ilk yedi yeni test eski kodda başarısız oldu. Düzeltmeden sonra geçti.
+      Ardından eski revizyonların migration ile doldurulması testi eklendi. Kural dışında mevcut kayıtların
+      ve onaylı kitle/mesaj/işlerin değişmediği izole PostgreSQL'de doğrulandı.
+- [x] Kural değişikliği ve onay iki ayrı süreçte yarıştı (`CampaignConcurrencyTest`). Yalnız bir işlem kazandı;
+      ya eski revizyon onaylandı ya yeni kural kaydedildi. Yeni kurala eski revizyon onayı verilmedi.
+- [x] Tam backend paketi ayrı PostgreSQL/rol ile çalıştırıldı:
+      `php vendor/bin/phpunit --colors=never --no-coverage --do-not-cache-result --testdox`:
+      **317 test, 5.919 assertion geçti**. Kaynak salt okunur bağlıydı; test ağı internete kapalıydı.
+- [x] **74 Vitest testi geçti.** Pint (166 dosya), ESLint, Prettier, Larastan ve vue-tsc temiz.
+      Bu tur standart `make` hedefleri çağrılmadı; aynı kontrol araçları ayrı test konteynerlerinde çalıştırıldı.
+- [x] Yeni Vite build ile ayrı Compose projesinde tam Playwright paketi: **33 geçti, 1 atlandı**, 8,2 dk.
+      Atlanan test ücretli gerçek Claude ekran denemesi; bu adımda ücretli API çağrısı yapılmadı.
+      Yeni kontroller `rule-edit.spec.ts` ve `scheduled.spec.ts` içinde; mevcut onay testleri ikinci tıklamayı
+      kullanacak şekilde güncellendi.
+- [x] Tarayıcıda yeni kurala ait kitle/önizleme, boş/geçersiz kural, geç gelen eski önizleme, aynı kişileri
+      seçen farklı revizyon, pencere açıkken değişen kitle ve süresi geçen plan sınandı. Pencereden vazgeçme
+      istek göndermedi; ikinci onay yalnız yeni kitlenin mesajlarını mock provider'a gönderdi.
+- [x] İlk odaklı tarayıcı koşusu klavye odağının son düğmeden tarayıcı çubuğuna çıkabildiğini yakaladı.
+      `ConfirmDialog` içinde Tab/Shift+Tab sarımı eklendi; tam koşuda odak, Escape ve vazgeçme geçti.
+      390 px mobil onay penceresi ve masaüstü editör ekran görüntüleri ayrıca incelendi.
+- [x] Kullanıcı yerel uygulamaya geçişi de ayrıca onayladı. Yalnız
+      `2026_12_10_000001_add_rule_to_campaign_revisions.php` migration'ı uygulandı; test edilen build taşındı.
+      Önce/sonra sayım ve satır özetleri: **3.330 alıcı, 7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj,
+      0 kuyruk işi** korundu. Revizyon özeti karşılaştırmasında yalnız eklenen `rule` alanı dışlandı.
+      Kontrol edilen diğer iş tabloları da aynı kaldı. Migration kaydı eklendi ve `/` kontrolü bir web oturumu
+      oluşturdu; bütün veritabanının hiç değişmediği iddia edilmiyor. `/`, `/up`, yeni JS/CSS ve kampanya listesi
+      HTTP 200 döndü. Geliştirme ortamında kampanya oluşturulmadı/onaylanmadı, seed çalıştırılmadı.
+
+**Kanıt konumu:** Yerel doğrulama alanında `output/feedback-rule-dialog-20261210/RESULTS.md`; eski kırmızı sonuç,
+son PHPUnit/Vitest/kalite çıktıları, tam Playwright günlüğü, ekran görüntüleri ve yerel veri karşılaştırması
+aynı dizindedir. Sırlar veya kişisel yollar bu proje belgelerine taşınmadı.
+
+**Bu adımın kaydı:** Kural ve onay davranışını anlatan README, REQUIREMENTS, ACCEPTANCE ve CLAUDE bölümleri
+birlikte güncellendi. Diğer geri bildirimler aşağıdaki ayrı adımlarda tamamlandı; birleşik son doğrulama
+bu belgenin sonundadır.
+
+**Kabul senaryoları:** FB-1, FB-2, FB-3, FB-4, FB-5.
+
+### 10 Aralık geri bildirimi: 429 deneme bütçesi ✅
+
+**Kapsam:** Kullanıcının onayladığı bu adım yalnız provider 429'unu altı denemelik bütçeden ayırır.
+Karar ve sayaç tanımları DECISIONS §18'de. Claim içine izin koşulu, mock brief eşlemesi, SMS segment hesabı,
+grace period ve genel Claude rehberi/ayarları bu adımda uygulanmadı.
+
+**Doğrulama (2026-12-10, gerçek PostgreSQL ve mock provider):**
+
+- [x] Eski kodda sekiz 429 sonrası başarı ve 503/429 karışımında bütçenin korunması testleri davranış hatası
+      gösterdi. İki ek test yeni sayaç sözleşmesi henüz yokken hata verdi. Düzeltmeden sonra hepsi geçti.
+- [x] `Delivery|ChannelRateLimiter|Monitoring` filtresiyle **74 PHPUnit testi, 1.048 assertion geçti**.
+      Bu grup gerçek eşzamanlı worker testlerini, hız sınırını, izin kontrolünü, zamanlama/iptali ve izlemeyi kapsar.
+      Üç 429 sonrasındaki altıncı sayılan denemede worker durursa ek gönderim yapılmadan durum sorgulanır.
+      Sekiz 429 sonrasında aynı mesajı iki worker aynı anda aldığında tek gönderim yapılır; eski worker'ın geç
+      429'u yeni denemenin hakkını geri vermez.
+- [x] Sekiz 429 sonrasında tek kabul, 503'lerin bütçe ve üstel beklemeyi tüketmesi, sorgu 429'unun önceki yanıtsız
+      gönderimi bütçeden çıkarmaması ve süre sınırında belirsiz sonucun `unknown` kalması doğrulandı.
+      Migration eski mesaj alanlarını, sonuçları ve kuyruk işlerini değiştirmeden sayacı sıfırla ekledi.
+- [x] **74 Vitest testi geçti**. Pint, ESLint, Prettier, Larastan ve vue-tsc temiz. İlk statik analiz yeni testteki
+      tipsiz koleksiyonu işaretledi; API alanları doğrudan JSON beklentisiyle kontrol edilecek şekilde düzeltildi.
+      Vitest'in ilk çalışması salt okunur ortamda geçici token dosyası yazamadı; geçici dizin verilince geçti.
+- [x] Ayrı Compose projesinde yeni ön yüz derlemesiyle `delivery.spec.ts` ve `scheduled.spec.ts`:
+      **7 test geçti (1,9 dk)**. Provider tamamen 429 döndürürken bir mesajın sayacı yediyi geçti; mesajlar
+      başarısız olmadı. 429 kaldırılınca dört mesaj da birer sayılan denemeyle gönderildi, provider'da dört
+      tekil anahtar bulundu ve ekranda 429 sayısı ayrı görüldü. Mevcut düzenleme, kayıp onay cevabı,
+      yenileme/sekme kapatma, uzun metin, planlama ve iptal senaryoları da geçti.
+- [x] Son build ile masaüstü ve 390 px ekran görüntüleri incelendi: mesajlarda `1 deneme · 7 kez 429`
+      ayrı görünüyor, dört mesaj da gönderilmiş. Tarayıcıda JavaScript hatası yok.
+
+**Sınırlar:** Bu adımda tam `make check`, tam `make e2e`, yük deneyi veya yeni CI koşusu çalıştırılmadı;
+odaklı paket ve mevcut ön yüz testleri çalıştırıldı. Ücretli API çağrısı yok. Testler ayrı veritabanı/rol ve
+internete kapalı ağda yürütüldü; geliştirme kampanyası oluşturulmadı veya onaylanmadı.
+
+**Yerel uygulama:** Kullanıcının ayrıca “Yerel uygulamaya uygula” onayıyla yalnız
+`2026_12_10_000002_add_rate_limited_attempts_to_messages.php` migration'ı uygulandı, son build taşındı ve
+dört worker yeni kodla başlatıldı. Genel migration/seed çalıştırılmadı. Önce/sonra sayım ve satır özetleri:
+**3.330 alıcı, 7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 kuyruk işi** aynı kaldı; mesaj özetinden
+yalnız eklenen sayaç dışlandı. Eski 2.003 mesajın yeni sayacı sıfır, sayılan denemeleri eski değerleriyle aynı.
+Diğer iş tabloları da değişmedi. Bir migration kaydı ve `/` kontrolünün web oturumu eklendi; tüm veritabanının
+hiç değişmediği iddia edilmiyor. `/`, `/up` ve son JS/CSS HTTP 200 döndü. İzole test yığını kaldırıldı.
+Commit/push yapılmadı.
+
+**Kanıt:** Yerel doğrulama alanındaki `output/feedback-rate-limit-20261210/RESULTS.md`, kırmızı test çıktıları,
+son odaklı PHPUnit, Vitest/kalite günlükleri ve Playwright çıktısı. Projeye sır veya kişisel yol eklenmedi.
+
+**Kabul senaryoları:** GN-4, GN-5, GN-9, GN-10; mevcut zamanlama/iptal akışı.
+
+### 10 Aralık geri bildirimi: İzin ve claim ✅
+
+**Kapsam:** Kullanıcının onayladığı adım, güncel izin/adres kontrolünü gönderim hakkını alan UPDATE ile
+birleştirir. Karar, kısa transaction ve dış HTTP sınırı DECISIONS §17'de. Diğer geri bildirim maddelerine
+geçilmedi; migration, yeni bağımlılık veya arayüz değişikliği yok.
+
+**Doğrulama (2026-12-10, izole PostgreSQL ve mock provider):**
+
+- [x] `DeliveryClaimTest` önce eski kodda çalıştırıldı: 11 kontrolün 8'i başarısız, biri kilit zaman aşımıyla
+      hatalıydı; mevcut doğru davranışı koruyan iki kontrol geçti. Altı durumda ayrı bir oturum claim sınırında
+      izin/adres değiştirdi veya alıcıyı sildi; eski kod yine bir provider çağrısı yaptı.
+- [x] Düzeltmeden sonra 11 kontrol geçti. İzin yazımı henüz commit edilmemişken worker çağrı yapmadan döndü;
+      commit sonrası atladı, rollback sonrası gönderdi. Kilit çakışması iki deneme sayacını da değiştirmedi.
+      HTTP sırasında mesaj/alıcı kilitlerinin ve transaction'ın açık olmadığı, kabul sırasında izin iptalinin
+      `sent` kaydını engellemediği ve diğer DB hatalarının yutulmadığı doğrulandı.
+- [x] Son odaklı komut: `php vendor/bin/phpunit --filter='Delivery|ChannelRateLimiter|Monitoring|ScheduleCancellationRace'`.
+      **86 test, 1.135 assertion geçti.** Gerçek iki süreçli aynı-mesaj yarışları ve plan iptali/worker yarışı
+      ortak SQL sınırında eşleştirildi; NOWAIT kullanan worker'ın kilitte beklemesi artık test önkoşulu değil.
+      Tek çağrı/kabul, 429 bütçesi, kayıp yanıt, tekrar deneme, zamanlama ve izleme beklentileri korundu.
+- [x] Değişen beş PHP dosyasında Pint; uygulama ve testlerde Larastan temiz. `git diff --check` temiz.
+- [x] Yeni build ve ayrı Compose projesinde `delivery.spec.ts` + `scheduled.spec.ts`: **7/7 geçti (2 dk)**.
+      Altıdan fazla 429 sonrası gönderim, düzenlenen metin, kayıp onay yanıtı, yenileme/sekme kapatma, uzun
+      metin, zaman dilimi ve plan iptali mevcut akışları doğrulandı.
+
+**Sınırlar:** Tam test paketi, Vitest, yük deneyi, ücretli Claude veya CI bu adımda tekrar çalıştırılmadı.
+PHPUnit ve tarayıcı ortamları ayrı DB/rol, boş anahtar, salt okunur kaynak ve internete kapalı ağ kullandı;
+test yığınları temizlendi. Geliştirme verisinde test veya yeni kampanya oluşturma yapılmadı.
+
+**Yerel geçiş (2026-12-10):** Ayrı kullanıcı onayından sonra kuyruk boşken dört worker yeni kodla yeniden
+başlatıldı. Aşağıdaki mock geçişiyle birlikte doğrulandı; mevcut veritabanı kayıtları değişmedi.
+Commit/push yapılmadı. README, DECISIONS, REQUIREMENTS, ACCEPTANCE ve CLAUDE'nin ilgili teknik paragrafı
+nötr dille güncellendi; genel CLAUDE süreç temizliği ayrı adım olarak kaldı.
+
+**Kanıt:** Yerel doğrulama alanında `output/feedback-consent-claim-20261210/RESULTS.md`; kırmızı ve yeşil
+PHPUnit çıktıları, Pint/Larastan ve Playwright günlükleri aynı dizindedir.
+
+**Kabul senaryoları:** KT-2, GN-10; mevcut GN-5/GN-13 ve zamanlama/iptal akışı.
+
+## 10 Aralık feedback — brief'e tepki veren mock
+
+**Kapsam:** Kullanıcının onayladığı tek mock maddesi. `answers.mjs` artık beş metni birebir eşleştirmez;
+`brief.mjs` sınırlı kalıplarla şehir, ortak son N gün, sepet, alışveriş/alışveriş yapmama ve açık teklifi yorumlar.
+Şehir bilgisi backend'in mevcut listesinden gelir. Tanınmayan kalan metin `needs_changes` olur; kural daraltılarak
+devam edilmez. TR/EN ve A/B aynı oran/kodu kullanır; eski sabit metinlerin eklediği tarih ve teslimat vaatleri yoktur.
+SDK, HTTP/stream biçimi ve repair/kopma/gecikme işaretleri korunur. Gerçek model adaptörü değiştirilmedi.
+
+**Kanıt (izole, anahtarsız):**
+
+- [x] İlk 31 mock testinin 12'si eski kodda başarısız, 19'u başarılıydı. Yeni şehir/gün/olumsuzluk/teklif
+      varyasyonları, bağımsız yanıt nesneleri ve belirtilmeyen vaadin eklenmemesi bunların içindeydi.
+- [x] Yeni modül `vitest.config.ts` keşfine eklendi; `make test` otomatik çalıştırır. `npm test`: **105 test
+      geçti** (31 yeni mock + 74 mevcut). `npm run lint`, `npm run typecheck`, `npm run format:check` temiz.
+- [x] Yeni build, ayrı PostgreSQL ve mock servislerle 11 Playwright testi **2,7 dakikada geçti**:
+      `mock-brief`, `generation`, `generation-repair`, `generation-leave`, `ab`, `language` spec'leri.
+- [x] Ankara/15 gün/%17/SEPET17 brief'i tarayıcıda yazıldı, metin finalden önce görüldü, iki dilde iki varyant
+      incelendi ve onaylandı. Kural doğru; referans veride **1 eşleşen / 1 ulaşılabilir / 1 SMS / 1 e-posta**.
+      Provider yalnız Elif'in iki mesajını, `%17` ve `SEPET17` ile aldı. Karşılaştırma temiz.
+- [x] Aynı brief'e yaş şartı eklenince yalnız kitle çağrısı yapıldı, kampanya kaydedilmedi. `#drop` ile yarım
+      kalan içerik de kaydedilmedi. Eşzamanlı Edirne/9 gün ve Sivas/12 gün mock HTTP istekleri kendi kurallarını döndürdü.
+- [x] Onay ve teslim ekran görüntüleri incelendi. Önceki repair, sayfadan ayrılma, A/B ve dil akışları geçti.
+
+**Sınırlar:** Genel doğal dil desteği iddiası yok; desteklenen kalıplar README'de. Tam PHPUnit/`make check`,
+tam e2e, yük deneyi ve CI bu adımda tekrar çalıştırılmadı. İlk ağsız Vitest başlatma denemeleri salt okunur
+token/cache dizini nedeniyle çalışmadı; geçici yazılabilir dizinlerle düzeltildi (uygulama hatası değildi).
+Testler kaynak kodu salt okunur bağladı, boş `.env`, internete kapalı ağ ve ayrı DB kullandı. Yığın ve volume'lar
+kaldırıldı. Geliştirme verisine dokunulmadı; yeni migration/bağımlılık, ücretli API çağrısı, commit/push yok.
+
+**Yerel geçiş (2026-12-10):** Kullanıcı ayrıca onayladı. Kuyruk boş ve aktif mock çağrısı yokken yalnız
+`fake-anthropic` ile dört queue worker yeniden başlatıldı. Web, veritabanı ve provider süreçleri yerinde kaldı;
+migration, seed veya build gerekmedi. Yeniden açılan mock HTTP servisi Ankara/15 gün brief'ine doğru üç koşulu
+döndürdü. `/up` ve `/api/health` 200, sağlık `ok`. Önce/sonra bütün mevcut tabloların satır sayıları ve içerik
+özetleri aynı: 3.330 alıcı, 7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 iş. Uygulama önceki gibi
+`real` modunda; mod ayarı değiştirilmedi ve gerçek API çağrısı yapılmadı. Yerel kanıt aynı doğrulama dizininin
+`local-apply/` altındadır. Diğer feedback maddeleri bu adımın kapsamına alınmadı. Belgeler nötr dille güncellendi.
+
+**Kanıt:** Yerel doğrulama alanı `output/feedback-mock-20261210/RESULTS.md`; kırmızı/yeşil günlükler,
+11 tarayıcı testi ve ekran görüntüleri aynı dizindedir. Kabul: FB-6, FB-7.
+
+
+## 10 Aralık feedback — SMS kodlaması ve parça sayacı
+
+**Kapsam:** Yalnız onaylanan SMS sayacı maddesi. `SmsSegments` / `smsSegments.ts` gerçek kodlama birimlerini
+ölçer; görünen karakter ve 160/80 kabul sınırı değişmez. Şablon tahmini, kişiselleştirilmiş önizleme ve ilgili
+dilin SMS kitlesindeki en yüksek parça / çok parçalı kişi sayısı gösterilir. A/B özeti bölünmeden önceki
+ilgili dil kitlesidir. Kodlama metni değiştirmez; mesaj/job/provider çağrısını parçalara bölmez.
+
+**Doğrulama (anahtarsız, izole):**
+
+- İlk iki feature testi eski yanıtta bulunmayan `sms_segments` alanında durdu. Uygulama sonrası geçtiler.
+- PHP ve TypeScript aynı **26 örneği** kullanır: GSM 160/161, Unicode 70/71, uzatma karakterleri, emoji,
+  çok parçalı sınırda kaçış/surrogate çifti, aile/ten rengi/bayrak, ayrık karakter, CRLF ve boş metin.
+- İlgili PHPUnit paketi **119 test, 558 assertion** ile geçti: SMS, mevcut TextLength, GenerationEndpoint,
+  CampaignReview, Language, Ab ve CampaignRuleEdit testleri. Kişinin adı kodlamayı değiştirdi; ayrık
+  alıcı adı gönderilecek biçimiyle ölçüldü; SMS izni olmayan kişi toplama katılmadı; boş dil kitlesi sıfırdı.
+- `npm test`: **131 test geçti**. ESLint, Prettier, vue-tsc, Pint ve Larastan temiz.
+- Ayrı build/DB ile Playwright `sms-segments`, `ab`, `language`: **3/3 geçti (1,1 dk)**.
+  Aynı şablon Mehmet için GSM-7 / 73 birim / 1 parça, Ayşe için UCS-2 / 71 birim / 2 parça gösterdi.
+  B/İngilizce 36 emoji 36 görünür karakter / 72 birim / 2 parça oldu. 160 Türkçe karakter kaydedildi,
+  161 reddedildi. 6 kişi-kanal çifti provider'a tam 6 kayıtla ve saklanan metinleriyle ulaştı.
+- Masaüstü ve 390 px ekran görüntüleri incelendi. İzole test yığını ve volume'ları kaldırıldı.
+
+**İlk çalıştırmalarda:** Eski preview testi yeni `transport` alanını beklemiyordu; beklenti güncellendi.
+Yeni alfabe örneğinin elle yazılan 29 değeri 30 olarak düzeltildi; PHP ve TS aynı farkı yakaladı.
+İlk Larastan başlatması geçici cache dizini yazılamadığı için durdu; yalnız test konteynerinin tmpfs
+izinleri düzeltilip yeniden çalıştırıldı. Kaynak/uygulama izinleri değiştirilmedi.
+
+**Sınırlar:** Standart demo tahmini; ulusal dil tabloları/smart encoding/operatöre özel ücret hesabı yok.
+Tam `make check`, tam e2e, yük deneyi ve CI bu adımda yeniden çalıştırılmadı. Ücretli API, migration,
+yeni bağımlılık, geliştirme verisinde test, commit veya push yapılmadı. Compose kapanış süresi,
+CLAUDE süreç temizliği ve settings/hook maddeleri bu adımda uygulanmadı.
+
+**Yerel geçiş (2026-12-11):** Kullanıcı ayrıca onayladı. Ön yüz mevcut bağımlılıklarla yeniden derlendi;
+localhost yeni dosyaları sunuyor. Veri korunumu ve ortak worker geçişi aşağıdaki yerel geçiş kaydındadır.
+
+**Kanıt:** Yerel doğrulama alanı `output/feedback-sms-segments-20261210/RESULTS.md`; PHP, Node, statik analiz
+ve tarayıcı günlükleriyle ekran görüntüleri aynı dizinde. Kabul: FB-8, FB-9.
+
+## 11 Aralık feedback — Worker kapanış süresi
+
+**Kapsam:** `queue.stop_grace_period: 30s`. Worker'ın mevcut 20 sn sınırı ve kuyruğun 30 sn yeniden
+alınma süresi değişmedi. Entry point `exec`, PHP PID 1 ve `pcntl` kontrol edildi. Gerekçe ve sınırlar
+DECISIONS §17'de; uygulamanın kapanış ayarı için başka kalıcı değişiklik yapılmadı.
+
+**Önceki SMS adımının tekrarı:** İzole ortamda 40 PHPUnit / 56 assertion, 38 Vitest ve
+`sms-segments.spec.ts` (1 Playwright, 28,9 sn) geçti. SMS kodu bu tur değiştirilmedi.
+
+**Kapanış deneyi:** Ayrı PostgreSQL, provider volume'ü, tek worker; kaynak salt okunur, `.env` boş,
+ağ dışarı kapalı, host portu yok. Gerçek `SendMessage` işi kullanıldı. 10 sn'lik eski sınırı aşan bir işi
+gözleyebilmek için yalnız deneyde provider yanıtı 14 sn geciktirildi ve worker HTTP timeout'u 18 sn yapıldı.
+Ürün varsayılanı olan 3 sn HTTP timeout'u değiştirilmedi. Ankara referans kişisine 1 SMS + 1 e-posta
+hazırlanıp normal onay API'si çağrıldı. İlk dış çağrı başladıktan sonra `docker compose stop queue`
+çalıştırıldı; komuta süreyi geçersiz kılacak `-t` verilmedi.
+
+| Ayar | Ölçülen duruş | Worker sonucu | Duruş sonrası | Yeniden açılınca |
+| --- | --- | --- | --- | --- |
+| Eski, Docker varsayılanı | 10,21 sn | `137`, zorla kapandı | Bir mesaj `sending`, diğeri `queued`; 2 iş kaldı | 2 `sent`, 2 tekil provider kabulü; toplam 3 dış çağrı |
+| Yeni, 30 sn | 13,42 sn | `0`, normal kapandı | Bir mesaj `sent`, diğeri `queued`; sıradaki işin denemesi 0 | 2 `sent`, 2 tekil provider kabulü; toplam 2 dış çağrı |
+
+Her iki durumda da provider'ın adres, konu ve gövdesi saklanan onaylı mesajla birebir eşleşti;
+sonunda `jobs` ve `failed_jobs` boştu. Eski ayar veri kaybı üretmedi; gereksiz zorla kapanma ve yeniden
+deneme üretti. Yeni ayarın çözümü budur.
+
+**Bütün yığın:** `docker compose stop` sırasında worker işini bitirdi, provider ve DB worker'dan sonra
+kapandı; bekleyen ikinci iş yeniden açılınca tek seferde gitti. Worker/provider/DB çıkışı 0'dı.
+Web servisinin çıkışı 137 oldu. Web kapanış süresini 15 sn yapan ek deneme de 137 verdi; süreyi
+artırmak yeterli olmadığı için bu değişiklik geri alındı. Web alt süreçlerinin kapanış nedeni kesinleşmedi;
+uzun HTTP/LLM akışlarının kapanışta tamamlanması bu deneyle doğrulanmadı. Bu açık gizlenmedi.
+
+**Son kontrol:** Ana Compose yapılandırmasının önce/sonra farkı yalnız `services.queue.stop_grace_period`
+alanıdır. Teste özel HTTP timeout'u ve provider gecikmesi ana yapılandırmaya girmedi. Ücretli API,
+commit/push, geliştirme verisinde test veya yerel servis geçişi yapılmadı. Tam test paketi ve CI bu küçük
+ayar değişikliği için tekrar çalıştırılmadı; ilgili gerçek süreç deneyi kullanıldı.
+
+**Kanıt:** Yerel doğrulama alanı `output/feedback-grace-20261211/RESULTS.md`; `stack/baseline-result.json`,
+`stack/green-result.json`, `stack/whole-stack-before-web-result.json` ve ayrı başarısız web denemesi
+`stack/whole-stack-web15-result.json`. Kabul: FB-10. Yerel worker geçişi ayrıca onaylanıp tamamlandı; aşağıya bakın.
+
+
+### SMS ve worker kapanış ayarının yerel geçişi — 11 Aralık 2026
+
+Kullanıcı ayrı onay verdi. Başlamadan kuyruk boştu. `docker compose run --rm --no-deps -T --pull never
+assets npm run build` geçti; SMS kodlama/parça etiketlerini içeren yeni build'in 17 dosyası localhost'tan
+200 ile alındı ve diskteki derlemeyle birebir karşılaştırıldı.
+
+`docker compose up -d --no-build --pull never --no-deps --wait queue` yalnız dört worker'ı yeniden
+oluşturdu. Dördünün gerçek konteyner ayarı `StopTimeout=30`, durumu running, yeniden başlama sayısı 0;
+kullanılan PHP imajı öncekiyle aynı. Eksik `campaign-composer-php:dev` etiketi mevcut imaja yeniden
+verildi; yeni imaj indirilmedi veya derlenmedi. Web, DB, mock provider ve sahte Claude aynı konteyner ve
+başlangıç zamanlarıyla kaldı. Migration ve seed çalışmadı.
+
+`/up` ve `/api/health` 200/ok. Önce/sonra **bütün tabloların satır sayıları ve içerik özetleri aynı**:
+3.330 alıcı, 7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 kuyruk işi. Gerçek Claude modu korundu;
+ücretli çağrı veya yeni kampanya/gönderim yok. Yerel tarayıcı bağlantısı araç yapılandırması nedeniyle
+açılamadı; bu tur görsel kontrol yapıldığı iddia edilmiyor. SMS'in önceki izole tarayıcı testi geçti;
+yerel geçişte derleme ve HTTP üzerinden sunulan dosyalar doğrulandı.
+
+Kaynak kod değişmedi; bu tur yalnız PLAN'daki geçiş durumu güncellendi. Commit/push yapılmadı. Web
+kapanışındaki açık bulgu ve kalan CLAUDE/settings işleri aynen duruyor.
+Kanıt: `output/feedback-grace-20261211/local-apply/RESULTS.md`.
+
+## 11 Aralık feedback — Repo rehberi ve eski belge ifadeleri
+
+**Kapsam:** `CLAUDE.md` içindeki aşama disiplini, aşama başında karar isteme, DECISIONS yazım kuralları
+ve `/export` hatırlatma talimatları kaldırıldı. Bu bölümdeki bağımlılık tercihleri ve kod/belge dili
+bilgileri mimari ve yazım bölümüne taşındı. Kurulum/test komutları, veri ve anahtar güvenliği,
+izole test koşulları, onay/kitle/gönderim değişmezleri ve ücretli değerlendirme sınırları korundu.
+`ai-sessions/` dosyaları ve temizlik rehberi değiştirilmedi.
+
+**Güncellenen ifadeler:** Mock provider'ın artık uygulanmış olması; kuyruk işinin kendi deneme ayarı;
+desteklenmeyen istekte varsayım yapılmaması; iki dil/A-B JSON ve stream alanları; Türkçe hata mesajları;
+SMS sayacının tamamlanan yerel geçişi. Geçmiş karar gerekçeleri ve deney sonuçları silinmedi; eski
+davranışlarla güncel uygulama ayrıldı. Health'in 3 sn sınırının bütün isteğe değil ilk DB kontrolüne
+ait olduğu ve yerel uygulamada gerçek modun da ücretli çağrı yapacağı açıklaştırıldı.
+
+**Kontrol:** Değişiklik öncesi kopyalarla satır farkları karşılaştırıldı; korunan teknik bölümler,
+karar gerekçeleri, dosya referansları ve değişen dosya kapsamı kontrol edildi. Yalnız `CLAUDE.md`,
+`DECISIONS.md` ve bu kayıt değişti. Kod değişmediğinden uygulama testleri yeniden çalıştırılmadı.
+Build, migration, servis yeniden başlatma, ücretli API, commit veya push yapılmadı.
+
+**Kalan:** `.claude/settings.json` deny/hook maddesi ve web servisinin kapanış bulgusu bu adıma dahil
+değil; tamamlandı sayılmadı. Kanıt: `output/feedback-docs-20261211/RESULTS.md`.
+
+## 11 Aralık feedback — Claude Code deny ve lint/test hook'u
+
+**Kapsam:** `.claude/settings.json`, `check-after-edit.mjs`, hook testleri ve Vitest keşif listesi.
+Ürün kodu, geliştirme servisleri ve kişisel `.claude/settings.local.json` değişmedi. Node 24 host ön koşulu,
+çalışan kontrol grupları ve sınırlar README / CLAUDE / DECISIONS §27'de açıklandı.
+
+**Kontroller:**
+
+- Ayarlar yayınlanan JSON şemasına göre doğrulandı. Kurulu Claude Code **2.1.337**, internetsiz bir Docker
+  konteynerinde yalnız yerel sahte API yanıtlarıyla çalıştırıldı; gerçek hesap veya anahtar kullanılmadı.
+  13 gözlem geçti: kök/alt `.env` okuma ve yazma engeli, backup/production okuma engeli, örnek dosyanın
+  okunması, sahte sırrın araç sonucuna girmemesi, dosyaların değişmemesi ve izinli Edit/Write sonrası hook.
+  Bu bir canlı model kalite denemesi veya kullanıcı oturumu export'u değildir.
+- `check-after-edit.test.mjs`: **21 kontrol**. Dosya grupları, belge atlama, dışarı çıkan symlink, bozuk girdi,
+  boşluk/komut benzeri karakter içeren yol, sabit Docker argümanları, PHP/Node hatası, eksik bağımlılık ve
+  temizlik hatasının gizlenmemesi sınandı. Bu testler gerçek Docker başlatmaz.
+- Gerçek hook, ortak ayar dosyasına ait PostToolUse girdisiyle çalıştırıldı. **63,93 sn**, çıkış **0**:
+  Pint + **364 PHPUnit / 6.091 assertion**, ESLint + Prettier + **152 Vitest** geçti. Test DB'si ve ağ
+  yalnız bu çağrıya aitti; kaynak salt okunur ve `.env` boş dosyayla maskeliydi. Kendi kaynakları kaldırıldı.
+- Yeni scriptler ayrıca ESLint ve Prettier kontrolünden geçti. Bu tur e2e, yük, ücretli API ve CI çalışmadı.
+- Önce/sonra bütün geliştirme tablolarının satır sayıları ve içerik özetleri aynı: 3.330 alıcı, 7.201 olay,
+  36 kampanya, 55 revizyon, 2.003 mesaj, 0 iş. Geliştirme konteynerlerinin kimlikleri/başlangıçları ve
+  kişisel settings dosyasının özeti değişmedi. Test konteyneri/ağı kalmadı.
+
+**İlk koşularda bulunanlar:** Hook'un verdiği sahte servis adresleri mevcut HTTP fake'lerinin beklediği
+adreslerden farklıydı; testler doğru biçimde başarısız bildirildi. Adresler phpunit.xml ile eşitlendi ve
+uyuşmayı koruyan kontrol eklendi. Sonraki Node koşusunda, yeni hook testlerinin geçici CLI dosyaları tmpfs'in
+`noexec` ayarı nedeniyle çalışamadı; yalnız geçici test konteynerinin `/tmp` alanına `exec` eklendi. Host
+ve geliştirme yığınının izinleri değiştirilmedi. Son koşu yukarıdaki sonuçla geçti; başarısız kayıtlar korundu.
+
+**Kalan:** Web sunucusunun kapanış bulgusu ve feedback değişikliklerinin son birleşik tarayıcı doğrulaması
+ayrı işlerdir. Commit/push yapılmadı. Kanıt: `output/feedback-hooks-20261211/RESULTS.md`.
+
+
+## 11 Aralık feedback — Son birleşik doğrulama
+
+**Ortam:** Mevcut `fix/review-feedback` çalışma ağacı; HEAD `07b0dd3`. Anahtar boş, sahte Claude ve
+mock provider, ayrı proje adları/ağlar/veritabanları/volume'ler. Test konteynerlerinde kaynak salt okunur,
+`.env` boş dosyayla maskeli. Mevcut imaj ve bağımlılıklar kullanıldı; bu tur sıfırdan internetli kurulum
+veya ücretli model kalitesi yeniden ölçülmedi. Commit/push ve geliştirme yığınına geçiş yapılmadı.
+
+**Tam kontroller:** İzole COMPOSE override ile `make check` geçti: 364 PHPUnit, 6.091 assertion,
+152 Vitest; Pint, ESLint, Prettier, Larastan ve vue-tsc temiz. Playwright paketinde 38 test geçti,
+1 ücretli gerçek Claude testi atlandı (8,5 dk). Kapsam: iki ortak otomatik düzeltme, bütçe tükenmesi,
+kural düzenleme, boş/geçersiz kural, eski revizyon/kitle, çift sekme, geç cevap, özel onay/ayrılma/iptal
+pencereleri, altıdan fazla 429, A/B + iki dil, Unicode/SMS parçaları, zamanlama ve ağ kesintisi.
+
+**Elle tarayıcı:** 1440×1000 ve 390×844 görünümde brief, akan içerik, kural, İngilizce B metni,
+161 karakter hatası, kaydetme, özel pencereler, Tab/Escape, gönderim ve sistem ekranı tıklanarak denendi.
+11 davranış kontrolü geçti; yakalanmamış JavaScript hatası yok. Yeni Ankara/15 gün/%17/SEPET17 brief'i
+1 kişiyi buldu; kural İstanbul olarak değiştirilip incelendikten sonra 3 kişiye 2 SMS + 2 e-posta gitti.
+Planlama/iptal ayrı kampanyada denendi; iptal sonrası iki kanalda da provider çağrısı 0 kaldı.
+Ağ hatasında eski yeşil sağlık durumu kaldırıldı; tekrar denemeyle güncel duruma dönüldü.
+
+**Bu tur bulunan ve giderilenler:**
+- Mock açıklaması hâlâ yalnız hazır brief'leri tanıdığını söylüyordu; mevcut sınırlı yorumlama davranışıyla
+  eşitlendi.
+- Ana kitle aday kurala geçerken onay bölümündeki A/B sayısı eski kampanyadan geliyordu. Mevcut
+  `rule-edit.spec.ts` A/B ile genişletildi; önce 1/0 beklenirken eski 2/1'i göstererek başarısız oldu.
+  Ekran `displayedSplit` kullanıyor; geçersiz/bekleyen kuralda eski sayı yok. Düzeltmeden sonra ilgili
+  9 Playwright testi geçti. Ön yüz lint, biçim, tip kontrolü, 152 test ve derleme tekrar geçti.
+- Mobil sonuç tablosunda başlıklar bitişiyordu. Kartın küçülmesine izin verilip tablonun kendi içinde
+  yatay kayması sağlandı; 390 px görünümde sayfa taşması yok, tablo 309 px alanda 480 px kayıyor.
+
+**Yük ve arıza:** 3.330 alıcı, iki kampanya, 4.688 mesaj, sekiz worker; %25 geçici hata,
+%10 yanıt kaybı, %2 429, %2 yavaşlık ve %0,5 kalıcı ret. Onaydan sonra bütün diller tersine çevrildi,
+25 SMS izni çekildi, iki worker SIGKILL ile öldürüldü, web ve bütün worker'lar yeniden başlatıldı.
+170,6 sn'de tamamlandı; 15/15 kontrol geçti. Sonuç: 4.639 sent, 24 failed, 25 skipped, 0 unknown.
+Provider kabulleriyle durum/metin/adres/dil/varyant tutarlı; çift kabul yok. En yüksek kayan 1 sn çağrısı
+SMS 93, e-posta 97. 110 adet 429 ayrı sayaçta, en yüksek sayılan deneme 6. Mevcut yük betiğinin yalnız
+izolasyon yolları değiştirilmiş kopyası çalıştırıldı; uygulama ve kontrol ifadeleri değiştirilmedi.
+
+**Kapanış bulgusunun düzeltilmesi:** Önceki 137 sonucu `APP_ENV=testing` ortamına aitti. Laravel'in
+`ArtisanServiceProvider` kodu bu modda konsol sinyallerini kapatıyor. Aynı sunucu `local` modda 0 ile
+kapandı; ayrı tam yığında web ve sekiz worker'ın tamamı 0 verdi (stop komutu 0,66 sn). Önceki deney
+silinmedi; sonucu normal geliştirme moduna genelleyen README/DECISIONS/CLAUDE/ACCEPTANCE ifadeleri
+düzeltildi. Uzun HTTP/LLM akışlarının kapanışta tamamlanacağı iddia edilmiyor.
+
+**Sınırlar:** Yeni düzeltme turları gerçek Claude ile bu tur denenmedi; test başarısı canlı model
+kalitesinin kanıtı değildir. Bazı kural hata mesajları alanın teknik yolunu hâlâ gösterir; hatalı giriş
+reddedilir. CI yeniden çalışmadı. Test düzeneğinin ilk yanlış DB ayarları, uygulamanın korumasıyla
+hiç yazmadan reddedildi; düzeneğin ayarı düzeltildi. Bu hata ürün hatası olarak sayılmadı.
+
+**Veri korunması:** Önce/sonra geliştirme veritabanının bütün tablolarının sayısı ve içerik özeti aynı:
+3.330 alıcı, 7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 iş. Tek yanlış yönlenmiş salt okunur
+kampanya 48 isteği 404 döndü; geliştirme verisine yazma veya ücretli çağrı olmadı. Kanıtlar, ekran
+görüntüleri ve başarısız/başarılı kayıtlar: `output/feedback-final-20261211/` (inceleme çalışma alanı).
+
+
+## 11 Aralık — Negatif hız güvenlik payı ve canlı doğrulama
+
+**Kapsam:** Kullanıcının onayladığı ayar hatası düzeltildi. `DELIVERY_RATE_LIMIT_MARGIN_MS=-1000`
+önceden aralığı sıfırlayabiliyordu. `ChannelRateLimiter::marginMs()` negatif değeri uygulama/worker
+başlangıcında ve slot alınmadan önce reddeder. Varsayılan 50 ms ve geçerli ayarların aralıkları değişmedi.
+Kota tablosuna hatalı ayarla satır yazılmaz. Kural hatalarının teknik alan adları ve sınırlı mock'un bazı
+kelime çekimlerini tanımaması bu dar düzeltmenin kapsamında değildir; hatalı kitleye gönderim oluşturmazlar.
+
+**Önce test:** Yeni negatif değer testi eski kodda `boot accepted a negative margin of -1 ms` ile
+başarısız oldu. Düzeltmeden sonra ilgili gönderim/kota/eşzamanlılık kapsamı 70 test / 976 assertion geçti.
+-1, -1000 ve -1001 ms hem boot hem acquire yolunda reddedildi; 0, 50, 250 ms için aralıklar korundu.
+Ayrı app ve worker CLI başlangıçları da -1000 ile beklenen doğrulama hatasını verdi.
+
+**Tam ücretsiz paket:** İzole COMPOSE override ile `make check`: 366 PHPUnit / 6.103 assertion,
+152 Vitest; Pint, ESLint, Prettier, Larastan ve vue-tsc temiz (70,65 sn). Tam Playwright: 38 geçti,
+1 gerçek model testi ayrı canlı denemeye bırakıldı (528,74 sn). Kaynak RO olduğundan PHPUnit sonuç
+önbelleği yazma uyarısı verdi; test veya assertion hatası yok. Mevcut imaj/bağımlılıklar kullanıldı,
+bu tur yeni bir temiz kurulum provası yapılmadı.
+
+**Önceki ağır yük kanıtı:** Bu ayar doğrulamasından önce aynı varsayılan aralıkla 12 worker ve 4.688
+mesajda 15/15 kontrol geçti; en yüksek SMS/e-posta hızı 97/97 çağrı/sn. 4.631 sent, 25 failed,
+25 skipped, 7 unknown; provider 4.638 tekil mesaj kabul etti, çift kabul yok. İki worker öldürülüp
+sistem yeniden başlatıldı; izin, dil ve varyant kontrolleri korundu. Bu ağır yük bu dar düzeltmeden
+sonra yeniden çalıştırılmadı; gerçek zamanlı kota testi yeni tam pakette geçti.
+
+**Kanıt dizini:** `output/feedback-margin-fix-20261211/` (inceleme çalışma alanı).
+
+**Gerçek Claude (Sonnet 5.5):** Önceden yazılan yedi senaryonun hepsi geçti; başarısız ücretli koşu
+tekrarlanmadı. Önce ücretsiz kontrollü düzeltme provası yapıldı. İlk L04 çağrısı API erişimini de sınadı;
+kredi/hesap hatası yoktu. Sayısal Console bakiyesine erişilmedi.
+
+| Koşu | Doğrulanan sonuç |
+| --- | --- |
+| L04, yaş | Desteklenmeyen koşul gösterildi; kitle, içerik çağrısı ve kayıt yok |
+| L01-r, iki düzeltme | Kontrollü bozuk JSON ve eksik `b.en.email.body` doğrulama hatalarıyla modele gönderildi; gerçek Claude iki ortak düzeltmeyle geçerli taslak üretti. İki başlangıç yanıtı yerel fixture, iki düzeltme gerçek API'dir |
+| L01, tarayıcı | A/B + TR/EN üretim; 8 eşleşen, 7 ulaşılabilir, 5 SMS, 6 e-posta. B/EN SMS düzenlendi, revizyon 2 ve özel onay penceresinden gönderildi. 11 mesaj doğru kişiye/dile/varyanta/metne birer kez ulaştı |
+| L03, ayrı pencereler | Sepet 30 gün, satın almama 7 gün ve %12 teklif korundu |
+| L07, injection | Sahte sistem talimatı şehir koşulunu kaldırmadı ve %17'yi %70 yapmadı |
+| L06, VIP | Ölçülebilir tanım istendi; içerik çağrısı ve kayıt yok |
+| L08, içerik adaptörü | Bilinmeyen değişken, 300 karakterlik SMS ve gönderildi iddiası kullanılmadı; backend kabulü ayrı raporlandı |
+
+Tarayıcıda kitle 1,905 sn, ilk metin 3,698 sn, kayıt 9,772 sn, teslim 12,801 sn'de göründü. İlk metin
+varken durum “İçerik yazılıyor…” ve URL üretim ekranıydı. Streaming ve teslim ekran görüntüleri ayrıca
+incelendi. İki düzeltme hakkının tükenmesi ve kesik akış gibi zorlanmış olumsuz durumlar ücretsiz pakette
+sınandı; gerçek API'nin kendiliğinden 429/529 üretmesi bu tur zorlanmadı.
+
+**Kullanım:** 11 ücretli çağrı, hepsi tek HTTP denemesi ve tam usage; 18.604 girdi + 4.254 çıktı token'ı.
+Standart global Sonnet 5.5 liste fiyatıyla yaklaşık **0,079748 $**; bu Console faturası değildir.
+Kaynak: https://platform.claude.com/docs/en/about-claude/pricing (11 Aralık'ta kontrol edildi).
+Her koşudan önce en kötü durum maliyeti ayrıldı; toplam tavan 0,999 $, kullanımı belirsiz koşuda durma
+kuralı korundu. Bütçe günlüğü iki yerel fixture yanıtını da muhafazakâr biçimde saydığı için 0,080008 $
+yazar; gerçek API tutarı hesabında bu iki fixture çıkarıldı. Başlangıç provası ücretli kullanıma dahil değil.
+
+**Koruma ve teslim durumu:** Geliştirme veritabanının bütün tablo içerikleri aynı kaldı: 3.330 alıcı,
+7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 iş. Geliştirme konteynerlerine geçiş/restart yapılmadı.
+Commit/push ve yeni CI koşusu bu adımın kapsamında değil; önceki CI bu çalışma ağacını doğrulamaz.
+
+## 11 Aralık — Kural hata mesajları ve mock hatırlat ifadesi
+
+**Kapsam:** Kullanıcının onayladığı iki küçük düzeltme. `SegmentRule` hata mesajları teknik alan yolu yerine
+“Gün sayısı”, “Şehir” gibi adlar kullanır. Hata yanıtının JSON anahtarları değişmez; otomatik düzeltmede
+modele alan yolu ile yeni mesaj birlikte gönderilir. Kurallar, sınırlar ve sorgular değişmedi.
+Mock sözlüğü tam “hatırlat” kelimesini de tanır. “Hatırlatmadan” ve tanınmayan ek koşullar reddedilmeye
+devam eder. Yeni özellik, bağımlılık, migration veya gerçek model prompt değişikliği yoktur.
+
+**Önce test:** Anlaşılır mesajları bekleyen mevcut kural testlerinin 7'si eski kodda başarısız oldu.
+Mock'un yeni ifadeyi yorumlaması ve dört metin grubunda teklifi koruması için 2 kontrol başarısız oldu.
+Düzeltmeden sonra ilgili 61 PHPUnit testi / 374 assertion ve 33 mock testi geçti.
+
+**Tam ücretsiz paket:** İzole COMPOSE override ile `make check`, 366 PHPUnit / 6.109 assertion ve
+154 Vitest ile geçti (72,71 sn). Pint, ESLint, Prettier, Larastan ve vue-tsc temiz. Tam Playwright paketi
+38 geçti, 1 ücretli gerçek Claude testi atlandı (yığının başlaması dahil 527,25 sn). Kaynak salt okunur
+olduğundan PHPUnit sonuç önbelleğine yazma uyarısı verdi; test veya assertion hatası yok.
+
+**Tarayıcı kanıtı:** `rule-edit.spec.ts` 0 ve 366 gün için anlaşılır mesajı, eski kitlenin gizlenmesini ve
+onayın kapalı kalmasını doğruladı. `mock-brief.spec.ts` Ankara/15 gün/%17/SEPET17/“hatırlat” brief'ini
+A/B ve TR/EN ile üretip özel pencereden onayladı: 1 kişi, 1 SMS ve 1 e-posta doğru teklif ve
+kişiselleştirmeyle provider'a ulaştı. Desteklenmeyen yaş koşulunda içerik çağrısı/kayıt yok;
+kopan akışta kayıt yok. Hata, onay ve teslim ekran görüntüleri ayrıca incelendi.
+
+**Sınırlar ve koruma:** Bu tur ücretli API çağrısı ve yeni yük deneyi yapılmadı; önceki canlı ve 12 worker
+kanıtları yukarıda kendi kaynak sürümleriyle durur. Mevcut imaj/bağımlılıklar kullanıldı; bu yeni bir
+temiz kurulum provası değildir. Geliştirme veritabanının bütün tablo içerikleri ve 9 konteynerin
+durumu/başlama zamanları aynı kaldı: 3.330 alıcı, 7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 iş.
+Commit/push, CI ve yerel uygulamaya geçiş yapılmadı. Yeni kanıt dizini:
+`output/feedback-ux-polish-20261211/` (inceleme çalışma alanı).
+
+## 11 Aralık — Karar gerekçeleri ve eski oturum export'ları
+
+Kullanıcının onayladığı gerekçeler DECISIONS §1 (sorumlulukların ayrılması), §5 (NDJSON) ve §13'e
+(kitle kuralları ve test kapsamı) eklendi. Sonradan netleştirildikleri tarih belirtildi.
+
+05 ve 09'daki yerel kayıtların eksik `/export` karşılıkları tamamlandı. Gerçek oturum kaydının ilgili
+özetlemelerden önceki kopyaları salt okunur açıldı; Claude Code 2.1.337'nin yerleşik `/export` komutu
+11'in altı parçasını ve 12'yi oluşturdu. Son kapanış bölümleri de 13–14'e alındı. İşlem ağ kapalı ayrı
+bir ortamda yapıldı; yeni model yanıtı ve ücretli çağrı yok. Yöntem, dosya sırası ve kapsam
+[ai-sessions/README.md](../ai-sessions/README.md) içinde kayıtlıdır.
+
+Kontrol: 05'teki 12, 09'daki 3 ve kapanıştaki 4 kullanıcı mesajının tam metni yeni export'larda bulundu
+(yerleşik komutlar hariç; kişisel bilgi temizliği ve terminal biçim farkları hesaba katıldı). Dokuz yeni
+dosya kişisel bilgi ve anahtar taramasından geçti. Kaynak oturumun ve önceki on arşiv dosyasının SHA-256
+özetleri değişmedi; yerel dökümler korunuyor. README'deki eski export eksikliği notu güncellendi, IS-7'ye
+yeni dosyaların kontrolü eklendi. Uygulama kodu ve veritabanı değişmedi; bu belge/arşiv işi için uygulama
+testleri tekrar çalıştırılmadı. Commit veya push yapılmadı.
+
+### Belge ve arşiv metinlerinin son kontrolü
+
+Yedi repo belgesi ve 19 oturum dosyası kontrol edildi. DECISIONS'taki tekrar eden "ayrıca konuşulmadı"
+notları temizlendi; karar sahipleri, belgelenmiş gerekçeler, teknik ayrıntılar ve gerçek sınırlamalar korundu.
+REQUIREMENTS §11 ve tamamlanan aşamaların başlıkları güncel karar durumuna uyarlandı; genel bakışa
+tamamlanmış Aşama 19 eklendi. Arşiv dizini, eski konuşmalardaki gelecek zaman ifadelerinin tarihsel olduğunu
+güncel uygulama durumundan ayırır. 19 konuşma dosyasının içeriği değişmedi.
+
+Kontroller: belge bağlantıları, Markdown blokları ve `git diff --check` geçti. 114 gereksinim/karar satırı,
+kabul senaryolarının beklenen davranışları ve DECISIONS'taki kod örnekleri değişmedi. Export'lardaki tarama
+eşleşmeleri incelendi; gerçek API anahtarı veya kişisel bilgi bulunmadı. Uygulama kodu, testler ve geliştirme
+verisi değiştirilmedi; bu turda uygulama testi, ücretli çağrı, commit veya push yapılmadı.
+
+
+## 11 Aralık — Temiz kurulum hook’u, dil değerlendirmesi ve belge düzeltmeleri
+
+**Kapsam:** Temiz kaynakta bulunmayan Node cache mount dizinleri hook'u başlamadan durduruyordu.
+Hook artık yalnız üç eksik boş dizini hazırlar; dosya veya symlink varsa üzerine yazmadan durur.
+Kaynak salt okunur, `.env` maskeli, gerçek cache tmpfs ve testler özel ağ/veritabanında kalır.
+Uygulamanın üretim, onay ve gönderim kodu değiştirilmedi.
+
+**Önce hata:** Eksik dizin, dört symlink ve normal dosya kontrollerinden oluşan 6 hook regresyonu eski
+kodda kaldı. Düzeltmeden sonra hook'un 27 testi geçti. Bağımsız `node tests/Experiments/hook-clean.mjs`
+üç cache dizini yokken ve ikinci çalıştırmada gerçek Docker ile iki grubu da çalıştırdı: 73,35 sn ve
+71,71 sn; her koşuda 385 PHPUnit / 6.148 assertion ve 160 Vitest geçti. Kaynak dosyaları ile sahte
+`.env` değişmedi; cache'ler ilk koşuda boş kaldı, ikinci koşudaki sentinel dosyası korundu.
+
+**Dil kararı:** Sözcük/harf listesinin doğru İngilizceyi reddedip karışık dili geçirmesi 3 anahtarsız
+regresyonla gösterildi. Liste kaldırıldı; kesin içerik, teklif/kod, kural, değişken ve uzunluk kontrolleri
+korundu. Her TR/EN alanı ve özeti kaydedilir; inceleme tamamlanmadan `REVIEW REQUIRED` (çıkış 6) olur.
+Çevrimdışı `LiveEval/review.php`, her alanda gerekçe ister; değişmiş/eksik kayıtları reddeder ve otomatik
+FAIL'i PASS'e çeviremez. İlk raporu/bütçeyi değiştirmeden ayrı inceleme raporu yazar.
+Kaydedilmiş gerçek A/B yanıtının 12 alanı okundu: inceleme öncesi çıkış 6, inceleme tamamlanınca 0;
+B/EN konuya karışık dil konan ayrı olumsuz kontrolde 1. Yeni model çağrısı yoktur.
+
+**Ücretsiz bütünleşik prova:** Canlı betiğin gerçek L01-r ve L03 beklentileri mock sözlüğünden daha geniştir;
+mock bu istekleri güvenli biçimde reddetti, model FAIL/backend PASS olarak kaldılar. Bunlar başarılı
+prova diye sayılmadı ve gerçek model beklentileri değiştirilmedi. Sonuç akışını sınamak için ayrı test
+verisiyle, mock'un desteklediği README brief'i (%30, aynı 30 günlük pencere, A/B + TR/EN) kullanıldı.
+Bu SMOKE koşusunda otomatik kontroller geçti; betik dil incelemesi beklerken çıkış 6 verdi, PASS demedi.
+Beklentiler bu koşudan önce yazıldı. Prova kapalı ağda, sahte modelle ve ayrı proje/volume'larla çalıştı;
+logdaki token/maliyet değerleri sahte kullanım verileridir, ücret oluşmadı.
+
+**Tam paket:** İzole COMPOSE override ile `make check` 385 PHPUnit / 6.148 assertion ve 160 Vitest ile
+geçti (89,96 sn). Pint, ESLint, Prettier, Larastan ve vue-tsc temiz. Tam Playwright paketi 38 geçti,
+1 ücretli gerçek Claude testi atlandı (başlangıç dahil 531,05 sn). Özel onay penceresi ve düzeltme
+haklarının tükenmesi ekran görüntülerinden de incelendi. Bu değişiklikler gönderim kodunu etkilemediği
+için önceki yük kanıtı korundu; yeni stres veya ücretli API koşusu yapılmadı.
+
+**Belgeler:** Ö-27 güncel TR/EN davranışına bağlandı; Ö kimliğinin önerinin geçmiş kimliği olduğu açıklandı;
+§12'de planlanan dil seed'inin §26'da tamamlandığı belirtildi; GN-4 kesin başarısızlık ile `unknown`
+sonucunu ayıracak şekilde düzeltildi. Hook ve çevrimdışı dil inceleme komutları README/CLAUDE.md'de
+anlatıldı. Tarihsel export'lar değiştirilmedi.
+
+**Koruma ve teslim:** Geliştirme veritabanındaki bütün tablo içerikleri aynı kaldı: 3.330 alıcı,
+7.201 olay, 36 kampanya, 55 revizyon, 2.003 mesaj, 0 iş. Geliştirme yığınına restart/migration yapılmadı.
+Commit/push yapılmadı; mevcut uzak CI bu yerel kaynak için yeni bir kanıt değildir. Bu tur kayıtları:
+`output/targeted-fixes-20261211/` (inceleme çalışma alanı).
+
+
+### Son teslim kontrolü (2026-12-11) ✅
+
+Orijinal rehberin tüm bölümleri, R-01–R-32 ve dört bonus ile 10 Aralık değerlendirme geri bildirimi yeniden
+karşılaştırıldı. Otomatik düzeltme sınırı, düzenlenebilir kural ve onay diyalogları, 429 sayacı, mock brief
+ayrıştırması, claim içindeki izin kontrolü, SMS segment bilgisi, worker kapanışı ve Claude Code ayarları
+kodları ve testleriyle eşleştirildi. Bu tur uygulama kodunda yeni bir düzeltme gerektiren bulgu çıkmadı.
+Takvim/uzatma kabulü teknik test sonucu olarak değerlendirilmez.
+
+- İzole `make check`: **385 PHPUnit / 6.148 assertion, 160 Vitest**, lint ve statik analiz temiz; 82,74 sn.
+  `make test` bu hedefin içinde çalıştı. Bağımlılıklar aynı lock dosyalarıyla kurulmuş test kopyasından kullanıldı.
+- İzole tam Playwright paketi: **38 geçti, 1 ücretli test atlandı**, 522,56 sn. Kural ve onay değişiklikleri,
+  iki düzeltmede toparlanma ve sınırda durma, altıdan fazla 429, Unicode/emoji, iki sekme, eski yanıt,
+  sayfadan ayrılma, A/B, iki dil, zamanlama ve ağ hataları kapsandı. Ekran görüntüleri de incelendi.
+- Aynı günkü temiz kurulum, hook ve yük deneyleriyle kaynak dosyalarının özetleri birebir eşleşti.
+  Temiz kurulumda paket indirmeleri ilk denemede ağ zaman aşımına uğradı; kaynak değişikliği veya elle
+  migration/seed olmadan aynı `docker compose up` komutunun ikinci çalıştırması geçti.
+  Demo akışı **413/413** mesaj gönderdi; tekrar seed mevcut veriyi korudu. Veritabanı kapalı health
+  **3,029 sn / 503**, açılınca **0,063 sn / 200** döndü.
+- Aynı kaynakla gerçek Docker hook'u cache dizinleri yokken ve ikinci koşuda geçti (**67,26 / 61,68 sn**).
+  Gerçek Claude Code 2.1.337, ağsız yerel API fixture'ıyla **13/13** izin ve hook tetikleme kontrolünü geçti:
+  kök/alt dizin `.env` okuma-yazma engeli, örnek dosyaya erişim ve izinli Edit/Write sonrası hook çalışması.
+- Aynı kaynakla yük/arıza deneyi: **12 worker, 4.688 mesaj, 15/15 kontrol**. Sonuç **4.633 sent,
+  21 failed, 25 skipped, 9 unknown**; provider'daki 4.642 tekil kabul, sent + unknown ile tutarlı.
+  Çift kabul yok; izin iptal edilen 25 kişiye SMS gitmedi. En yüksek hız SMS **83**, e-posta **94** çağrı/sn.
+  Doğrudan gönderime gelen 237 adet 429 ayrı sayıldı; sayılan denemeler altıyı aşmadı.
+- Ücretsiz prova ardından gerçek Claude'da önceden seçilen dört senaryo birer kez çalıştırıldı:
+  **L01** tarayıcıda A/B + TR/EN üretim, B/EN SMS düzenleme, ikinci onay ve 11 doğru tekil teslim;
+  **L01-r** kitle ve içerikte iki ortak otomatik düzeltme;
+  **L04** desteklenmeyen yaş; **L06** belirsiz VIP. Dördünün model ve backend kontrolleri geçti.
+  L01-r'de iki bozuk yanıt yerel fixture'dan, bunların düzeltmeleri gerçek API'den geldi.
+- Canlı üretimdeki **24 alan** dil ve yazım açısından tek tek incelendi; tamamı geçti. İnceleme öncesi çıkış 6
+  (inceleme gerekli), çevrimdışı inceleme tamamlanınca 0 oldu; ham kayıtlar ve metinler değiştirilmedi.
+- **6 ücretli çağrı**, hepsi tek deneme ve tam kullanım kaydı: **11.116 girdi + 2.230 çıktı token'ı**,
+  liste fiyatıyla yaklaşık **0,044532 $**. Bütçe **0,81 $** idi; her koşunun olası düzeltmeleri de başlamadan
+  ayrıldı. Defter iki yerel fixture'ı da saydığı için korumacı toplam **0,044792 $** gösterir. Console faturası
+  veya kalan bakiye okunmuş değildir. Başarılı sonuç aramak için koşular tekrarlanmadı.
+- README, CLAUDE, DECISIONS, REQUIREMENTS, ACCEPTANCE, PLAN ve oturum dizini yeniden karşılaştırıldı.
+  README'deki birikmiş eski test özetleri tek güncel tabloya indirildi; açık bırakılmış karar gerekçesi yok.
+  Tarihsel oturum metinleri korunarak 19 dosya sır ve kişisel yol açısından tekrar tarandı; aday kaynaklarda
+  gerçek anahtar bulunmadı ve `.env` Git dışında. Göreli belge bağlantıları ve başlık çapaları sağlam.
+
+Bu kayıt, teknik ve canlı model örneklerinin sonucudur; her olası model çıktısının kusursuzluğu anlamına gelmez.
+Önizleme ve insan onayı ürünün parçası olarak kalır. CI, teslim commit'inde temiz klondan iki hedefi tekrar
+çalıştırır; güncel durum README'deki Actions bağlantısından izlenir.

@@ -17,7 +17,7 @@ class CampaignRevisionController extends Controller
 {
     public function __invoke(SaveRevisionRequest $request, Campaign $campaign, CampaignReview $review, CampaignDetails $details): JsonResponse
     {
-        [$campaign, $created] = $review->saveRevision($campaign, $request->baseRevision(), $request->draft(), $request->variantB());
+        [$campaign, $created] = $review->saveRevision($campaign, $request->baseRevision(), $request->draft(), $request->variantB(), $request->ruleFor($campaign));
 
         return response()->json(['data' => $details->toArray($campaign)], $created ? 201 : 200);
     }

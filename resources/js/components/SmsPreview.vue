@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import AppIcon from '@/components/AppIcon.vue';
+import SmsSegmentNote from '@/components/SmsSegmentNote.vue';
+import { smsSegments, type SmsTransport } from '@/lib/smsSegments';
 
 // An SMS as the recipient's phone shows it: a message bubble on the phone's screen.
-defineProps<{
+const props = defineProps<{
     text: string;
     /** Who it goes to, or why it does not go. */
     to?: string | null;
@@ -13,7 +16,13 @@ defineProps<{
     muted?: boolean;
     /** Still being written: an empty text shows grey lines instead of an empty bubble. */
     pending?: boolean;
+    isTemplate?: boolean;
+    transport?: SmsTransport;
 }>();
+
+const measured = computed(
+    () => props.transport ?? smsSegments(props.isTemplate ? props.text.normalize('NFC') : props.text),
+);
 </script>
 
 <template>
@@ -41,6 +50,12 @@ defineProps<{
             >
                 {{ note }}
             </p>
+            <SmsSegmentNote
+                :value="measured"
+                :label="isTemplate ? 'Şablon tahmini' : 'Bu alıcı için tahmin'"
+                :data-testid="`${textTestid}-segments`"
+            />
+            <p v-if="isTemplate" class="hint">Kişisel bilgiler yerleşince parça sayısı değişebilir.</p>
         </div>
     </figure>
 </template>
